@@ -1,6 +1,6 @@
 import type { AccessUser, RolePreview } from './access.ts';
 
-export const ECO_VERSION_LABEL = 'ECO 1.0';
+export const ECO_VERSION_LABEL = 'ECOSYSTEM 1.0';
 export const ECO_2_RELEASE_NOTICE = 'COMING IN ECO 2.0';
 export const ECO_STAGE_ONE_PORT_ID = 'port-singapore';
 

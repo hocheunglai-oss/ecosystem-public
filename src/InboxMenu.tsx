@@ -5,13 +5,14 @@ import { useInbox, type IncomingEnquiry, type InboxChannel } from "./inbox";
 import { useDemo } from "./store";
 import { canTrade } from "./lib/model";
 import { incomingScenarios } from "./lib/incomingScenarios";
+import { enquiryVesselName } from './lib/parser';
 import { PhoneChangeRequestQueue, usePhoneChangeRequests } from './PhoneChangeRequests';
 import BackupAlert from './BackupAlert';
 import "./demo-scenarios.css";
 import './inbox-notifications.css';
 
 function preview(item: IncomingEnquiry) {
-  return item.rawText.match(/^Vessel:[ \t]*([^\r\n]+)$/im)?.[1]?.trim()
+  return enquiryVesselName(item.rawText)
     || item.subject?.trim() || item.rawText.split(/\r?\n/).find(line => line.trim())?.trim() || "Enquiry";
 }
 const source = (item: IncomingEnquiry, test: boolean) =>
@@ -48,7 +49,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, [expanded, setExpanded]);
-  const contents = (
+  const contents = expanded && (
     <section id={panelId} className="inbox-dropdown account-inline-panel" aria-label="Notifications">
       <div className="inbox-heading">
         <h2>Notifications</h2>
@@ -87,8 +88,9 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
         {error && <div className="inbox-message" role="alert"><span>{error}</span><button type="button" className="ui-button ui-button--secondary" disabled={loading || busy} onClick={retry}>Retry</button></div>}
         {loading && !notifications.length && <p role="status">Loading enquiries…</p>}
         {!loading && !error && !notifications.length && !hasMore && <p className="inbox-empty" role="status">No enquiry notifications.</p>}
-        {notifications.length > 0 && <ul className="inbox-notifications">{notifications.map((item) => (
-          <li className={`inbox-notification-row${item.read ? '' : ' is-unread'}`} key={item.id}>
+        {notifications.length > 0 && <ul className="inbox-notifications">{notifications.map((item) => {
+          const title = preview(item);
+          return <li className={`inbox-notification-row${item.read ? '' : ' is-unread'}`} key={item.id}>
             <button
               type="button"
               className={`inbox-item${item.read ? "" : " is-unread"}`}
@@ -104,7 +106,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
                   {arrivalTime(item.receivedAt)}
                 </time>
               </span>
-              <strong className="inbox-preview">{preview(item)}</strong>
+              <strong className="inbox-preview">{title}</strong>
               <span className="inbox-sender" data-preserve-case={item.channel === "email" ? "" : undefined}>{item.sender}</span>
               <ArrowUpRight size={15} aria-hidden="true" />
             </button>
@@ -112,7 +114,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
               className="ui-button ui-button--icon inbox-item-clear"
               type="button"
               disabled={busy}
-              aria-label={`Clear notification for ${preview(item)}`}
+              aria-label={`Clear notification for ${title}`}
               onClick={() => {
                 dismiss(item.id);
                 requestAnimationFrame(() => {
@@ -123,8 +125,8 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
             >
               <X size={15} />
             </button>
-          </li>
-        ))}</ul>}
+          </li>;
+        })}</ul>}
         {hasMore && <button type="button" className="ui-button ui-button--secondary" disabled={loading || busy} onClick={loadMore}>Load more</button>}
       </div>
     </section>

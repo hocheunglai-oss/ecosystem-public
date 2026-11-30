@@ -145,13 +145,17 @@ function reviewedEta(source: string, parsedEta: string): { eta: string; warnings
       warnings.push('The delivery window crosses a year boundary. Confirm the year at both ends.')
     }
   }
-  const invalid = dates.some(date => {
+  const invalid = dates.find(date => {
     const year = date.year ?? (years.length === 1 ? years[0] : undefined)
     if (!year && date.month === 2 && date.day === 29) return true
     const maxDay = date.month >= 1 && date.month <= 12 ? new Date(Date.UTC(year ?? 2000, date.month, 0)).getUTCDate() : 0
     return date.day < 1 || date.day > maxDay
   })
-  if (invalid) warnings.push('The delivery date is invalid or needs a year. Confirm the full delivery dates.')
+  if (invalid) {
+    const month = monthNames[invalid.month - 1]
+    const value = month ? ` (${invalid.day} ${month.toUpperCase()}${invalid.year ? ' ' + invalid.year : ''})` : ''
+    warnings.push(`The delivery date${value} is invalid or needs a year. Confirm the full delivery dates.`)
+  }
   if (warnings.length) return { eta: '', warnings: [...new Set(warnings)] }
   if (!parsedEta) return { eta: '', warnings }
   if (years.length > 1) {
@@ -177,6 +181,10 @@ export function reviewEnquiryEta(value: string) {
 function compactEta(eta: string) {
   return eta.replace(new RegExp('\\b' + monthToken + '\\b', 'gi'), term => term.slice(0, 3))
     .replace(/\s*-\s*/g, '-').toUpperCase()
+}
+
+export function enquiryVesselName(raw: string) {
+  return parseEnquiryWorksheetGuess(raw, { detectBuyer: false }).vesselName
 }
 
 /** Uses the FCUNO/SPC parsers locally; it never sends enquiries or fetches credit. */
@@ -216,8 +224,14 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
 
   const fields = { hsfo: '', vlsfo: '', lsmgo: '' }
   const mentionedGrades = [...new Set(Array.from(source.matchAll(gradePattern), match => canonicalGrade(match[1])))]
-  const quantitySource = source.replace(/(\d[\d,.]*)\s+\/\s+(?=\d)/g, (match, value: string, index: number) =>
-    (new RegExp(`${monthToken}\\s*$`, 'i').test(source.slice(0, index)) || /\b\d{4}[./-]\d{1,2}[./-]$/.test(source.slice(0, index))) ? match : `${value}-`)
+  const quantitySource = source
+    .replace(/(\d[\d,.]*)\s+\/\s+(?=\d)/g, (match, value: string, index: number) =>
+      (new RegExp(`${monthToken}\\s*$`, 'i').test(source.slice(0, index)) || /\b\d{4}[./-]\d{1,2}[./-]$/.test(source.slice(0, index))) ? match : `${value}-`)
+    // The SPC core expects a shared unit after both endpoints of a mass range.
+    .replace(/\b(\d[\d,.]*)\s*(?:MTS?|metric\s+tonnes?)\b\s*(?:-|~|to|\/)\s*(?=\d[\d,.]*\s*(?:MTS?|metric\s+tonnes?)\b)/gi, '$1-')
+    // ISO identifiers/editions are specifications and cannot supply a fuel amount.
+    .replace(/\bISO\s*8217(?:\s*[:\-]?\s*(?:19|20)\d{2})?\b/gi, ' ')
+  const spcQuantities = quantitySource === source ? spc : parseSpcEnquiryText(quantitySource)
   const quantitySegments = quantitySource.split(/\n|\s+\/\s+/)
   const quantityLines = quantitySegments.filter(line => /\b(?:quantit(?:y|ies)|qty|qtty|VLSFO|VSLFO|LSMFO|LSFO|HSFO|HFO|IFO|RMK(?:\s*\d{2,3})?|LSMGO|MGO|DMA|DMB|MDO|LSGO)\b/i.test(line))
   const unsupportedUnits = unsupportedUnitPattern.test(quantityLines.join('\n')) || quantitySegments.some(standaloneNonMtQuantity)
@@ -238,7 +252,7 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
     const conflicting = perLineValues.length > 1
     // Explicit product segments take precedence: a viscosity suffix in a full SPC
     // string can otherwise make the vendor parser borrow the next grade's amount.
-    const value = perLineValues.length === 1 ? perLineValues[0] : spcFuelInputValue(spc[key], key)
+    const value = perLineValues.length === 1 ? perLineValues[0] : spcFuelInputValue(spcQuantities[key], key)
     const parsed = parseProductQuantity(value)
     if (unsupportedUnits) continue
     if (negative) warnings.push(`${grade} quantity must be positive.`)

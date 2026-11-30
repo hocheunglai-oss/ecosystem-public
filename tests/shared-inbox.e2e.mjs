@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium, webkit, expect } from '@playwright/test';
+import { installStagingCookies } from './fixtures/protection-cookies.mjs';
 const base = process.env.ECO_TEST_UI_ORIGIN || 'http://127.0.0.1:4395';
 const out = resolve(process.env.ECO_TEST_UI_OUTPUT || 'output/shared-inbox-ui');
 const sessionLatency = Number(process.env.ECO_TEST_SESSION_LATENCY_MS || 0);
@@ -144,6 +145,7 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
     if (process.env.ECO_TEST_WIDTH && +process.env.ECO_TEST_WIDTH !== width || process.env.ECO_TEST_THEME && process.env.ECO_TEST_THEME !== theme) continue;
     const options = { viewport: { width, height: 1000 }, isMobile: width < 760, hasTouch: width < 760, reducedMotion: 'reduce' };
     const context = await browser.newContext(options), device2 = await browser.newContext(options);
+    await Promise.all([installStagingCookies(context, base), installStagingCookies(device2, base)]);
     const shared = { items: Array.from({ length: 53 }, (_, n) => record(53-n)), receipts: new Map() };
     const session = await fixture(context, shared), second = await fixture(device2, shared); session.getError = true;
     await context.addInitScript(({ theme, owner }) => { localStorage.setItem('ecosystem.theme.v1', theme); localStorage.setItem(`ecosystem.live.v1:${owner}:inbox`, JSON.stringify({ version: 2, items: [{ rawText: 'LEGACY PRIVATE MESSAGE' }] })); }, { theme, owner: otto.id });
@@ -155,10 +157,24 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
     try {
       // Keep initial lazy rendering live; verifyPolling freezes this fixed clock well ahead of setup time.
       await page.clock.install({ time: new Date('2026-10-16T08:00:00Z') });
-      await page.goto(base); await settled(page); await activateDeveloperMode(page); await expect(control(page)).toBeEnabled(); const inbox = await openInbox(page);
+      await page.goto(base); await settled(page);
+      await expect(page.locator('.hud-resource-hats')).toHaveCount(0);
+      const inbox = await openInbox(page);
+      await expect(inbox).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(inbox.locator('xpath=..')).toHaveAttribute('data-account-panel', 'inbox');
       await expect(inbox.getByRole('alert')).toContainText('Inbox unavailable'); await shot('offline');
       session.getError = false; await inbox.getByRole('button', { name: 'Retry', exact: true }).click(); await expect(inbox.locator('.inbox-notification-row')).toHaveCount(50);
       await expect(page.locator('.inbox-count')).toHaveText('53'); await expect(inbox).not.toContainText('(demo)'); await expect(inbox).not.toContainText('LEGACY PRIVATE MESSAGE');
+      await shot('stage-one-notifications');
+      await inbox.getByRole('button', { name: 'Close notifications', exact: true }).click();
+      const banner = page.getByRole('complementary', { name: 'New enquiry', exact: true });
+      await expect(banner).toContainText('FIXTURE 53');
+      const accountCard = page.getByRole('complementary', { name: 'Your dashboard', exact: true });
+      for (const property of ['background-color', 'border-top-left-radius']) {
+        await expect(banner).toHaveCSS(property, await accountCard.evaluate((node, key) => getComputedStyle(node).getPropertyValue(key), property));
+      }
+      await shot('new-enquiry-banner');
+      await activateDeveloperMode(page); await expect(control(page)).toBeEnabled(); await openInbox(page);
       await verifyPolling(page, session, inbox);
       await inbox.getByRole('button', { name: 'Load more', exact: true }).click(); await expect(inbox.locator('.inbox-notification-row')).toHaveCount(53); await shot('notifications');
       await inbox.locator('.inbox-item').filter({ hasText: 'FIXTURE 53' }).click(); const enquiry = page.getByRole('dialog', { name: 'Enquiries', exact: true }); await expect(enquiry.getByRole('textbox', { name: 'Raw enquiry', exact: true })).toHaveValue(shared.items[0].rawText);

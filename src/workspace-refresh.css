@@ -262,9 +262,6 @@
   padding-bottom: 6px;
   overflow: hidden;
 }
-.workspace-window .center-incoming-open .new-enquiry-label {
-  color: #3e692c;
-}
 .workspace-window .center-lifecycle {
   padding: 5px 8px 1px;
   gap: 5px;
@@ -321,18 +318,8 @@
   .workspace-window .center-incoming-list {
     display: block;
   }
-  .workspace-window :is(.center-queue-new, .center-queue-confirmed) {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
-    gap: 8px;
-  }
   .workspace-window .center-queue-divider {
-    grid-column: 1/-1;
     margin: 8px 0;
-  }
-  .workspace-window .center-incoming-row {
-    width: auto;
-    margin: 0;
   }
 }
 :is(.workspace-window, .modal) .outcome-form .fixture-product {

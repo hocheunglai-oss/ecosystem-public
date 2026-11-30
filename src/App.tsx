@@ -118,7 +118,7 @@ function Login() {
 }
 
 function FooterIdentity({ className }: { className?: string }) {
-  return <span className={className}>ECOSYSTEM | FRATELLI COSULICH <span className="footer-version">· {ECO_VERSION_LABEL}</span></span>;
+  return <span className={className}>{ECO_VERSION_LABEL} | FRATELLI COSULICH</span>;
 }
 
 function TraderHud({
@@ -131,7 +131,7 @@ function TraderHud({
   onSignOut: () => void;
 }) {
   const { actor, state } = useDemo();
-  const { user, realUser, previewPerson } = useAccess();
+  const { user, realUser } = useAccess();
   const { developerMode } = useTestWorkspace();
   const [accountPanel, setAccountPanel] = useState<"inbox" | "hats" | "activity" | null>(null);
   const [contributionPreview, setContributionPreview] = useState<ContributionStatusKey | null>(null);
@@ -141,7 +141,7 @@ function TraderHud({
   const panelToggle = useRef<HTMLButtonElement | null>(null);
   const closePanel = useCallback(() => { setAccountPanel(null); setContributionPreview(null); setHatsPreview(null); panelToggle.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
-    if (!developerMode && accountPanel === 'activity') closePanel();
+    if (!developerMode && (accountPanel === 'activity' || accountPanel === 'hats')) closePanel();
   }, [developerMode, accountPanel, closePanel]);
   useEffect(() => {
     if (accountPanel !== "hats" && accountPanel !== "activity") return;
@@ -168,23 +168,23 @@ function TraderHud({
   const sharedFeedbackStatus = feedbackStatus === 'unavailable' || sharedLocations.status === 'unavailable' ? 'unavailable' : feedbackStatus === 'loading' || sharedLocations.status === 'loading' ? 'loading' : 'ready';
   const activity = { ...localActivity, total: localActivity.total + (sharedFeedback?.count ?? 0) };
   const visiblePreview = canPreview && accountPanel === "activity" ? contributionPreview : null;
-  const visibleHatsPreview = canPreview && !previewPerson && accountPanel === "hats" ? hatsPreview : null;
+  const visibleHatsPreview = canPreview && accountPanel === "hats" ? hatsPreview : null;
   const contributionTier = contributionStatus(visiblePreview ? contributionPreviewCounts[visiblePreview] : activity.total);
   const contributionIncomplete = !visiblePreview && (sharedFeedbackStatus !== 'ready' || sharedLocations.status !== 'ready');
   const contributionLabel = contributionIncomplete ? sharedFeedbackStatus === 'loading' ? 'CHECKING' : 'UNAVAILABLE' : contributionTier.label;
-  const hats = visibleHatsPreview ? hatsPreviewCounts[visibleHatsPreview] : hatCount(state, previewPerson?.id ?? actor.id);
+  const hats = visibleHatsPreview ? hatsPreviewCounts[visibleHatsPreview] : hatCount(state, actor.id);
   const team = teamForActor(actor);
   const admin = isAdmin(actor);
   const utilityActions = <>
     <InboxMenu onOpen={() => onOpen("enquiry")} target={panelTarget} expanded={accountPanel === "inbox"}
       setExpanded={expanded => setAccountPanel(expanded ? "inbox" : null)} />
-    {<button
+    <button
       className="hud-settings"
       aria-label="Settings"
       onClick={() => { setAccountPanel(null); onOpen("settings"); }}
     >
       <Settings2 size={18} />
-    </button>}
+    </button>
   </>;
   return (
     <aside
@@ -192,12 +192,6 @@ function TraderHud({
       data-trader-hud
       aria-label="Your dashboard"
       data-role={actor.role}
-      onKeyDown={event => {
-        if (event.key === "Escape" && accountPanel && accountPanel !== "inbox") {
-          event.stopPropagation();
-          closePanel();
-        }
-      }}
     >
       <header className="hud-header">
         <div className="hud-identity">
@@ -206,10 +200,10 @@ function TraderHud({
         </div>
         <div className="hud-header-actions">
           <ProfileMenu key={actor.id} onSignOut={onSignOut} />
-          {!mobile && utilityActions}
+          {(!mobile || !developerMode) && utilityActions}
         </div>
       </header>
-      <div className="hud-points-row">
+      {developerMode && <div className="hud-points-row">
         {showContribution && <button
           className="hud-resource hud-resource-activity"
           data-resource="activity"
@@ -231,22 +225,19 @@ function TraderHud({
           aria-expanded={accountPanel === "hats"}
           aria-controls={accountPanel === "hats" ? "hud-hats-off" : undefined}
           onClick={event => togglePanel("hats", event.currentTarget)}
-          onKeyDown={(event) => { if (event.key === "Escape") closePanel(); }}
         >
           <ResourceIcon kind="hat" size={21} />
           <strong>{number(hats)}</strong>
         </button>
         {mobile && utilityActions}
-      </div>
-      <div className="account-inline-slot" ref={setPanelTarget}>
-        {accountPanel === "hats" && <section id="hud-hats-off" className="hud-hat-panel hud-inline-section" aria-label="Hats off"
-          onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); closePanel(); } }}>
+      </div>}
+      <div className="account-inline-slot" data-account-panel={accountPanel ?? undefined} ref={setPanelTarget}>
+        {developerMode && accountPanel === "hats" && <section id="hud-hats-off" className="hud-hat-panel hud-inline-section" aria-label="Hats off">
           <header className="hud-inline-heading"><h2>Hats off</h2><button aria-label="Close hats off" onClick={closePanel}><X size={16} /></button></header>
-          <div className="hud-inline-scroll"><HatsOffPanel preview={visibleHatsPreview} canPreview={canPreview}
+          <div className="hud-inline-scroll"><HatsOffPanel preview={visibleHatsPreview}
             onPreviewChange={canPreview ? setHatsPreview : undefined} /></div>
         </section>}
-        {showContribution && accountPanel === "activity" && <section tabIndex={-1} id="hud-contribution-activity" className="hud-inline-section" aria-label="Contribution activity panel"
-          onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); closePanel(); } }}>
+        {showContribution && accountPanel === "activity" && <section tabIndex={-1} id="hud-contribution-activity" className="hud-inline-section" aria-label="Contribution activity panel">
           <header className="hud-inline-heading"><h2>Contribution</h2><button aria-label="Close contribution activity" onClick={closePanel}><X size={16} /></button></header>
           <div className="hud-inline-scroll"><ResourceWallet statusPreview={visiblePreview}
             onStatusPreviewChange={canPreview ? setContributionPreview : undefined} /></div>

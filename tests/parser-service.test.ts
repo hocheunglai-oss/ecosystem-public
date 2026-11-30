@@ -53,9 +53,45 @@ test('provider request is source-only, strict, bounded, no tools and store false
   const provider=createParserProvider({OPENAI_API_KEY:'synthetic-provider-key',OPENAI_PARSER_MODEL:'operator-selected-model'},async(url, options)=>{assert.equal(url,'https://api.openai.com/v1/responses');outbound=JSON.parse(String(options?.body));assert.equal(options?.redirect,'error');assert.ok(options?.signal);return new Response(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(extraction)}]}]}));});
   await provider.extract(input.rawText);assert.equal(outbound.store,false);assert.equal(outbound.model,'operator-selected-model');assert.equal(outbound.text.format.strict,true);assert.equal(outbound.max_output_tokens,2200);assert.equal(outbound.tools,undefined);assert.equal(outbound.input[0].content[0].text,input.rawText);assert.equal(outbound.current,undefined);assert.doesNotMatch(JSON.stringify(outbound),/synthetic-provider-key|trader@example/);
 });
-test('strict output rejects extra fields, fabricated evidence, bad quantities and refusal/incomplete replies', async () => {
-  for(const bad of [{...extraction,price:1},{...extraction,fields:{...extraction.fields,vlsfo:'-450'}},{...extraction,evidence:{...extraction.evidence,vessel:'NOT IN SOURCE'}},{...extraction,fields:{...extraction.fields,imo:'123'}}])assert.throws(()=>validateExtraction(bad,input.rawText));
+test('strict output rejects malformed structures, refusals and incomplete replies', async () => {
+  assert.throws(() => validateExtraction({ ...extraction, price: 1 }, input.rawText));
+  assert.throws(() => validateExtraction({ ...extraction, fields: { ...extraction.fields, vlsfo: 450 } }, input.rawText));
   for(const payload of [{status:'incomplete',output:[]},{status:'completed',output:[{type:'message',content:[{type:'refusal',refusal:'secret-sentinel'}]}]},{status:'completed',output:[{type:'message',content:[{type:'output_text',text:'not JSON'}]}]}]){const p=createParserProvider({OPENAI_API_KEY:'fixture',OPENAI_PARSER_MODEL:'fixture'},async()=>new Response(JSON.stringify(payload)));await assert.rejects(p.extract(input.rawText),/unchanged/);}
+});
+
+test('AI FIX keeps supported fields and returns exact quotes even when another field needs review', async () => {
+  const rawText = 'NAME (IMO NO.): SAMPLE HORIZON IMO: 9319466\nBUNKER PORT: SINGAPORE\nETA SINGAPORE: 16TH NOV–31ST NOV\nLSFO:950MT–1000MT\nLSMGO:20MT\nMGO – DMA (ISO 8217: 2010 STANDARD).';
+  const response = {
+    fields: { ...emptyParserFields(), vessel: 'SAMPLE HORIZON', imo: '1234567', portText: 'OTHER PORT', eta: '16 NOV', vlsfo: '950-1000', lsmgo: '20', remarks: 'Unquoted instructions' },
+    evidence: { ...emptyParserFields(), vessel: 'Sample Horizon', imo: '9319466', portText: 'Singapore', eta: '16TH NOV', vlsfo: 'LSFO: 950 MT - 1000 MT', lsmgo: 'LSMGO: 20 MT', remarks: 'NOT IN SOURCE' },
+    warnings: [],
+  };
+  const f = fixture();
+  f.services.provider = () => createParserProvider({ OPENAI_API_KEY: 'fixture', OPENAI_PARSER_MODEL: 'fixture' }, async () =>
+    new Response(JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(response) }] }] })));
+  const result = await handleParser(request('fix', { ...input, rawText }), config, f.gateway, f.services);
+  assert.equal(result.status, 200);
+  const data: ParserFixResult = await result.json();
+  assert.deepEqual(data.suggestions, [
+    { field: 'vessel', value: 'SAMPLE HORIZON', evidence: 'SAMPLE HORIZON' },
+    { field: 'vlsfo', value: '950-1000', evidence: 'LSFO:950MT–1000MT' },
+    { field: 'lsmgo', value: '20', evidence: 'LSMGO:20MT' },
+  ]);
+  assert.ok(data.warnings.some(warning => warning.includes('31 NOV')));
+  assert.ok(data.warnings.includes('AI left uncertain fields for review.'));
+  assert.deepEqual((f.finishes[0] as { result: ParserFixResult }).result, data);
+});
+
+test('AI FIX checks source date and quantity meaning as well as quote presence', async () => {
+  const rawText = 'Vessel: ALPHA\nETA: 16TH–20TH NOV 2026\nVLSFO: 450-500 MT';
+  const evidence = { ...emptyParserFields(), eta: '16TH - 20TH NOV 2026', vlsfo: '450-500 MT' };
+  const fields = { ...emptyParserFields(), eta: '16-20 Nov 2026', vlsfo: '-450' };
+  const provider = { model: 'fixture', extract: async () => ({ fields, evidence, warnings: [] }) };
+  const whole = await produceSuggestions(provider, fixInput({ ...input, rawText }));
+  assert.deepEqual(whole.suggestions.map(({ field }) => field), ['eta']);
+  assert.equal(whole.suggestions[0].evidence, '16TH–20TH NOV 2026');
+  const altered = await produceSuggestions({ ...provider, extract: async () => ({ fields: { ...fields, eta: '16 NOV 2026', vlsfo: '500' }, evidence, warnings: [] }) }, fixInput({ ...input, rawText }));
+  assert.deepEqual(altered.suggestions, []);
 });
 test('manual fields, changed values and changed source revision cannot be applied', async () => {
   const result=await produceSuggestions(fixture().services.provider(),fixInput(input));

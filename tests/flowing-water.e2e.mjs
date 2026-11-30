@@ -668,9 +668,10 @@ async function originalLogoColours(page) {
   assert.ok(tagline.left >= tagline.frame.left - 1 && tagline.right <= tagline.frame.right + 1 && tagline.top >= tagline.frame.top - 1 && tagline.bottom <= tagline.frame.bottom + 1, 'The stronger solid tagline fits its existing SVG lockup without clipping');
 }
 async function stageOneActionColours(page) {
-  await expect(page.getByRole('button', { name: 'Feedback for ecosystem', exact: true })).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('button', { name: 'Feedback for ecosystem', exact: true })).toHaveCSS('background-color', 'rgb(0, 111, 238)');
   await expect(page.locator('.ui-button--contribution:visible, .contribution-action-hint:visible')).toHaveCount(0);
-  const actions = await page.locator('button:visible').evaluateAll(nodes => nodes.map(node => ({
+  const actions = await page.locator('button:visible:not(.ecosystem-feedback)').evaluateAll(nodes => nodes.map(node => ({
     text: node.textContent.trim(),
     channels: getComputedStyle(node).backgroundColor.match(/[\d.]+/g)?.slice(0, 3).map(Number) || [],
   })));

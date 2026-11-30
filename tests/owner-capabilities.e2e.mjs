@@ -47,7 +47,7 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
    const storageKey=`ecosystem.live.v1:${owner.id}:state:v2`;
    const readState=()=>page.evaluate(key=>localStorage.getItem(key),storageKey);
    await expect.poll(readState).not.toBeNull();const before=await readState();
-   await expect(page.locator('.hud-resource-activity')).toHaveCount(0);
+   await expect(page.locator('.hud-resource-activity, .hud-resource-hats')).toHaveCount(0);
    await activateDeveloperMode(page);
    await page.locator('.hud-resource-activity').click();await expect(contribution).toBeVisible();
    for(const status of ['inactive','active','outstanding']){
@@ -60,14 +60,14 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
    await shot('hats-owner',page.locator('#hud-hats-off'));
    assert.equal(await readState(),before,'Appearance previews never change stored records');
    user={...owner,capabilities:{appearancePreview:false,testWorkspace:false}};await invalidateFixtureAuthority(page,{user,preview});
-   await expect(hats).toHaveCount(0);await expect(testControl).toHaveCount(0);await expect(page.locator('.hats-off-total strong')).toHaveText('0');
+   await expect(hats).toHaveCount(0);await expect(testControl).toHaveCount(0);await expect(page.locator('.hud-resource-hats, #hud-hats-off')).toHaveCount(0);
    await expect(page.locator('.hud-resource-activity')).toHaveCount(0);await expect(contribution).toHaveCount(0);
-   await shot('revoked',page.locator('#hud-hats-off'));
+   await shot('revoked');
    user={...owner,id:'10000000-0000-4000-8000-000000000002',displayName:'OTHER ADMIN',capabilities:undefined};
    preview={role:'admin',officeId:'HONG KONG',officeName:'HONG KONG',readOnly:true};
    await page.reload();await expect(page.locator('.hud-identity')).toContainText('OTHER ADMIN');
    await expect(page.locator('.hud-resource-activity')).toHaveCount(0);await expect(contribution).toHaveCount(0);await expect(testControl).toHaveCount(0);
-   await page.locator('.hud-resource-hats').click();await expect(hats).toHaveCount(0);await shot('other-admin',page.locator('#hud-hats-off'));
+   await expect(page.locator('.hud-resource-hats, #hud-hats-off')).toHaveCount(0);await expect(hats).toHaveCount(0);await shot('other-admin');
    user=null;preview=null;await invalidateFixtureAuthority(page,{user,preview});await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
    await expect(testControl).toHaveCount(0);await expect(contribution).toHaveCount(0);await expect(hats).toHaveCount(0);await shot('signed-out');
    assert.deepEqual(writes,[]);assert.deepEqual(sharedLocations(page).requests,[],'Appearance controls never publish shared location data');assert.deepEqual(errors,[]);results.push({engine,width,theme,passed:true});console.log(`PASS ${engine} ${width} ${theme}: owner capabilities, revocation, other admin, read-only preview and signed out`);

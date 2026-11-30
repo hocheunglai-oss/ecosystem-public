@@ -147,7 +147,7 @@
 #root .immersive-app[data-design="flowing-water"] .launcher-menu-row > .launcher-link:hover { background: var(--flow-panel-hover); }
 #root .immersive-app[data-design="flowing-water"] .launcher-toggle.launcher-heading {
   flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px;
-  padding-block: 8px; background: var(--flow-account); color: var(--flow-panel-ink);
+  padding-block: 8px; background: color-mix(in srgb, var(--flow-ghost) 75%, transparent); color: var(--flow-ghost-ink);
 }
 
 #root .immersive-app[data-design="flowing-water"] .home-hud-stack { align-self: start; justify-self: end; width: 100%; max-width: 384px; margin: 0; }
@@ -162,16 +162,21 @@
 #root .immersive-app[data-design="flowing-water"] .trader-hud .hud-points-row { border: 0; padding: 5px 0; }
 #root .immersive-app[data-design="flowing-water"] .trader-hud .account-inline-slot:not(:empty) { margin-top: 10px; border-radius: 16px; overflow: clip; background: var(--ui-surface); }
 #root .immersive-app[data-design="flowing-water"] .trader-hud .account-inline-panel { background: var(--ui-surface); border-radius: 16px; }
+#root .immersive-app[data-design="flowing-water"] .trader-hud .account-inline-slot[data-account-panel="inbox"]:not(:empty) {
+  background: transparent; border-radius: 0; border-block-start: 1px solid var(--flow-edge);
+}
+#root .immersive-app[data-design="flowing-water"] .trader-hud .inbox-dropdown.account-inline-panel {
+  background: transparent; border: 0; border-radius: 0; padding-inline: 0; color: var(--flow-panel-ink);
+}
 #root .immersive-app[data-design="flowing-water"] .home-preview-banner:not(:empty) { position: static; grid-column: 1 / -1; justify-self: center; align-self: center; left: auto; top: auto; transform: none; margin: 0; width: min(100%,580px); flex: none; }
 
 #root .immersive-app[data-design="flowing-water"] .flowing-footer { display: flex; align-items: center; justify-content: space-between; gap: 15px 24px; flex-wrap: wrap; padding: 14px 42px 24px; color: var(--flow-footer); }
 #root .immersive-app[data-design="flowing-water"] .world-controls { position: static; order: 0; width: auto; max-width: none; margin: 0; padding: 0; color: inherit; font-size: 10px; letter-spacing: .06em; text-shadow: none; }
 #root .immersive-app[data-design="flowing-water"] .home-display-controls { position: static; order: 0; width: auto; max-width: none; margin: 0; padding: 0; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px 18px; }
 #root .immersive-app[data-design="flowing-water"] .home-display-controls :is(.theme-toggle,.test-workspace-control,.role-preview-controls > button) { min-height: 44px; padding: 6px 0; background: transparent; border: 0; box-shadow: none; color: var(--flow-footer); font-size: var(--ui-text-action); border-radius: 6px; }
-#root .immersive-app[data-design="flowing-water"] .home-display-controls button.ecosystem-feedback { min-height: 44px; padding: var(--ui-control-padding); font-size: var(--ui-text-action); border-radius: var(--ui-radius-action); background: var(--ui-control-surface); border: 1px solid var(--ui-control-border); color: var(--ui-control-ink); }
-#root .immersive-app[data-design="flowing-water"] .home-display-controls button.ecosystem-feedback:hover { background: var(--ui-selection); }
-#root .immersive-app[data-design="flowing-water"] .home-display-controls button.ecosystem-feedback.ui-button--contribution { background: var(--ui-contribution); border-color: var(--ui-contribution-border); color: var(--ui-contribution-ink); }
-#root .immersive-app[data-design="flowing-water"] .home-display-controls button.ecosystem-feedback.ui-button--contribution:hover { background: var(--ui-contribution-hover); }
+#root .immersive-app[data-design="flowing-water"] .home-display-controls button.ecosystem-feedback { min-height: 44px; padding: var(--ui-control-padding); font-size: var(--ui-text-action); border-radius: var(--ui-radius-action); }
+#root .immersive-app[data-design="flowing-water"] :is(.home-display-controls, .window-foot-actions) button.ecosystem-feedback { background: var(--ui-contribution); border: 1px solid var(--ui-contribution-border); color: var(--ui-contribution-ink); }
+#root .immersive-app[data-design="flowing-water"] :is(.home-display-controls, .window-foot-actions) button.ecosystem-feedback:hover { background: var(--ui-contribution-hover); border-color: var(--ui-contribution-hover); }
 #root .immersive-app[data-design="flowing-water"] .entry-privacy-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--flow-footer); font-size: var(--ui-text-label); text-underline-offset: 3px; }
 #root .immersive-app[data-design="flowing-water"] .entry-privacy-link:focus-visible { outline: 2px solid var(--flow-footer); outline-offset: 2px; }
 #root .immersive-app[data-design="flowing-water"] .home-display-controls :is(.theme-toggle,.test-workspace-control,.role-preview-controls > button):hover:not(.ecosystem-feedback):not(.theme-mode-toggle) { color: var(--flow-footer); background: var(--flow-footer-hover); }

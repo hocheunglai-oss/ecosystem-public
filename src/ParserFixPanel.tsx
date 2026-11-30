@@ -16,38 +16,44 @@ export default function ParserFixPanel({ rawText, current, sourceRevision, manua
   const [selected, setSelected] = useState<ParserField[]>([]);
   const request = useRef<{ fingerprint: string; id: string } | null>(null);
   const controller = useRef<AbortController | null>(null), epoch = useRef(0);
-  const latest = useRef({ rawText, sourceRevision, dataMode, generation, userId: user?.id });
-  latest.current = { rawText, sourceRevision, dataMode, generation, userId: user?.id };
+  const scope = { rawText, sourceRevision, dataMode, generation, userId: user?.id };
+  const latest = useRef(scope);
+  latest.current = scope;
   useEffect(() => () => { epoch.current++; controller.current?.abort(); busyCallback.current?.(false); }, []);
   useEffect(() => { epoch.current++; controller.current?.abort(); updateBusy(false); setProposal(null); setSelected([]); setError(''); request.current = null; }, [dataMode, generation, user?.id]);
   const allowed = proposal ? applicableSuggestions(proposal.result, sourceRevision, proposal.before, current, manual) : [];
   const stale = Boolean(proposal && proposal.result.sourceRevision !== sourceRevision);
+  const canFix = !disabled && !preview && !busy && rawText.trim() && (dataMode !== 'test' || generation);
   async function fix() {
-    if (disabled || preview || busy || !rawText.trim() || dataMode === 'test' && !generation) return;
+    if (!canFix) return;
     if (new TextEncoder().encode(rawText).byteLength > PARSER_TEXT_LIMIT) { setError('Enquiry exceeds 20 KB.'); return; }
     const input = { rawText, current, sourceRevision, parserVersion: PARSER_VERSION, dataMode, ...(dataMode === 'test' ? { generation } : {}) };
     const fingerprint = JSON.stringify(input);
     if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, id: crypto.randomUUID() };
     const requestId = request.current.id, run = ++epoch.current;
+    function isCurrent() {
+      const current = latest.current;
+      return run === epoch.current && current.rawText === rawText && current.dataMode === dataMode && current.generation === generation && current.userId === scope.userId;
+    }
     controller.current?.abort(); controller.current = new AbortController(); updateBusy(true); setError(''); setProposal(null);
     try {
       const result = await parserApi.fix({ ...input, requestId }, controller.current.signal);
-      if (run !== epoch.current || latest.current.rawText !== rawText || latest.current.dataMode !== dataMode || latest.current.generation !== generation || latest.current.userId !== user?.id) return;
+      if (!isCurrent()) return;
       if (result.sourceRevision !== sourceRevision || result.requestId !== requestId || result.parserVersion !== PARSER_VERSION) throw new Error('AI response does not match this enquiry.');
       onReceipt?.({ id: requestId, raw: rawText, state: 'complete', before: { ...current }, result });
       if (latest.current.sourceRevision !== sourceRevision) return;
       setProposal({ result, before: current });
       setSelected(applicableSuggestions(result, sourceRevision, current, current, manual).map(item => item.field));
     } catch (failure) {
-      if (run !== epoch.current || latest.current.rawText !== rawText || latest.current.dataMode !== dataMode || latest.current.generation !== generation || latest.current.userId !== user?.id) return;
-      const receiptState = (failure as {operationState?: string}).operationState;
-      if (['pending', 'failed'].includes(receiptState ?? '') && latest.current.rawText === rawText && latest.current.dataMode === dataMode && latest.current.generation === generation) onReceipt?.({ id: requestId, raw: rawText, state: receiptState as 'pending' | 'failed', before: { ...current } });
+      if (!isCurrent()) return;
+      const receiptState = (failure as { operationState?: string } | null)?.operationState;
+      if (receiptState === 'pending' || receiptState === 'failed') onReceipt?.({ id: requestId, raw: rawText, state: receiptState, before: { ...current } });
       setError(failure instanceof Error ? failure.message : 'AI FIX unavailable.');
-      if ((failure as {operationState?: string}).operationState === 'failed') request.current = null;
+      if (receiptState === 'failed') request.current = null;
     } finally { if (run === epoch.current) updateBusy(false); }
   }
   return <div className="parser-ai">
-    <button className="button secondary" disabled={disabled || Boolean(preview) || busy || !rawText.trim() || dataMode === 'test' && !generation} onClick={() => void fix()}><Sparkles size={15} />{busy ? 'AI FIX…' : 'AI FIX'}</button>
+    <button className="button secondary" disabled={!canFix} onClick={() => void fix()}><Sparkles size={15} />{busy ? 'AI FIX…' : 'AI FIX'}</button>
     {error && <p role="alert">{error}</p>}
     {proposal && <section className="parser-ai-review" aria-label="AI suggestions">
       <header><strong>AI SUGGESTIONS</strong><button className="ui-button" onClick={() => setProposal(null)}>CLOSE</button></header>

@@ -585,10 +585,12 @@ body {
 }
 .inbox-banner {
   display: flex;
-  background: #103747eb;
-  border: 1px solid #c9f34c66;
-  backdrop-filter: blur(14px);
-  color: white;
+  background: var(--flow-account);
+  border: 1px solid var(--flow-edge);
+  border-radius: var(--ui-radius-window);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--flow-panel-ink);
   animation: inbox-arrive 0.35s ease both;
 }
 .inbox-banner-open {
@@ -605,7 +607,7 @@ body {
   cursor: pointer;
 }
 .inbox-banner-open > svg:first-child {
-  color: #c9f34c;
+  color: var(--ui-recognition);
   flex-shrink: 0;
 }
 .inbox-banner-open > span {
@@ -616,18 +618,19 @@ body {
 }
 .inbox-banner-open small {
   font-size: 10px;
-  color: #cededb;
+  color: inherit;
 }
 .inbox-banner-open strong {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
 .inbox-banner-close {
-  width: 28px;
+  width: 44px;
+  min-height: 44px;
   align-self: flex-start;
   border: 0;
   background: transparent;
-  color: #cadbd8;
+  color: inherit;
   padding: 7px 4px;
   cursor: pointer;
 }
@@ -800,12 +803,6 @@ body {
   height: 100%;
   background: #c6ec73;
   transition: width 0.25s ease;
-}
-.center-incoming > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 7px;
 }
 .center-incoming h3 {
   margin: 0;
@@ -1119,11 +1116,6 @@ body {
 }
 .center-incoming-open {
   padding: 10px 8px 4px;
-}
-.new-enquiry-label {
-  color: #537329;
-  font-size: 9px;
-  font-weight: 650;
 }
 .center-parser {
   height: 325px;

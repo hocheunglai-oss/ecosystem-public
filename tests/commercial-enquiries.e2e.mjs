@@ -12,7 +12,7 @@ const other = { ...owner, capabilities: undefined, id:'10000000-0000-4000-8000-0
 const longVessel='ECO QUEUE 2284799DBE84D35460316D6A4FF11566592A800EE9B79056112565ADB6E0B8357780 DRAFT';
 const reviewedVessel=longVessel.replace('DRAFT','CONFIRMED');
 const otherVessel=longVessel.replace('DRAFT','OTHER QUEUED VESSEL');
-const raw = `VESSEL: SHARED FIXTURE\nPORT: SINGAPORE\nETA: 25 OCT 2026\nVLSFO: 450 MT\nRMK 180 CST\nLSMGO: 40 CBM`;
+const raw = `NAME (IMO NO.): SHARED FIXTURE IMO: 9319466\nPORT: SINGAPORE\nETA: 25 OCT 2026\nVLSFO: 450 MT\nRMK 180 CST\nLSMGO: 40 CBM`;
 const receipt = { id:'20000000-0000-4000-8000-000000000001',providerMessageId:'synthetic-provider-id',channel:'whatsapp',owner:owner.id,sender:'Fixture Sender',rawText:raw,receivedAt:'2026-10-20T04:00:00Z',read:true,dismissed:false };
 const generation = '30000000-0000-4000-8000-000000000001';
 const sg = { id:'port-singapore',countryCode:'SG',countryName:'Singapore',portName:'Singapore' };
@@ -113,7 +113,8 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
     const shot=async name=>{assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No horizontal page overflow');await page.screenshot({path:resolve(out,`${engine}-${width}-${theme}-${name}.png`),fullPage:true,animations:'disabled'});};
     try{
       await page.goto(base,{waitUntil:'domcontentloaded'});let dialog=await openEnquiry(page);
-      await dialog.locator(`[data-incoming-id="${receipt.id}"]`).getByRole('button').click();
+      const newQueue=dialog.getByRole('region',{name:'New enquiries',exact:true});
+      await newQueue.locator(`[data-incoming-id="${receipt.id}"]`).getByRole('button',{name:'Open SHARED FIXTURE',exact:true}).click();
       const rawInput=dialog.getByLabel('Raw enquiry',{exact:true});
       await expect(rawInput).toHaveValue(raw);await expect(rawInput).toBeEditable();
       // Unsupported CBM keeps source cautions; the trader supplies reviewed MT.
@@ -121,7 +122,17 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       // Keep the raw parse fixture stable; this is the trader-reviewed vessel name.
       await dialog.getByLabel('Vessel',{exact:true}).fill(longVessel);
       await expect(dialog.getByRole('button',{name:'Send to SPC',exact:true})).toBeEnabled();
-      await expect(dialog.getByLabel('Buyer',{exact:true})).toHaveValue('');
+      const buyer=dialog.getByLabel('Buyer',{exact:true}),port=dialog.getByLabel('Port',{exact:true});
+      await expect(buyer).toBeDisabled();await expect(buyer).toHaveValue('COMING IN ECO 2.0');
+      await expect(port).toBeDisabled();await expect(port).toHaveValue(/singapore/i);
+      await expect(dialog.getByRole('combobox',{name:'Port',exact:true})).toHaveCount(0);
+      assert.notEqual(await buyer.evaluate(node=>getComputedStyle(node).backgroundColor),await dialog.getByLabel('Vessel',{exact:true}).evaluate(node=>getComputedStyle(node).backgroundColor));
+      await expect(dialog.getByRole('button',{name:'Feedback for ecosystem',exact:true})).toHaveCSS('background-color','rgb(0, 111, 238)');
+      const clear=dialog.getByRole('button',{name:'CLEAR',exact:true});
+      const cancelDraft=dialog.getByRole('button',{name:'CANCEL ENQUIRY',exact:true});
+      assert.ok(await clear.evaluate(node => node.nextElementSibling?.textContent === 'CANCEL ENQUIRY'));
+      const [clearBox,cancelBox]=await Promise.all([clear.boundingBox(),cancelDraft.boundingBox()]);
+      assert.ok(clearBox && cancelBox && Math.abs(clearBox.y-cancelBox.y)<1 && clearBox.x<cancelBox.x, 'CANCEL ENQUIRY sits next to CLEAR');
       await expect(dialog.locator('.enquiry-review')).toContainText('CBM');
       await expect(dialog.locator('.enquiry-review')).not.toContainText('Select an entity');
       const eta=dialog.getByLabel('ETA',{exact:true});
@@ -164,14 +175,14 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(dialog).toContainText('Awaiting connection');
       await expect(dialog.getByLabel('Vessel',{exact:true})).toBeDisabled();
       assert.equal(state.records.get(id).status,'confirmed');assert.equal(state.records.size,1);
-      await assertCardText(dialog.locator(`[data-commercial-id="${id}"]`),reviewedVessel);
+      await expect(dialog.locator(`[data-commercial-id="${id}"] .center-queue-summary`)).toHaveAttribute('title',new RegExp(reviewedVessel));
       await dialog.locator(`[data-commercial-id="${id}"]`).scrollIntoViewIfNeeded();await shot('confirmed');
       const otherId='40000000-0000-4000-8000-000000000002';
       state.records.set(otherId,{...structuredClone(state.records.get(id)),id:otherId,ownerId:other.id,ownerName:other.displayName,vessel:otherVessel,reviewed:{...state.records.get(id).reviewed,buyerText:'PRIVATE BUYER',remarks:'PRIVATE REMARK'},source:{...state.records.get(id).source,inboxId:null,rawText:'PRIVATE SOURCE'}});
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
       await expect(dialog.locator(`[data-commercial-id="${otherId}"]`)).toContainText(otherVessel);
       await expect(dialog.locator(`[data-commercial-id="${otherId}"]`).getByRole('button')).toHaveCount(0);
-      await assertCardText(dialog.locator(`[data-commercial-id="${otherId}"]`),otherVessel);
+      await expect(dialog.locator(`[data-commercial-id="${otherId}"] .center-queue-summary`)).toHaveAttribute('title',new RegExp(otherVessel));
       await expect(dialog).not.toContainText('PRIVATE SOURCE');await expect(dialog).not.toContainText('PRIVATE BUYER');await expect(dialog).not.toContainText('PRIVATE REMARK');
       await dialog.locator(`[data-commercial-id="${otherId}"]`).scrollIntoViewIfNeeded();await shot('singapore-queue');
 
@@ -221,6 +232,28 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await dialog.getByRole('button',{name:'Retry',exact:true}).click();
       const savedDraft=dialog.locator('[data-commercial-id="'+uncertain.id+'"]');
       await expect(savedDraft).toBeVisible();
+      const sentId='40000000-0000-4000-8000-000000000003';
+      const confirmed=structuredClone(state.records.get(id));
+      state.records.set(sentId,{...confirmed,id:sentId,vessel:'SAMPLE ECHO',queue:{...confirmed.queue,delivery:'sent'}});
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      const sentQueue=dialog.getByRole('region',{name:'Sent enquiries',exact:true});
+      await expect(newQueue.locator(`[data-commercial-id="${uncertain.id}"] strong`)).toHaveText('SYNTHETIC RETRY');
+      const sentCard=sentQueue.locator(`[data-commercial-id="${sentId}"]`);
+      await expect(sentCard.locator('.center-queue-status')).toHaveText('(SENT TO SPC)');
+      await expect(sentCard.locator('.center-queue-context')).toHaveText('Singapore');
+      assert.ok(await newQueue.evaluate(node => node.nextElementSibling?.getAttribute('aria-label') === 'Sent enquiries'));
+      const actionBoxes=await sentCard.locator('.center-lifecycle > button').evaluateAll(buttons=>buttons.map(button=>{
+        const box=button.getBoundingClientRect(), range=document.createRange();
+        range.selectNodeContents(button);const text=range.getBoundingClientRect();
+        return {...box.toJSON(),fits:text.left>=box.left && text.right<=box.right};
+      }));
+      assert.equal(actionBoxes.length,5);
+      const sentBounds=await sentCard.boundingBox();
+      assert.ok(sentBounds && actionBoxes.every(box=>box.fits && Math.abs(box.y-actionBoxes[0].y)<1) && actionBoxes.at(-1).right<=sentBounds.x+sentBounds.width, `Five sent actions fit on the same row ${JSON.stringify(actionBoxes)}`);
+      await sentCard.scrollIntoViewIfNeeded();await shot('new-and-sent');
+      const details=await sentCard.locator('.center-queue-summary > *').evaluateAll(nodes=>nodes.filter(node=>node.clientWidth>1).map(node=>({ ...node.getBoundingClientRect().toJSON(), fits:node.scrollWidth <= node.clientWidth+1 })));
+      assert.ok(details.every(detail=>Math.abs(detail.bottom-details[0].bottom)<3 && detail.fits), `Ordinary vessel, port, status and date fit on one line ${JSON.stringify(details)}`);
+      state.records.delete(sentId);
       assert.deepEqual(state.writes.at(-1),uncertain,'Retry preserves the exact request body and identities');
       assert.equal(state.records.size,recordCount,'An uncertain manual save cannot create a duplicate');
       await savedDraft.getByRole('button',{name:'CANCEL',exact:true}).click();

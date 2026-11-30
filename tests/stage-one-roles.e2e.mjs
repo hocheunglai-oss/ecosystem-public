@@ -86,18 +86,18 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
       try {
         await page.goto(base);
         await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
-        await expect(page.locator('footer')).toContainText('ECO 1.0');
+        await expect(page.locator('footer')).toContainText('ECOSYSTEM 1.0 | FRATELLI COSULICH');
         assert.equal(privateReads,0);
         actor={...owner};
         await invalidateFixtureAuthority(page,{user:actor,preview});
         await expect(page.locator('.hud-identity')).toContainText(owner.displayName);
-        await expect(page.locator('[data-resource="activity"], .ui-button--contribution:visible, .contribution-action-hint:visible')).toHaveCount(0);
+        await expect(page.locator('[data-resource="activity"], [data-resource="hat"], .ui-button--contribution:visible, .contribution-action-hint:visible')).toHaveCount(0);
         await expect(page.getByRole('button',{name:'Developer mode',exact:true})).toHaveCount(0);
         const account = await details();
         await expect(account.getByRole('button',{name:'Personal details',exact:true})).toHaveAttribute('aria-current','page');
         await expect(account.getByRole('button',{name:'User Management',exact:true})).toBeVisible();
         await expect(account.getByRole('button',{name:'Contribution',exact:true})).toHaveCount(0);
-        await expect(account.locator('.window-foot')).toContainText('ECO 1.0');
+        await expect(account.locator('.window-foot')).toContainText('ECOSYSTEM 1.0 | FRATELLI COSULICH');
         assert.equal(await account.locator('.live-dot').evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(57, 196, 51)');
         await expect(account.getByText(group,{exact:true})).toBeVisible();
         await expect(account.getByRole('button',{name:'Connect dispatcher',exact:true})).toBeVisible();

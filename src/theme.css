@@ -137,7 +137,7 @@
 :root[data-theme="dark"] :is(.workspace-window, .modal) :is(.enquiry-format-error, .center-account-notice p) { color: var(--theme-amber); }
 :root[data-theme="dark"] .workspace-window .center-account-notice { background: #403526; border-color: #c49d59; }
 :root[data-theme="dark"] .workspace-window .center-account-notice span { color: #d4bd92; }
-:root[data-theme="dark"] :is(.workspace-window, .modal) :is(.new-enquiry-label, .center-incoming-open .new-enquiry-label, .resource-history li > b) { color: var(--theme-green); }
+:root[data-theme="dark"] :is(.workspace-window, .modal) .resource-history li > b { color: var(--theme-green); }
 
 /* Panels, records and directories have no light backing surfaces in Dark mode. */
 :root[data-theme="dark"] :is(.workspace-window, .modal) :is(

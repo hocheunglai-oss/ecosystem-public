@@ -1,11 +1,12 @@
 import { deliveryLabel } from '../shared/commercialEnquiries';
 import { ReleaseNotice, useBuyerCreditAvailable } from './ReleaseGate';
+import { ECO_2_RELEASE_NOTICE } from '../shared/ecoRelease';
 import { CreditUsage } from "./CreditUsage";
 import { parserApi } from './lib/parserApi';
-import { PARSER_VERSION, parserFieldKeys, type ParserField, type ParserFields, type ParserSuggestion, type ParserSnapshot, type ParserReportInput } from '../shared/parserService';
+import { PARSER_VERSION, parserFieldKeys, type ParserField, type ParserSuggestion, type ParserSnapshot, type ParserReportInput } from '../shared/parserService';
 import ParserFixPanel from './ParserFixPanel';
 import ParserReportPreview, { type CapturedAiAttempt } from './ParserReportPreview';
-import { captureParserSnapshot } from './lib/parserCapture';
+import { captureParserSnapshot, parserFields } from './lib/parserCapture';
 import { useAccess } from './auth';
 import { useTestWorkspace } from './TestWorkspace';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
@@ -15,7 +16,7 @@ import type { FixtureAssignment } from '../shared/fixtureWorkflow';
 import { EnquiryDecisionDialog } from './EnquiryDecisionDialog';
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Flag, Check, ArrowUpRight } from "lucide-react";
 import { useDemo } from "./store";
 import { useInbox, type IncomingEnquiry } from "./inbox";
@@ -35,6 +36,7 @@ import {
 } from "./lib/model";
 import {
   compareEnquiryPreview,
+  enquiryVesselName,
   formatEnquiry,
   parseEnquiry,
   productsFromFields,
@@ -107,10 +109,18 @@ const empty = (): Draft => ({
   rmk: false,
   viscosity: [],
 });
-const incomingVessel = (item: IncomingEnquiry) =>
-  item.rawText.match(/^Vessel:\s*(.+)$/im)?.[1] || "Enquiry";
 const incomingBuyer = (item: IncomingEnquiry) =>
-  item.rawText.match(/^Buyer:\s*(.+)$/im)?.[1]?.toUpperCase() || "";
+  item.rawText.match(/^Buyer:\s*(.+)$/im)?.[1];
+
+function QueueSummary({ vessel, context, status, stamp, unread }: { vessel: string; context?: string; status?: string; stamp?: string; unread?: boolean }) {
+  const updated = stamp && date(stamp);
+  return <span className="center-queue-summary" title={[vessel, context, status, updated].filter(Boolean).join(' · ')}>
+    <strong>{vessel}</strong>
+    {context && <span className="center-queue-context">{context}</span>}
+    {status && <span className="center-queue-status">{status}</span>}
+    {updated && <time dateTime={stamp}>{updated}{unread && <i aria-label="Unread" />}</time>}
+  </span>;
+}
 
 export default function EnquiryPage({ open, onOpen, context }: { open: OpenModal; onOpen: OpenWorkspace; context?: WorkspaceNavigationContext }) {
   const { realUser, preview } = useAccess();
@@ -137,6 +147,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   const [linked, setLinked] = useState<Record<string, string>>({});
   const buyerCreditAvailable = useBuyerCreditAvailable();
   const { items, selected, select, clearSelection } = useInbox();
+  const incomingVessels = useMemo(() => new Map(items.map(item => [item.id, enquiryVesselName(item.rawText)])), [items]);
   const [selection, setSelection] = useState<Selection>(
     selected
       ? { kind: "incoming", id: selected.id }
@@ -317,15 +328,14 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const canCancelStem = canManage && singapore && open && fixture && !fixture.confirmed && (fixture.status === 'pending' || fixture.status === 'cancelled');
     const canDecide = canManage && !fixture && !sending && (item.status === 'draft' || singapore);
     const canAmend = canDecide && singapore && item.queue?.delivery !== 'manual_review';
+    const isDraft = item.status === 'draft';
     const label = fixture ? fixture.status + ' · ' + fixture.supplierTrader
-      : item.outcome || (item.queue ? deliveryLabel(item.queue) : item.status);
-    const name = item.vessel || 'Enquiry';
-    const context = own ? item.port?.portName : [item.ownerName, ...item.products.map(({ grade, quantityText }) =>
-      grade + ' ' + quantityText + (/\b(?:MTS?|metric tonnes?)\b/i.test(quantityText) ? '' : ' MT'))].join(' · ');
-    const summary = <span><strong>{name}</strong><br />
-      {context && <>{context}<br /></>}
-      {own ? label + ' · ' + date(item.updatedAt) : item.eta + ' · ' + label}
-    </span>;
+      : item.outcome || (singapore && item.queue?.delivery === 'sent' ? '(SENT TO SPC)' : item.queue ? deliveryLabel(item.queue) : item.status);
+    const currentDraft = drafts.current.get(key);
+    const name = (isDraft && currentDraft?.savedId === item.id ? currentDraft.fields.vessel : '') || item.vessel || 'Enquiry';
+    const context = own ? item.port?.portName : [item.port?.portName, item.ownerName, ...item.products.map(({ grade, quantityText }) =>
+      grade + ' ' + quantityText + (/\b(?:MTS?|metric tonnes?)\b/i.test(quantityText) ? '' : ' MT')), item.eta].filter(Boolean).join(' · ');
+    const summary = <QueueSummary vessel={name} context={context} status={!isDraft || item.outcome ? label : ''} stamp={own ? item.updatedAt : undefined} />;
     return <article key={item.id} className={'center-incoming-row' + (selection.id === item.id || drafts.current.get(key)?.savedId === item.id ? ' is-selected' : '')} data-commercial-id={item.id}>
       {own ? <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{summary}</button>
         : <div className="center-incoming-open">{summary}</div>}
@@ -389,26 +399,25 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
           aria-label={`Open ${enquiry.vessel}`}
           onClick={() => chooseRecord(enquiry.id)}
         >
-          <strong>{enquiry.vessel}</strong>
-          <span>
-            {state.companies
-              .find((company) => company.id === enquiry.buyerId)
-              ?.name.toUpperCase()}
-          </span>
-          <small>
-            {enquiry.status === "draft" && !enquiry.sentAt ? (
-              <span className="new-enquiry-label">New enquiry</span>
-            ) : enquiry.status === "postponed" ? (
-              <Status value={enquiry.status} />
-            ) : null}
-            {date(enquiry.createdAt)}
-          </small>
+          <QueueSummary vessel={enquiry.vessel} stamp={enquiry.createdAt}
+            context={enquiry.status === 'draft' ? state.companies.find(company => company.id === enquiry.buyerId)?.name
+              : state.ports.find(port => port.id === enquiry.portId)?.name}
+            status={enquiry.status === 'postponed' ? 'Postponed' : enquiry.status === 'sent' ? 'Confirmed' : ''} />
         </button>
         {["sent", "postponed"].includes(enquiry.status) && (
           <Lifecycle enquiry={enquiry} amend={amend} open={open} />
         )}
       </article>
     );
+  }
+  function newRow(row: { kind: 'new' | 'incoming'; id: string }, vessel: string, context?: string, stamp?: string, unread?: boolean) {
+    const draftKey = row.kind === 'new' ? `new:${row.id}` : undefined;
+    return <article key={row.id} className={'center-incoming-row' + (selection.id === row.id ? ' is-selected' : '')}
+      data-draft-id={draftKey} data-incoming-id={draftKey ? undefined : row.id}>
+      <button className="center-incoming-open" aria-label={'Open ' + vessel} onClick={() => void navigate(row)}>
+        <QueueSummary vessel={vessel} context={buyerCreditAvailable ? context : undefined} stamp={stamp} unread={unread} />
+      </button>
+    </article>;
   }
   return (
     <div className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
@@ -462,94 +471,34 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
           <strong className="center-client-name">{buyer.name.toUpperCase()}</strong>
           <CreditUsage enquiry limit={creditLimit} used={buyer.exposure} available={creditAvailable} />
         </section>}
-        <section className="center-incoming" aria-label="Incoming Enquiries">
-          <header>
-            <h3>Incoming enquiries</h3>
-          </header>
-          {live && !unreadOnly && <div aria-busy={commercial.busy}>
+        <section className="center-incoming" aria-label="Incoming enquiries" aria-busy={live && !unreadOnly && commercial.busy}>
+          {live && !unreadOnly && <>
             {commercial.error && <div role="alert"><p>{commercial.error}</p><button className="button secondary" onClick={() => void commercial.reload()}>Retry</button></div>}
             {commercial.busy && <p role="status">Loading enquiries…</p>}
-            {commercial.rows.map(sharedRow)}
-            {commercial.cursor && <button className="button secondary" disabled={commercial.busy} onClick={() => void commercial.more()}>Load more</button>}
-          </div>}
+          </>}
           {unreadOnly && <div className="enquiry-unread-filter"><span>Unread</span><button className="text-button" onClick={() => setUnreadOnly(false)}>Show all</button></div>}
           <div className="center-incoming-list">
             {unreadOnly && !unlinked.length && <p className="enquiry-unread-filter">No unread enquiries</p>}
-            <div className="center-queue-new" aria-label="Incoming enquiries">
-              {[...drafts.current.entries()]
-                .filter(
-                  ([draftKey, draft]) =>
-                    !unreadOnly && draftKey.startsWith("new:") &&
-                    draft.raw.trim() &&
-                    !draft.savedId,
-                )
-                .map(([draftKey, draft]) => (
-                  <article
-                    key={draftKey}
-                    className={`center-incoming-row${key === draftKey ? " is-selected" : ""}`}
-                    data-draft-id={draftKey}
-                  >
-                    <button
-                      className="center-incoming-open"
-                      aria-label={`Open ${draft.fields.vessel || "New enquiry"}`}
-                      onClick={() => void navigate({ kind: 'new', id: draftKey.slice(4) })}
-                    >
-                      <strong>{draft.fields.vessel || "New enquiry"}</strong>
-                      <span>
-                        {state.companies
-                          .find(
-                            (company) => company.id === draft.fields.buyerId,
-                          )
-                          ?.name.toUpperCase() ||
-                          draft.fields.buyerText.toUpperCase()}
-                      </span>
-                      <small>
-                        <span className="new-enquiry-label">New enquiry</span>
-                      </small>
-                    </button>
-                  </article>
-                ))}
-              {unlinked.map((item) => (
-                <article
-                  key={item.id}
-                  className={`center-incoming-row${selection.id === item.id ? " is-selected" : ""}`}
-                  data-incoming-id={item.id}
-                >
-                  <button
-                    className="center-incoming-open"
-                    aria-label={`Open ${incomingVessel(item)}`}
-                    onClick={() => void navigate({ kind: 'incoming', id: item.id })}
-                  >
-                    <strong>{incomingVessel(item)}</strong>
-                    <span>{incomingBuyer(item)}</span>
-                    <small>
-                      <span className="new-enquiry-label">New enquiry</span>
-                      {date(item.receivedAt)}
-                      {!item.read && <i aria-label="Unread" />}
-                    </small>
-                  </button>
-                </article>
-              ))}
+            <section className="center-queue-new" aria-label="New enquiries">
+              <h3>New enquiries</h3>
+              {!unreadOnly && [...drafts.current.entries()]
+                .filter(([id, draft]) => id.startsWith('new:') && draft.raw.trim() && !draft.savedId)
+                .map(([id, draft]) => newRow({ kind: 'new', id: id.slice(4) }, draft.fields.vessel || 'New enquiry', draft.fields.buyerText))}
+              {unlinked.map(item => newRow({ kind: 'incoming', id: item.id }, incomingVessels.get(item.id) || 'Enquiry',
+                incomingBuyer(item), item.receivedAt, !item.read))}
+              {live && !unreadOnly && commercial.rows.filter(item => item.status === 'draft').map(sharedRow)}
               {active
                 .filter((enquiry) => enquiry.status === "draft")
                 .map(queueRecord)}
-            </div>
-            {active.some((enquiry) => enquiry.status !== "draft") && (
-              <div
-                className="center-queue-confirmed"
-                aria-label="Confirmed enquiries"
-              >
-                <div
-                  className="center-queue-divider"
-                  role="separator"
-                  aria-label="Incoming and confirmed enquiries"
-                />
-                {active
-                  .filter((enquiry) => enquiry.status !== "draft")
-                  .map(queueRecord)}
-              </div>
-            )}
+            </section>
+            {!unreadOnly && <section className="center-queue-confirmed" aria-label="Sent enquiries">
+              <div className="center-queue-divider" role="separator" aria-label="Incoming and confirmed enquiries" />
+              <h3>Sent enquiries</h3>
+              {live && commercial.rows.filter(item => item.status !== 'draft').map(sharedRow)}
+              {active.filter(enquiry => enquiry.status !== 'draft').map(queueRecord)}
+            </section>}
           </div>
+          {live && !unreadOnly && commercial.cursor && <button className="button secondary" disabled={commercial.busy} onClick={() => void commercial.more()}>Load more</button>}
         </section>
       </aside>
     </div>
@@ -704,10 +653,7 @@ function Composer({
   const editable = !sending && !finalWrite && Boolean(acceptsDraft || acceptsAmendment);
   const canonicalPort = port ? supplierPortForLocation(port) : undefined;
   const singapore = dataMode === 'live' && canonicalPort?.countryCode === 'SG';
-  const snapshot = (value: ParsedEnquiry): ParserFields => ({ vessel: value.vessel, imo: value.imo,
-    buyerText: state.companies.find(item => item.id === value.buyerId)?.name || value.buyerText,
-    portText: state.ports.find(item => item.id === value.portId)?.name || unmatchedPort,
-    eta: value.eta, hsfo: value.hsfo, vlsfo: value.vlsfo, lsmgo: value.lsmgo, remarks: value.remarks });
+  const currentSnapshot = parserFields(fields, buyer?.name || fields.buyerText, port?.name || unmatchedPort);
   const etaReview = reviewEnquiryEta(fields.eta);
   const etaCaution = (warning: string) => /\bdelivery (?:date|window|month)\b/i.test(warning);
   const reviewWarnings = [...new Set([
@@ -715,9 +661,9 @@ function Composer({
       (!etaReview.eta || !etaCaution(warning)) &&
       (dataMode !== 'live' || warning !== 'Buyer is not matched. Select an entity or request a new customer.')),
     ...etaReview.warnings,
+    ...(!buyerCreditAvailable && !singapore && !pending && hasContent(draft) ? ['Specify Singapore in the enquiry text.'] : []),
   ])];
   const etaWarning = reviewWarnings.find(etaCaution);
-  const currentSnapshot = snapshot(fields);
   const fingerprint = JSON.stringify([raw, currentSnapshot, draft.preview, rmk, viscosity, dataMode, generation]);
   if (revision.current.value !== fingerprint) revision.current = { value: fingerprint, id: crypto.randomUUID() };
   const sourceRevision = revision.current.id;
@@ -767,7 +713,7 @@ function Composer({
       !saveBusy &&
       !saveError &&
       !previewMismatch &&
-      (!operation || singapore) &&
+      (singapore || buyerCreditAvailable && !operation) &&
       (dataMode === 'live' || buyer) &&
       (dataMode === 'live' ? canonicalPort : port) &&
       fields.vessel.trim() &&
@@ -942,21 +888,21 @@ function Composer({
   }
   function applySuggestions(items: ParserSuggestion[], warnings: string[], requestId: string) {
     if (!editable || pending) return;
+    const allowed = items.filter(({ field }) => !manualFields.current.has(field) && (buyerCreditAvailable || (field !== 'buyerText' && field !== 'portText')));
     const proposed = { ...currentSnapshot };
-    for (const item of items) if (!manualFields.current.has(item.field)) proposed[item.field] = item.value;
+    for (const item of allowed) proposed[item.field] = item.value;
     const text = [`Vessel: ${proposed.vessel}`, `IMO: ${proposed.imo}`, `Buyer: ${proposed.buyerText}`, `Port: ${proposed.portText}`, `ETA: ${proposed.eta}`,
       ...(['hsfo', 'vlsfo', 'lsmgo'] as const).filter(key => proposed[key]).map(key => `${key.toUpperCase()}: ${proposed[key]} MT`), `Remarks: ${proposed.remarks}`].join('\n');
     const checked = parseEnquiry(text, state.companies, state.ports);
     const next = { ...fields };
     let applied = 0;
-    for (const item of items) {
-      if (manualFields.current.has(item.field)) continue;
+    for (const item of allowed) {
       if (item.field === 'portText') { if (!checked.portId) continue; next.portId = checked.portId; }
       else if (item.field === 'buyerText') { next.buyerText = proposed.buyerText; next.buyerId = checked.buyerId; }
       else { const value = checked[item.field]; if (!value && proposed[item.field]) continue; next[item.field] = value; }
       applied++;
     }
-    if (!applied) { notify('Select the buyer or port manually.', true); return; }
+    if (!applied) { notify('No applicable changes.', true); return; }
     // AI changes to structured fields do not resolve cautions present in the original message.
     const sourceCautions = (draft.original?.warnings ?? fields.warnings).filter(warning => /^WARNING:/i.test(warning.trim()));
     next.warnings = [...new Set([...sourceCautions, ...checked.warnings, ...warnings])];
@@ -1000,7 +946,11 @@ function Composer({
           <div className="center-parser-column">
             <div className="center-parser-actions">
               <button type="button" className="ui-button ui-button--secondary" disabled={Boolean(preview) || sending} onClick={onNew}>NEW ENQUIRY</button>
-              <button type="button" className="ui-button ui-button--secondary" disabled={!editable || !hasContent(draft)} onClick={clear}>CLEAR</button>
+              <div className="center-draft-actions">
+                <button type="button" className="ui-button ui-button--secondary" disabled={!editable || !hasContent(draft)} onClick={clear}>CLEAR</button>
+                {acceptsDraft && !finalWrite && (hasContent(draft) || shared || saved) &&
+                  <button className="ui-button ui-button--secondary" type="button" disabled={sending} onClick={() => void cancelDraft()}>CANCEL ENQUIRY</button>}
+              </div>
             </div>
             <textarea
               id="center-raw"
@@ -1049,7 +999,8 @@ function Composer({
             )}
             <div className="center-command-bar">
               <ParserFixPanel rawText={raw} current={currentSnapshot} sourceRevision={sourceRevision}
-                manual={manualFields.current} disabled={!editable || pending} onApply={applySuggestions} onBusyChange={setAiBusy}
+                manual={buyerCreditAvailable ? manualFields.current : new Set([...manualFields.current, 'buyerText', 'portText'])}
+                disabled={!editable || pending} onApply={applySuggestions} onBusyChange={setAiBusy}
                 onReceipt={attempt => setDraft(current => current.raw === attempt.raw ? { ...current, aiRequest: attempt } : current)} />
               <button
                 className="button secondary"
@@ -1067,9 +1018,7 @@ function Composer({
                 {operation === 'amend' ? 'SEND AMENDMENT' : operation === 'reoffer' ? 'SEND REOFFER' : singapore ? 'Send to SPC' : 'Confirm'}
               </button>
             </div>
-            {(shared || saveBusy || acceptsDraft && !finalWrite && (hasContent(draft) || saved)) && <div className="enquiry-terms">
-              {acceptsDraft && !finalWrite && (hasContent(draft) || shared || saved) &&
-                <button className="ui-button ui-button--secondary" type="button" disabled={sending} onClick={() => void cancelDraft()}>CANCEL ENQUIRY</button>}
+            {(shared || saveBusy) && <div className="enquiry-terms">
               {saveBusy && <span role="status">Saving…</span>}
               {shared && <span>{shared.outcome || (shared.queue ? deliveryLabel(shared.queue) : shared.status)}</span>}
             </div>}
@@ -1233,7 +1182,9 @@ function Composer({
             >
               <div className="enquiry-buyer-field">
                 <Field label="Buyer">
-                  {dataMode === 'live' ? <input aria-label="Buyer" value={fields.buyerText} maxLength={500} onChange={event => update('buyerText', event.target.value)} /> : <SearchableSelect
+                  {dataMode === 'live' || !buyerCreditAvailable ? <input disabled={!buyerCreditAvailable}
+                    className={buyerCreditAvailable ? undefined : 'enquiry-release-field'} value={buyerCreditAvailable ? fields.buyerText : ECO_2_RELEASE_NOTICE}
+                    maxLength={500} onChange={event => update('buyerText', event.target.value)} /> : <SearchableSelect
                     key={`buyer:${draft.parsedRaw}`}
                     label="Buyer"
                     value={fields.buyerId}
@@ -1268,6 +1219,7 @@ function Composer({
                   {hasImoLookup && !pending ? <a className="button secondary" href={`https://www.google.com/search?q=${encodeURIComponent(imoLookupQuery)}`} target="_blank" rel="noopener noreferrer">CHECK IMO<ArrowUpRight size={15} aria-hidden="true" /></a> : <button className="button secondary" type="button" disabled>CHECK IMO<ArrowUpRight size={15} aria-hidden="true" /></button>}
                 </div>
                 <Field label="Port">
+                  {!buyerCreditAvailable ? <input className="enquiry-release-field" value={port?.name || unmatchedPort} disabled /> : <>
                   <SearchableSelect
                     key={`port:${draft.parsedRaw}`}
                     label="Port"
@@ -1282,7 +1234,7 @@ function Composer({
                     }))}
                     onChange={(value) => update("portId", value)}
                   />
-                  {!port && unmatchedPort && <span className="enquiry-unmatched">Port not found · <button className="text-button" type="button" onClick={() => onOpen("ports", { returnTo: "enquiry" })}>Countries & Ports</button></span>}
+                  {!port && unmatchedPort && <span className="enquiry-unmatched">Port not found · <button className="text-button" type="button" onClick={() => onOpen("ports", { returnTo: "enquiry" })}>Countries & Ports</button></span>}</>}
                 </Field>
                 <Field label="ETA">
                   <input

@@ -1,5 +1,5 @@
 /* Wider context column, compact credit summary and queue records. */
-.workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr) minmax(300px,390px); gap: 18px; }
+.workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr) minmax(360px,455px); gap: 18px; }
 .workspace-window .enquiry-buyer-field { display: block; }
 .workspace-window .center-detail-grid { grid-template-columns: minmax(0,1fr); }
 .workspace-window .center-credit-indicator { padding: 11px 12px 9px; }
@@ -9,23 +9,39 @@
 .workspace-window .center-credit-numbers > div:last-child strong { font-size: 19px; }
 .workspace-window .center-credit-track { margin-top: 8px; }
 .workspace-window .center-incoming { margin-top: 12px; }
-.workspace-window .center-incoming > header { min-height: 26px; padding: 0; margin: 0 0 6px; border: 0; gap: 8px; }
-.workspace-window .center-incoming > header h3 { margin: 0; }
 .workspace-window .center-incoming-list { padding: 0; border: 0; }
-.workspace-window .center-incoming-row { margin-bottom: 5px; padding: 0; border-radius: 5px; }
-.workspace-window .center-incoming-open { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px; padding: 8px 9px 4px; }
-.workspace-window .center-incoming-open > strong { grid-column: 1; grid-row: 1; }
-.workspace-window .center-incoming-open > small { grid-column: 2; grid-row: 1; justify-content: flex-end; white-space: nowrap; }
-.workspace-window .center-incoming-open > span { grid-column: 1 / -1; grid-row: 2; }
-.workspace-window .center-lifecycle { padding: 3px 9px 7px; gap: 5px; flex-wrap: wrap; }
-.workspace-window .center-lifecycle button { flex: 0 1 auto; padding: 4px 10px; }
+.workspace-window .center-incoming-list h3 { margin: 0 0 8px; color: var(--ui-ink); font-size: var(--ui-text-section); }
+.workspace-window .center-incoming-row { margin-bottom: 6px; padding: 0; border-radius: var(--ui-radius-control); }
+.workspace-window .center-incoming-open { display: block; min-width: 0; padding: 9px; }
+.workspace-window .center-queue-summary { display: flex; align-items: baseline; gap: 5px; min-width: 0; color: var(--ui-muted); }
+.workspace-window .center-queue-summary > strong { color: var(--ui-ink); font-size: var(--ui-text-label); }
+.workspace-window .center-queue-confirmed .center-queue-summary { white-space: nowrap; font-size: var(--ui-text-meta); }
+.workspace-window .center-queue-confirmed .center-queue-summary > :is(strong, span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.workspace-window .center-queue-confirmed .center-queue-summary > :not(:first-child)::before { content: '·'; margin-inline-end: 5px; }
+.workspace-window .center-queue-confirmed .center-queue-summary > .center-queue-status { flex-shrink: 0; }
+.workspace-window .center-queue-confirmed .center-queue-context { max-inline-size: 42%; }
+.workspace-window .center-queue-confirmed button .center-queue-context { flex-shrink: 0; }
+#root .workspace-window .center-queue-new .center-incoming-row { background: var(--ui-raised); border-inline-start: 3px solid var(--ui-focus); }
+#root .workspace-window .center-queue-new .center-incoming-row.is-selected { background: var(--ui-selection); box-shadow: none; }
+.workspace-window .center-queue-new .center-incoming-open { min-height: 48px; padding: 12px 10px; }
+.workspace-window .center-queue-new .center-queue-summary { flex-wrap: wrap; justify-content: space-between; }
+.workspace-window .center-queue-new .center-queue-summary > strong { font-size: var(--ui-text-section); overflow-wrap: anywhere; }
+.workspace-window .center-queue-summary time i { display: inline-block; width: 6px; height: 6px; margin-inline-start: 6px; background: var(--ui-focus); }
+.workspace-window .center-lifecycle {
+  --ui-control-padding: 8px clamp(1px, .5vw, 9px);
+  --ui-text-action: var(--ui-text-action-compact);
+  padding: 0 4px 8px; gap: clamp(2px, .5vw, 6px); flex-wrap: nowrap;
+}
+.workspace-window .center-lifecycle > button { flex: 0 0 auto; white-space: nowrap; }
+#root .workspace-window .enquiry-fields input.enquiry-release-field:disabled { --ui-field: var(--ui-raised); --ui-ink: var(--ui-muted); opacity: 1; -webkit-text-fill-color: currentColor; }
+:root[data-theme="dark"] #root .workspace-window .enquiry-fields input.enquiry-release-field:disabled { --ui-raised: var(--ui-canvas); }
 @media(max-width:1120px) {
-  .workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr) 280px; gap: 14px; }
+  .workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr) minmax(320px,36%); gap: 14px; }
 }
 @media(max-width:850px) {
   .workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr); gap: 12px; }
   .workspace-window .center-sidebar { padding-top: 10px; }
-  .workspace-window .center-incoming-list { max-height: 260px; }
+  .workspace-window .center-incoming-list { max-height: none; overflow: visible; }
 }
 
 .workspace-window .center-credit-limit { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: 10px; color: var(--muted); }
@@ -42,6 +58,18 @@
 /* Keep the manual vessel lookup next to its field at phone and desktop widths. */
 .enquiry-imo-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 8px; min-width: 0; }
 
-.center-parser-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.center-parser-actions, .center-draft-actions { display: flex; gap: 8px; }
+.center-parser-actions { flex-wrap: wrap; margin-bottom: 8px; }
+@media(max-width:390px) {
+  #root .workspace-window .center-parser-actions .ui-button { font-size: var(--ui-text-action-compact); padding-inline: 8px; }
+}
+@media(max-width:430px) {
+  .workspace-window .center-queue-confirmed .center-queue-summary { gap: 3px; }
+  .workspace-window .center-queue-confirmed .center-queue-summary > :not(:first-child)::before { margin-inline-end: 2px; }
+}
+@media(max-width:360px) {
+  .workspace-window .center-queue-confirmed .center-queue-summary > :not(:first-child)::before { content: none; }
+  .workspace-window .center-queue-confirmed .center-queue-summary > time { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .workspace-window .enquiry-fields input[aria-invalid="true"] { border-color: var(--theme-amber, #89632e); }
 .workspace-window .enquiry-review { padding: 9px 11px; border: 1px solid; border-radius: 5px; }

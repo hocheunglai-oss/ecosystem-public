@@ -152,3 +152,34 @@ test('an ordinal on the second day of a compact range is a valid date window', (
     'SYNTHETIC VESSEL / SG 3-10 DEC / VLSFO 230 MT / LSMGO 40 MT');
   assert.equal(parse('MT SYNTHETIC VESSEL / SINGAPORE / DEC 3-10 / VLSFO 230 MTS').eta, '3 - 10 dec');
 });
+
+test('repeated MT units preserve both LSFO range endpoints while ISO editions and impossible dates stay out of quantities', () => {
+  const template = [
+    'NAME (IMO NO.): SAMPLE HORIZON IMO: 9319466',
+    'VOYAGE NO: 2607',
+    'BUNKER PORT: SINGAPORE',
+    'ETA SINGAPORE: 16TH NOV–31ST NOV',
+    'BUNKER QUANTITY AND SPECS:',
+    'LSFO:950MT–1000MT',
+    'LSMGO:20MT',
+    'RMG380 (ISO 8217: 2010 (E) STANDARD) AND',
+    'MGO – DMA (ISO 8217: 2010 (E) STANDARD).',
+  ].join('\n');
+  for (const range of ['950MT–1000MT', '950 MTS to 1,000 MTS', '950 MT / 1000 MT']) {
+    const result = parse(template.replace('950MT–1000MT', range));
+    assert.equal(result.vessel, 'SAMPLE HORIZON');
+    assert.equal(result.imo, '9319466');
+    assert.equal(result.portId, 'sg');
+    assert.equal(result.vlsfo, '950-1000', range);
+    assert.equal(result.lsmgo, '20');
+    assert.equal(result.hsfo, '');
+    assert.equal(result.eta, '');
+    assert.ok(result.warnings.some(warning => warning.includes('31 NOV')));
+    assert.ok(!result.warnings.some(warning => warning.includes('must be positive')));
+  }
+  assert.equal(parse(template.replace('31ST NOV', '30TH NOV')).eta, '16 - 30 nov');
+  assert.equal(parse(template.replace('LSMGO:20MT\n', '')).lsmgo, '');
+  assert.equal(parse(template.replace('950MT–1000MT', '-950MT–1000MT')).vlsfo, '');
+  assert.equal(parse(template.replace('950MT–1000MT', '1000MT–950MT')).vlsfo, '');
+  assert.equal(parse(template.replace('950MT–1000MT', '950MT–1000CBM')).vlsfo, '');
+});

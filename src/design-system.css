@@ -518,7 +518,7 @@ html { background: var(--ui-canvas); }
   .center-context-panel p, .center-context-panel li, .center-context-panel dt,
   .directory-list-heading, .quantity-field > span, .center-history-compact,
   .center-history-compact > header > span, .center-history-compact details > div,
-  .center-incoming-open > span:not(.new-enquiry-label), .center-incoming-open > small, .search-select-empty,
+  .center-incoming-open > span, .center-incoming-open > small, .search-select-empty,
   .calculated-field span, .calculated-field small, .resource-empty, .resource-history time, td small:not([class])
 ) { color: var(--ui-muted); }
 

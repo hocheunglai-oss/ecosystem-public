@@ -249,7 +249,7 @@ test('only the anonymous HTML shell permits session checks; private assets and e
   const error = await unavailable.run();
   assert.equal(error.status, 503);
   assert.match(error.headers.get('content-security-policy')!, /connect-src 'none'/);
-  assert.doesNotMatch(await error.text(), /Sign in to ECO/);
+  assert.doesNotMatch(await error.text(), /SIGN IN TO ECO/);
 });
 
 test('HEAD authenticates and verifies the same asset without returning any body', async () => {

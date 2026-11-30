@@ -26,6 +26,10 @@ return URL. The small public handoff script checks the existing session on entry
 and when that tab regains focus. It does not poll in the background or load in
 the normal trading application.
 
+The handoff embeds the canonical `src/design-system.css`; its explicit Vercel
+`includeFiles` entry is required. Its actions use the shared variants and CAPS
+labels. It follows ECO's saved theme, defaulting to light just like normal sign-in.
+
 Backend regressions cover authorization, VIEW AS, query validation, immutable
 file verification, binary transport, cookies, headers, bounded storage failures
 and the sign-in handoff. Private operator checks additionally exercise real

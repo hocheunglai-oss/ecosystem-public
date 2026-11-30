@@ -50,6 +50,9 @@
     }
   ],
   "functions": {
+    "api/admin/platform-brief.ts": {
+      "includeFiles": "src/design-system.css"
+    },
     "api/attachments/complete.ts": {
       "maxDuration": 180
     },

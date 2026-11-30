@@ -41,3 +41,6 @@ export const ecoConnections = Object.freeze({
   }),
   identityMode: 'independent-password' as const,
 });
+
+/** Server-only briefing files; unused by the public trading application bundle. */
+export const ecoPlatformBriefBucket = 'eco-platform-brief';

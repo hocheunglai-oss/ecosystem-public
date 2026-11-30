@@ -69,6 +69,7 @@
   .workspace-window .center-queue-confirmed .center-queue-summary > time { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media(max-width:360px) {
+  .workspace-window .center-incoming { margin-inline: -8px; }
   .workspace-window .center-lifecycle { --ui-control-padding: 8px 1px; padding-inline: 2px; }
   .workspace-window .center-queue-confirmed .center-queue-summary > :not(:first-child)::before { content: none; }
 }

@@ -252,7 +252,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       assert.ok(sentBounds && actionBoxes.every(box=>box.fits && Math.abs(box.y-actionBoxes[0].y)<1) && actionBoxes.at(-1).right<=sentBounds.x+sentBounds.width, `Five sent actions fit on the same row ${JSON.stringify(actionBoxes)}`);
       await sentCard.scrollIntoViewIfNeeded();await shot('new-and-sent');
       const details=await sentCard.locator('.center-queue-summary > *').evaluateAll(nodes=>nodes.filter(node=>node.clientWidth>1).map(node=>({ ...node.getBoundingClientRect().toJSON(), fits:node.scrollWidth <= node.clientWidth+1 })));
-      assert.ok(details.every(detail=>Math.abs(detail.bottom-details[0].bottom)<3 && detail.fits), `Ordinary vessel, port, status and date fit on one line ${JSON.stringify(details)}`);
+      assert.ok(details.length>=3 && details.every(detail=>Math.abs(detail.bottom-details[0].bottom)<3 && detail.fits), `Visible enquiry details fit on one line ${JSON.stringify(details)}`);
       state.records.delete(sentId);
       assert.deepEqual(state.writes.at(-1),uncertain,'Retry preserves the exact request body and identities');
       assert.equal(state.records.size,recordCount,'An uncertain manual save cannot create a duplicate');

@@ -159,7 +159,9 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
     try {
       await page.goto(base);await expect(page.getByRole('navigation',{name:'Workspace navigation'})).toBeVisible();
       const feedback=page.locator('.home-display-controls').getByRole('button',{name:'Feedback for ecosystem',exact:true});
-      await neutral(feedback);
+      await expect(feedback).toHaveCSS('background-color','rgb(0, 111, 238)');
+      await expect(feedback).not.toHaveClass(/ui-button--contribution/);
+      await expect(feedback.locator('.contribution-action-hint')).toHaveCount(0);
       await activateDeveloperMode(page);
       await credited(feedback);await swappedInside(feedback,page);
       await expect(feedback.locator('.contribution-action-hint')).toBeVisible();await shot('feedback-hint');

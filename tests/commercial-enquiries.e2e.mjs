@@ -103,7 +103,7 @@ async function assertCardText(card, vessel){
 for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
   if(process.env.ECO_TEST_ENGINE&&process.env.ECO_TEST_ENGINE!==engine)continue;
   const browser=await kind.launch({headless:true});
-  try{for(const width of [1440,320,390])for(const theme of ['light','dark']){
+  try{for(const width of [1440,980,320,390])for(const theme of ['light','dark']){
     if(process.env.ECO_TEST_WIDTH&&Number(process.env.ECO_TEST_WIDTH)!==width||process.env.ECO_TEST_THEME&&process.env.ECO_TEST_THEME!==theme)continue;
     const settings={viewport:{width,height:1000},isMobile:width<760,hasTouch:width<760,colorScheme:theme,reducedMotion:'reduce'};
     const context=await browser.newContext(settings);await installStagingCookies(context,base);

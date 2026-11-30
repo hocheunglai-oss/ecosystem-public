@@ -36,7 +36,7 @@
 #root .workspace-window .enquiry-fields input.enquiry-release-field:disabled { --ui-field: var(--ui-raised); --ui-ink: var(--ui-muted); opacity: 1; -webkit-text-fill-color: currentColor; }
 :root[data-theme="dark"] #root .workspace-window .enquiry-fields input.enquiry-release-field:disabled { --ui-raised: var(--ui-canvas); }
 @media(max-width:1120px) {
-  .workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr) minmax(320px,36%); gap: 14px; }
+  .workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr) minmax(360px,36%); gap: 14px; }
 }
 @media(max-width:850px) {
   .workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr); gap: 12px; }

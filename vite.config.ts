@@ -16,6 +16,7 @@ import { serveOfficialTables } from './server/official-tables/node.ts';
 import { serveAttachments } from './server/attachments/node.ts';
 import { serveLocationKnowledge } from './server/location-knowledge/node.ts';
 import { servePlatformBrief } from './server/platformBrief/node.ts';
+import { servePlatformBriefDraft } from './server/platformBriefDraft/node.ts';
 // @ts-expect-error Build asset plugin intentionally runs as plain JavaScript.
 import { pdfPreviewAssets } from './scripts/pdf-preview-assets.mjs';
 export default defineConfig(({ mode }) => {
@@ -40,6 +41,7 @@ export default defineConfig(({ mode }) => {
         else if (req.url?.startsWith('/api/official-tables/')) void serveOfficialTables(req, res, accessEnvironment);
         else if (req.url?.startsWith('/api/attachments/')) void serveAttachments(req, res, accessEnvironment);
         else if (req.url?.startsWith('/api/location-knowledge/')) void serveLocationKnowledge(req, res, accessEnvironment);
+        else if (req.url?.split('?')[0] === '/api/admin/platform-brief-draft') void servePlatformBriefDraft(req, res, accessEnvironment);
         else if (req.url?.split('?')[0] === '/api/admin/platform-brief') void servePlatformBrief(req, res, accessEnvironment);
         else if (req.url?.startsWith('/api/admin/')) void serveAdministration(req, res, accessEnvironment);
         else next();

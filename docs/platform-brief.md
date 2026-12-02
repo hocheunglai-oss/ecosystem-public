@@ -5,7 +5,7 @@ illustrations. Every private file requires a current active, activated
 administrator session outside VIEW AS. The existing ECO login is unchanged.
 Nothing is added to the normal trading application bundle.
 
-The document HTML, stylesheet, print script and screenshots are private
+The document HTML, stylesheet, interaction script and screenshots are private
 publication material. Keep them out of this public repository and `public/` or
 `dist/`. They reside in the private bucket pinned by `ecoPlatformBriefBucket`.
 Only the immutable version prefix, exact filenames, MIME types, byte lengths and
@@ -30,9 +30,43 @@ The handoff embeds the canonical `src/design-system.css`; its explicit Vercel
 `includeFiles` entry is required. Its actions use the shared variants and CAPS
 labels. It follows ECO's saved theme, defaulting to light just like normal sign-in.
 
+## Owner draft text
+
+The published document remains the immutable, manifest-pinned bundle described
+above. `/api/admin/platform-brief-draft` is a separate text-only draft service;
+it cannot publish, replace or remove document assets. Every request requires the
+real active, activated administrator outside VIEW AS. The server derives the
+Storage path from that real account, so one administrator cannot select or read
+another administrator's draft.
+
+`GET` returns `{ownerId, baseVersion, revision, blocks}`. `POST` accepts exactly
+the same fields, where `ownerId` and `baseVersion` are stale-tab preconditions and
+`revision` is the expected current revision. The session remains authoritative.
+`blocks` is an object of at most 100 semantic text keys matching
+`^[a-z][a-z0-9-]{0,63}$`; each value is at most 8,192 UTF-8 bytes. Empty text is
+allowed. The document must assign text with `textContent`, never `innerHTML`.
+Images, layout, scripts and styles are not draft fields and stay immutable.
+
+Each successful save creates, without upsert, the next 12-digit JSON object under
+`drafts/<published manifest prefix>/<real user UUID>/`. The private
+`eco-platform-brief-drafts` bucket must allow only `application/json` objects up
+to 131,072 bytes. Listing is descending with a limit of one. Filename, stored
+revision, published base version, MIME type and byte bounds must all agree; an
+unexpected latest object fails closed. A stale revision, account switch, changed
+publication or concurrent create returns a conflict and never overwrites history.
+The API never returns a Storage URL or server credential.
+
+Draft provisioning is operational, not a database migration: verify the bucket
+is private and add it to the protected backup inventory before production use.
+Immutable objects retain draft history but do not create a database audit row.
+There is intentionally no publish/finalise API; a later reviewed release still
+requires new immutable publication assets and manifest pins.
+
 Backend regressions cover authorization, VIEW AS, query validation, immutable
 file verification, binary transport, cookies, headers, bounded storage failures
-and the sign-in handoff. Private operator checks additionally exercise real
+and the sign-in handoff. Draft regressions additionally cover owner isolation,
+stale-account and revision conflicts, create-only storage, strict text validation,
+bounded JSON transport and malformed stored revisions. Private operator checks additionally exercise real
 staging sign-ins and all document images. Screenshots and session evidence stay
 outside public source. A development preview does not establish a live ERP feed
 or release of buyer/credit features.

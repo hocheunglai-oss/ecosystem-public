@@ -1,0 +1,11 @@
+export const ecoPlatformBriefBucket: 'eco-platform-brief';
+export const ecoPlatformBriefDraftBucket: 'eco-platform-brief-drafts';
+export const ecoPlatformBriefMaximumBytes: number;
+export const ecoPlatformBriefDraftMaximumBytes: number;
+export const ecoPlatformBriefObjectPath: RegExp;
+export const ecoPlatformBriefDraftObjectPath: RegExp;
+export type EcoPrivateBriefObjectKind = 'published' | 'draft';
+export function classifyEcoPrivateBriefPath(bucketId: unknown, path: unknown, size: unknown): EcoPrivateBriefObjectKind | null;
+export function isEcoPrivateBriefContentType(kind: unknown, path: unknown, contentType: unknown): boolean;
+export function classifyEcoPrivateBriefObject(bucketId: unknown, path: unknown, size: unknown, contentType: unknown): EcoPrivateBriefObjectKind | null;
+export function isEcoPrivateBriefBucket(value: unknown): boolean;

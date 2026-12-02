@@ -150,7 +150,15 @@
   padding-block: 8px; background: color-mix(in srgb, var(--flow-ghost) 75%, transparent); color: var(--flow-ghost-ink);
 }
 #root .immersive-app[data-design="flowing-water"] .development-brief-launcher { grid-column: 1 / -1; justify-self: center; align-self: center; width: min(296px,100%); margin: 12px 0 32px; }
-#root .immersive-app[data-design="flowing-water"] .development-brief-launcher .launcher-toggle { justify-content: center; text-align: center; }
+#root .immersive-app[data-design="flowing-water"] .development-brief-launcher button.launcher-toggle,
+#root .immersive-app[data-design="flowing-water"] .development-brief-launcher button.launcher-toggle:hover {
+  display: block; text-align: center;
+  color: white; border: 2px solid currentColor; background: transparent;
+  text-shadow: none; text-decoration: none; box-shadow: none;
+}
+#root .immersive-app[data-design="flowing-water"] .development-brief-launcher button.launcher-toggle:focus-visible {
+  outline: 3px solid currentColor; outline-offset: -3px;
+}
 @media (min-width: 1101px) {
   #root .immersive-app[data-design="flowing-water"] .development-brief-launcher { position: absolute; top: 50svh; left: 50%; transform: translate(-50%,-50%); margin: 0; }
 }

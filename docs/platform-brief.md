@@ -15,16 +15,16 @@ DENY/`frame-ancestors 'none'`. No cross-origin framing is permitted. Verify the
 actual staged headers as well as an in-browser frame, since local development
 does not model Vercel's global-header precedence.
 
-The retained iframe preserves unfinished edits across ordinary close/reopen.
+The retained iframe preserves the reading position across ordinary close/reopen.
 The verified private script signals readiness to the same-origin host. A failed
 or unfinished document load is retried when reopened; a successfully loaded
-document is retained, so retry does not discard an existing draft.
+document is retained without an extra download.
 Identity and real-view authority changes destroy that workspace, rather than
 carrying private content into another account or VIEW AS. The child signals
 Escape and Tab boundaries only to its own origin; the visible host validates
 the message origin and exact iframe source. Image-viewer Escape closes the image
 before the enclosing workspace. The public bundle contains only the fixed
-launcher/embed integration, never private document prose or draft text.
+launcher/embed integration, never private document prose or screenshots.
 
 The document HTML, stylesheet, interaction script and screenshots are private
 publication material. Keep them out of this public repository and `public/` or
@@ -51,43 +51,11 @@ The handoff embeds the canonical `src/design-system.css`; its explicit Vercel
 `includeFiles` entry is required. Its actions use the shared variants and CAPS
 labels. It follows ECO's saved theme, defaulting to light just like normal sign-in.
 
-## Owner draft text
+## Read-only publication
 
-The published document remains the immutable, manifest-pinned bundle described
-above. `/api/admin/platform-brief-draft` is a separate text-only draft service;
-it cannot publish, replace or remove document assets. Every request requires the
-real active, activated administrator outside VIEW AS. The server derives the
-Storage path from that real account, so one administrator cannot select or read
-another administrator's draft.
-
-`GET` returns `{ownerId, baseVersion, revision, blocks}`. `POST` accepts exactly
-the same fields, where `ownerId` and `baseVersion` are stale-tab preconditions and
-`revision` is the expected current revision. The session remains authoritative.
-`blocks` is an object of at most 100 semantic text keys matching
-`^[a-z][a-z0-9-]{0,63}$`; each value is at most 8,192 UTF-8 bytes. Empty text is
-allowed. The document must assign text with `textContent`, never `innerHTML`.
-Images, layout, scripts and styles are not draft fields and stay immutable.
-
-Each successful save creates, without upsert, the next 12-digit JSON object under
-`drafts/<published manifest prefix>/<real user UUID>/`. The private
-`eco-platform-brief-drafts` bucket must allow only `application/json` objects up
-to 131,072 bytes. Listing is descending with a limit of one. Filename, stored
-revision, published base version, MIME type and byte bounds must all agree; an
-unexpected latest object fails closed. A stale revision, account switch, changed
-publication or concurrent create returns a conflict and never overwrites history.
-The API never returns a Storage URL or server credential.
-
-Draft provisioning is operational, not a database migration: verify the bucket
-is private and add it to the protected backup inventory before production use.
-Immutable objects retain draft history but do not create a database audit row.
-There is intentionally no publish/finalise API; a later reviewed release still
-requires new immutable publication assets and manifest pins.
-
-Backend regressions cover authorization, VIEW AS, query validation, immutable
-file verification, binary transport, cookies, headers, bounded storage failures
-and the sign-in handoff. Draft regressions additionally cover owner isolation,
-stale-account and revision conflicts, create-only storage, strict text validation,
-bounded JSON transport and malformed stored revisions. Private operator checks additionally exercise real
-staging sign-ins and all document images. Screenshots and session evidence stay
-outside public source. A development preview does not establish a live ERP feed
-or release of buyer/credit features.
+The shared brief has no editor or draft endpoint. Reading it does not fetch
+personal drafts, create records or modify trading data. Only the signed-out
+handoff can check the session; the signed-in document has `connect-src 'none'`.
+Historical versions and the private `eco-platform-brief-drafts` bucket remain
+in the protected backup inventory. Do not remove those records. Future wording
+and screenshot changes use a new immutable, reviewed publication as above.

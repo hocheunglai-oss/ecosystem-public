@@ -23,22 +23,22 @@ export function platformBriefContentType(name: string): string | null {
 
 // Immutable files are stored privately; each authenticated response verifies these pins.
 export const platformBriefManifest = Object.freeze({
-  prefix: 'versions/20261202-5f71d2ca2dbf6fc6eea0',
+  prefix: 'versions/20261202-ebfa09086038b6ec1a6c',
   assets: Object.freeze({
   "index.html": {
     "contentType": "text/html",
-    "size": 14494,
-    "sha256": "be4349ee9251e99c46bb82d698161ac41c3013a4d96db690bc489924263010f7"
+    "size": 13116,
+    "sha256": "13344e9e3c837a0a85a7202fc5941578538a3d3f68b725f6d6a7eeef705d3352"
   },
   "brief.css": {
     "contentType": "text/css",
-    "size": 38532,
-    "sha256": "9740ca3c31ddc2bb3321f0b36bedb4dd113e8cb16c904f3942e0a25ac45fd0cb"
+    "size": 37701,
+    "sha256": "cecdd71bbfab94fbc78c8d504e04bcdb890553bf5647de5315fdba857607bf68"
   },
   "brief.js": {
     "contentType": "application/javascript",
-    "size": 10236,
-    "sha256": "c9a3eb8f68ba8e898c7a706d6b64b40e77b4f463d24175c3050977eea04ad3c7"
+    "size": 3654,
+    "sha256": "7f90da93e982ae910a9f8f3ea2f2c285fa8f2d3bc7a602b5a34a0964b51d43fa"
   },
   "assets/home.png": {
     "contentType": "image/png",
@@ -67,8 +67,8 @@ export const platformBriefManifest = Object.freeze({
   },
   "assets/ports-suppliers.png": {
     "contentType": "image/png",
-    "size": 183508,
-    "sha256": "ab4a48c089ebd04a2f304e2d08a8acb75f9a9d8c85325da5de39470d2bc486fd"
+    "size": 309770,
+    "sha256": "fb78fff5c552d8ba82cfd992baaee785915881f78ccfc538f6961f4cb3a9167b"
   },
   "assets/supplier-directory.png": {
     "contentType": "image/png",

@@ -14,6 +14,8 @@ export interface PlatformBriefStorage {
   read(path: string, maximumBytes: number): Promise<{ bytes: Uint8Array; contentType: string }>;
 }
 
+const platformBriefPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'";
+
 export function platformBriefHeaders(): Headers {
   return new Headers({
     'Cache-Control': 'private, no-store, max-age=0',
@@ -27,11 +29,10 @@ export function platformBriefHeaders(): Headers {
     'X-Robots-Tag': 'noindex, nofollow, noarchive',
     'Referrer-Policy': 'no-referrer',
     'Cross-Origin-Resource-Policy': 'same-origin',
-    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'",
+    'Content-Security-Policy': platformBriefPolicy,
   });
 }
 
-const platformBriefDocumentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'";
 
 /** Every byte, including screenshots, crosses the same live administrator boundary. */
 export async function handlePlatformBrief(
@@ -101,13 +102,10 @@ export async function handlePlatformBrief(
       || createHash('sha256').update(content.bytes).digest('hex') !== asset.sha256) {
       throw new ApiError(503, 'Brief unavailable.');
     }
-    // Only the authenticated document may call the separate owner-draft API.
-    // Assets and error responses retain the stricter connect-src 'none' policy.
-    if (documentRequest) {
-      headers.set('Content-Security-Policy', embedded
-        ? platformBriefDocumentPolicy.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
-        : platformBriefDocumentPolicy);
-      if (embedded) headers.set('X-Frame-Options', 'SAMEORIGIN');
+    // Only the verified, embedded publication may be framed by ECO itself.
+    if (documentRequest && embedded) {
+      headers.set('Content-Security-Policy', platformBriefPolicy.replace("frame-ancestors 'none'", "frame-ancestors 'self'"));
+      headers.set('X-Frame-Options', 'SAMEORIGIN');
     }
     headers.set('Content-Type', asset.contentType + (asset.contentType.startsWith('text/') || name === 'brief.js' ? '; charset=utf-8' : ''));
     headers.set('Content-Length', String(asset.size));

@@ -150,7 +150,14 @@
   padding-block: 8px; background: color-mix(in srgb, var(--flow-ghost) 75%, transparent); color: var(--flow-ghost-ink);
 }
 #root .immersive-app[data-design="flowing-water"] .development-brief-launcher { grid-column: 1 / -1; justify-self: center; align-self: center; width: min(296px,100%); margin: 12px 0 32px; }
-#root .immersive-app[data-design="flowing-water"] .development-brief-launcher .launcher-toggle { justify-content: center; text-align: center; }
+#root .immersive-app[data-design="flowing-water"] .development-brief-launcher button.launcher-toggle,
+#root .immersive-app[data-design="flowing-water"] .development-brief-launcher button.launcher-toggle:hover {
+  justify-content: center; text-align: center;
+  color: white; border-color: currentColor; background: transparent;
+  /* Keep the lettering legible on pale artwork without filling the button. */
+  text-shadow: 0 0 2px #000c, 0 1px 2px #0009;
+}
+#root .immersive-app[data-design="flowing-water"] .development-brief-launcher button.launcher-toggle:hover { text-decoration: underline; text-underline-offset: .18em; }
 @media (min-width: 1101px) {
   #root .immersive-app[data-design="flowing-water"] .development-brief-launcher { position: absolute; top: 50svh; left: 50%; transform: translate(-50%,-50%); margin: 0; }
 }

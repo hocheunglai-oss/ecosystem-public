@@ -103,7 +103,7 @@ function DevelopmentBrief({ visible, onClose }: { visible: boolean; onClose: () 
     const reopening = visible && !lastVisible.current;
     lastVisible.current = visible;
     if (!visible || !allowed) return;
-    // Retry a blocked/unavailable document, but never reload a working draft.
+    // Retry a blocked/unavailable document, but keep the reading position in a loaded document.
     if (reopening && !ready.current && frame.current) frame.current.src = frame.current.src;
     const receive = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;

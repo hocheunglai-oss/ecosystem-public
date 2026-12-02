@@ -18,11 +18,11 @@ const admin = { id: '10000000-0000-4000-8000-000000000001', email: 'brief-admin@
 // Only a synthetic protocol fixture: actual private HTML and server permission
 // enforcement are verified separately, never copied into the public UI tests.
 const documentFixture = `<!doctype html><html><head><style>
-body{font:16px sans-serif;background:#fff;color:#171717;margin:24px}input{max-width:100%;box-sizing:border-box}
+body{font:16px sans-serif;background:#fff;color:#171717;margin:24px}
 :root[data-theme=dark] body{background:#1c1c1e;color:#f5f5f7}
-</style></head><body><input aria-label="BRIEF DRAFT"><button>LAST DOCUMENT CONTROL</button><script>
+</style></head><body><main><a href="#sample">FIRST DOCUMENT CONTROL</a><button id="sample">LAST DOCUMENT CONTROL</button></main><script>
 document.documentElement.dataset.theme=localStorage.getItem('ecosystem.theme.v1')==='dark'?'dark':'light';
-document.addEventListener('keydown',event=>{const controls=[...document.querySelectorAll('input,button')];
+document.addEventListener('keydown',event=>{const controls=[...document.querySelectorAll('a,button')];
 if(event.key==='Escape'){event.preventDefault();parent.postMessage({type:'eco-brief-close'},location.origin)}
 if(event.key==='Tab'&&((event.shiftKey&&document.activeElement===controls[0])||(!event.shiftKey&&document.activeElement===controls.at(-1)))){
 event.preventDefault();parent.postMessage({type:'eco-brief-focus',direction:event.shiftKey?'previous':'next'},location.origin)}});
@@ -34,7 +34,7 @@ await mkdir(out, { recursive: true });
 async function fixtures(context) {
   await installTestWorkspacePolicy(context);
   await installEmptyLiveInbox(context);
-  const state = { user: { ...admin }, preview: null, privateReads: [], documentReads: 0, draftOwners: [], privateStatus: 200, writes: [] };
+  const state = { user: { ...admin }, preview: null, privateReads: [], documentReads: 0, privateStatus: 200, writes: [] };
   await context.route('**/api/access/**', route => {
     const request = route.request(), path = new URL(request.url()).pathname.split('/api/access/')[1];
     if (request.method() !== 'GET') state.writes.push(path);
@@ -45,11 +45,8 @@ async function fixtures(context) {
   await context.route('**/api/admin/platform-brief**', async route => {
     const request = route.request(), url = new URL(request.url());
     state.privateReads.push(request.url());
-    if (url.pathname === '/api/admin/platform-brief-draft') {
-      if (request.method() !== 'GET') throw Error('This verification must never save a draft.');
-      state.draftOwners.push(state.user?.id);
-      return route.fulfill({ json: { ownerId: state.user?.id, baseVersion: packetManifest.prefix, revision: 0, blocks: null } });
-    }
+    assert.equal(url.pathname, '/api/admin/platform-brief', 'A published reader must not call an editing endpoint');
+    assert.equal(request.method(), 'GET', 'The reader only loads immutable resources');
     if (!url.searchParams.has('asset')) state.documentReads++;
     const denyHeaders = { 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" };
     if (state.privateStatus !== 200) return route.fulfill({ status: 503, headers: denyHeaders, contentType: 'application/json', body: JSON.stringify({ message: 'Brief unavailable.' }) });
@@ -92,38 +89,43 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       const bounds = await launcher.boundingBox();
       assert.ok(Math.abs(bounds.x + bounds.width / 2 - width / 2) <= 2, 'The launcher is horizontally centered');
       assert.ok(bounds.height >= 44, 'The launcher retains a phone-sized target');
+      async function checkButton() {
+        await expect(launcher).toHaveCSS('color', 'rgb(255, 255, 255)');
+        await expect(launcher).toHaveCSS('border-top-color', 'rgb(255, 255, 255)');
+        await expect(launcher).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await expect(launcher).toHaveCSS('background-image', 'none');
+      }
+      await checkButton(); await launcher.focus(); await checkButton();
+      if (width > 760) { await launcher.hover(); await checkButton(); await page.mouse.move(0, 0); }
       await shot('home');
       await launcher.click(); await expect(dialog).toBeVisible();
       await expect(dialog.locator('iframe')).toHaveAttribute('src', '/api/admin/platform-brief?embed=1');
       const frame = page.frameLocator('iframe[title="DEVELOPMENT BRIEF"]');
+      const reader = frame.locator('main');
+      const instance = () => reader.evaluate(el => el.ownerDocument.defaultView.performance.timeOrigin);
+      await expect(reader).toBeVisible();
+      const firstInstance = await instance();
       if (packetRoot) {
-        await frame.locator('.screenshot-link').first().click();
+        await expect(frame.locator('[contenteditable=true],textarea,#edit-button,#draft-controls')).toHaveCount(0);
+        await frame.locator('.screenshot-link[href*="ports-suppliers"]').click();
+        await expect.poll(() => frame.locator('#image-dialog-image').evaluate(img => img.naturalWidth)).toBe(2265);
+        await shot('suppliers');
         await expect(frame.locator('#image-dialog')).toBeVisible();
         await frame.locator('#image-dialog-close').press('Escape');
         await expect(frame.locator('#image-dialog')).not.toBeVisible();
         await expect(dialog).toBeVisible();
       }
-      async function enterEdit() {
-        if (packetRoot) {
-          await expect(frame.locator('#edit-button')).toBeVisible();
-          await frame.locator('#edit-button').click();
-        }
-        return frame.locator(packetRoot ? '[data-edit-field]' : 'input').first();
-      }
-      const draft = await enterEdit();
-      await expect(draft).toBeVisible();
       assert.equal(state.documentReads, 1);
       if (packetRoot) {
         const images = await frame.locator('.screenshots img').evaluateAll(async images => {
           await Promise.all(images.map(async image => { image.loading = 'eager'; await image.decode(); }));
-          return images.map(image => [image.naturalWidth, image.naturalHeight]);
+          return images.map(image => [image.naturalWidth, image.naturalHeight, image.width > 0 && image.naturalWidth === +image.getAttribute('width') && image.naturalHeight === +image.getAttribute('height')]);
         });
         assert.equal(images.length, 7);
-        assert.ok(images.every(([width, height]) => width === 1440 && height === 1100));
+        assert.ok(images.every(([, , valid]) => valid), 'All seven images match declared dimensions');
       }
-      await draft.fill('UNSAVED SYNTHETIC DRAFT');
       await dialog.getByRole('button', { name: 'Shrink window', exact: true }).click();
-      await expect(draft).toHaveValue('UNSAVED SYNTHETIC DRAFT');
+      assert.equal(await instance(), firstInstance, 'Retain the loaded reader');
       await shot('compact');
       await dialog.getByRole('button', { name: 'Expand window', exact: true }).click();
       await shot('expanded');
@@ -132,19 +134,19 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await expect(dialog).toBeVisible();
       await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { origin: 'https://untrusted.example.test', source: document.querySelector('iframe').contentWindow, data: { type: 'eco-brief-close' } })));
       await expect(dialog).toBeVisible();
-      const documentControls = frame.locator('a[href],button,textarea,input,[tabindex]').filter({ visible: true });
+      const documentControls = frame.locator('a[href],button,[tabindex]').filter({ visible: true });
       await documentControls.first().press('Shift+Tab');
       await expect(dialog.getByRole('button', { name: 'Close workspace', exact: true })).toBeFocused();
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'IFRAME', 'The host focus trap includes the reader');
       await documentControls.last().press('Tab');
       await expect(dialog.getByRole('button', { name: 'Feedback for ecosystem', exact: true })).toBeFocused();
-      await draft.press('Escape');
+      await documentControls.last().press('Escape');
       await expect(dialog).not.toBeVisible();
       await expect(launcher).toBeFocused();
       await launcher.click();
-      await expect(draft).toHaveValue('UNSAVED SYNTHETIC DRAFT');
-      assert.equal(state.documentReads, 1, 'Closing and reopening retains the document and draft');
+      assert.equal(await instance(), firstInstance, 'Retain the loaded reader');
+      assert.equal(state.documentReads, 1, 'Closing and reopening retains the loaded document');
       await dialog.getByRole('button', { name: 'Close workspace', exact: true }).click();
 
       state.user = { ...admin, id: '10000000-0000-4000-8000-000000000002', email: 'second-brief-admin@example.test', displayName: 'SECOND BRIEF ADMIN' };
@@ -152,10 +154,9 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await expect(page.locator('.hud-identity')).toContainText('SECOND BRIEF ADMIN');
       await expect(page.locator('iframe')).toHaveCount(0);
       await launcher.click();
-      const secondDraft = await enterEdit();
-      await expect(secondDraft).not.toHaveValue('UNSAVED SYNTHETIC DRAFT');
+      await expect(reader).toBeVisible();
+      assert.notEqual(await instance(), firstInstance, 'Never reuse document state across identities');
       assert.equal(state.documentReads, 2, 'A different eligible administrator receives a fresh document');
-      if (packetRoot) assert.equal(state.draftOwners.at(-1), state.user.id, 'The new document reads only the second administrator draft');
       await dialog.getByRole('button', { name: 'Close workspace', exact: true }).click();
 
       for (const change of [{ isAdmin: false }, { isActive: false }, { activated: false }]) {
@@ -187,7 +188,7 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       assert.equal(blocked.headers()['x-frame-options'], 'DENY');
       assert.match(blocked.headers()['content-security-policy'], /frame-ancestors 'none'/);
       await expect(dialog).toBeVisible();
-      await expect(frame.getByRole('textbox')).toHaveCount(0);
+      await expect(reader).toHaveCount(0);
       await expect(frame.getByText('Brief unavailable.', { exact: true })).toHaveCount(0);
       await page.evaluate(() => {
         window.postMessage({ type: 'eco-brief-ready' }, location.origin);
@@ -197,14 +198,13 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       const beforeRecovery = state.documentReads;
       state.privateStatus = 200;
       await launcher.click();
-      const recoveredDraft = await enterEdit();
-      await expect(recoveredDraft).toBeVisible();
+      await expect(reader).toBeVisible();
+      const recoveredInstance = await instance();
       assert.equal(state.documentReads, beforeRecovery + 1, 'Reopening retries the failed instance even after forged ready messages');
-      await recoveredDraft.fill('RECOVERED UNSAVED DRAFT');
       await dialog.getByRole('button', { name: 'Close workspace', exact: true }).click();
       await launcher.click();
-      await expect(recoveredDraft).toHaveValue('RECOVERED UNSAVED DRAFT');
-      assert.equal(state.documentReads, beforeRecovery + 1, 'A recovered ready reader retains its unsaved work without another request');
+      assert.equal(await instance(), recoveredInstance);
+      assert.equal(state.documentReads, beforeRecovery + 1, 'A recovered ready reader is retained without another request');
       await dialog.getByRole('button', { name: 'Close workspace', exact: true }).click();
       state.user = null;
       await invalidateFixtureAuthority(page, { user: null, preview: null });
@@ -219,4 +219,4 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
   } } finally { await browser.close(); }
 }
 await writeFile(`${out}/verification.json`, JSON.stringify({ base, results, privatePacket: packetManifest?.prefix ?? null,
-  limits: packetRoot ? 'Actual SHA-pinned private payload and maintained handler, injected synthetic authentication/draft reads. Not a live Supabase authentication test; physical devices not tested.' : 'Isolated synthetic UI fixtures. Server/private-payload integration and physical devices are separate checks.' }, null, 2));
+  limits: packetRoot ? 'Actual SHA-pinned private payload and maintained handler, injected synthetic authentication. Not a live Supabase authentication test; physical devices not tested.' : 'Isolated synthetic UI fixtures. Server/private-payload integration and physical devices are separate checks.' }, null, 2));

@@ -71,8 +71,8 @@ export function PersonalDetails() {
       <span>Background</span>
       <select aria-label="Background" value={background} disabled={!canChooseBackground}
         onChange={event => chooseBackground(event.target.value as WaterBackground)}>
-        <option value="watercolour">Watercolour</option>
-        <option value="diffuse">Diffuse</option>
+        <option value="watercolour">STANDING OVER WAVES</option>
+        <option value="diffuse">GRAINY TIDAL</option>
       </select>
     </label>
   </section>;

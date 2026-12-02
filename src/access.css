@@ -68,8 +68,6 @@
 .password-settings p { margin:0; font-size:.9rem; }
 .password-settings button { min-height:44px; padding:10px 16px; }
 .password-suggestion { position:fixed; z-index:45; top:18px; left:50%; transform:translateX(-50%); display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 16px; max-width:calc(100vw - 32px); width:max-content; border:1px solid var(--line,#91aabe); border-radius:5px; background:var(--surface,#f5f9fc); color:var(--ink,#17364a); box-shadow:0 4px 16px #17364a20; }
-.password-suggestion button { min-height:36px; padding:7px 12px; border-radius:4px; }
-.password-suggestion button:not(.lime-control) { border:1px solid var(--line,#91aabe); background:var(--surface,#f5f9fc); color:var(--ink,#17364a); }
 .password-suggestion span { width:100%; font-size:.85rem; }
 
 .users-access-pending { display: grid; gap: 8px; border-left: 4px solid var(--theme-cyan,#1598b1); }

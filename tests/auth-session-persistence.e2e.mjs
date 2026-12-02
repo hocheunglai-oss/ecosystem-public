@@ -22,7 +22,8 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
     }, theme);
     const errors = [], unexpected = [], mutations = [];
     let mode = 'unavailable', requests = 0, held = null, sessionRevision = 0;
-    const session = () => ({ user: { ...member, revision: ++sessionRevision, displayName: `${member.displayName} SESSION ${sessionRevision}` }, preview: null });
+    let passwordChangeSuggested = false;
+    const session = () => ({ user: { ...member, passwordChangeSuggested, revision: ++sessionRevision, displayName: `${member.displayName} SESSION ${sessionRevision}` }, preview: null });
     await context.route('**/api/**', async route => {
       const request = route.request(), path = new URL(request.url()).pathname;
       if (path === '/api/access/session') {
@@ -37,6 +38,7 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
         return route.fulfill(reply);
       }
       if (path === '/api/access/password') { mutations.push(path); return route.fulfill({ json: session() }); }
+      if (path === '/api/access/password-prompt') { mutations.push(path); passwordChangeSuggested = false; return route.fulfill({ json: session() }); }
       if (path === '/api/access/logout') { mutations.push(path); mode = 'revoked'; return route.fulfill({ json: { user: null } }); }
       if (path === '/api/access/login' || path === '/api/access/activate') { mutations.push(path); mode = 'valid'; return route.fulfill({ json: session() }); }
       if (path === '/api/profile-tabs/list') { const query = new URL(request.url()).searchParams; return route.fulfill({ json: { target: { kind: query.get('kind'), id: query.get('id') }, shared: { revision: 0, tabs: [] }, private: { revision: 0, tabs: [] } } }); }
@@ -95,14 +97,30 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
         await page.goto(base + (credential === 'login' ? '' : `/#token_hash=synthetic-token-${credential}&type=${credential}`));
         await expect(page.getByRole('alert')).toContainText('Reconnecting');
         const start = mutations.length;
-        if (credential === 'login') await signIn();
-        else {
+        if (credential === 'login') {
+          passwordChangeSuggested = true;
+          await signIn();
+        } else {
           await page.getByLabel('New password', { exact: true }).fill('Synthetic Password 8');
           await page.getByLabel('Confirm password', { exact: true }).fill('Synthetic Password 8');
           await page.getByRole('button', { name: 'Set password', exact: true }).click();
           await expect(page.getByRole('main', { name: 'ECOSYSTEM workspace' })).toBeVisible();
         }
         assert.deepEqual(mutations.slice(start), [credential === 'login' ? '/api/access/login' : '/api/access/activate']);
+        if (credential === 'login') {
+          const prompt = page.getByLabel('Change password invitation');
+          const skip = prompt.getByRole('button', { name: 'Skip', exact: true });
+          await expect(skip).toHaveCSS('border-radius', '999px');
+          await expect(skip).toHaveCSS('min-height', width < 760 ? '44px' : '36px');
+          await expect(prompt.getByRole('button', { name: 'Change password', exact: true })).toHaveCSS('border-radius', '999px');
+          const bounds = await prompt.boundingBox();
+          assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
+          await shot('password-prompt');
+          if (width < 760) await skip.tap();
+          else await skip.press('Enter');
+          await expect(prompt).toHaveCount(0);
+          assert.deepEqual(mutations.slice(start), ['/api/access/login', '/api/access/password-prompt']);
+        }
         await expect(page.getByRole('alert')).toHaveCount(0);
         await page.getByRole('button', { name: 'Sign out', exact: true }).click();
         await expect(page.getByRole('button', { name: /^(Sign in|Set password)$/ })).toBeVisible();

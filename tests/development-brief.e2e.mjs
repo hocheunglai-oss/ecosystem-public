@@ -92,6 +92,8 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       async function checkButton() {
         await expect(launcher).toHaveCSS('color', 'rgb(255, 255, 255)');
         await expect(launcher).toHaveCSS('border-top-color', 'rgb(255, 255, 255)');
+        for (const side of ['top', 'right', 'bottom', 'left']) await expect(launcher).toHaveCSS('border-' + side + '-width', '2px');
+        await expect(launcher).toHaveCSS('text-align', 'center');
         await expect(launcher).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
         await expect(launcher).toHaveCSS('background-image', 'none');
         await expect(launcher).toHaveCSS('text-shadow', 'none');
@@ -101,7 +103,8 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await checkButton(); await shot('home');
       await launcher.focus(); await checkButton();
       await expect(launcher).toHaveCSS('outline-color', 'rgb(255, 255, 255)');
-      await expect(launcher).toHaveCSS('outline-offset', '-2px');
+      await expect(launcher).toHaveCSS('outline-width', '3px');
+      await expect(launcher).toHaveCSS('outline-offset', '-3px');
       if (width > 760) { await launcher.hover(); await checkButton(); await page.mouse.move(0, 0); }
       await launcher.click(); await expect(dialog).toBeVisible();
       await expect(dialog.locator('iframe')).toHaveAttribute('src', '/api/admin/platform-brief?embed=1');

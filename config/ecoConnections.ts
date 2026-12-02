@@ -44,3 +44,6 @@ export const ecoConnections = Object.freeze({
 
 /** Server-only briefing files; unused by the public trading application bundle. */
 export const ecoPlatformBriefBucket = 'eco-platform-brief';
+
+/** Opt-in, persistent verification host; not part of the client target object. */
+export const ecoVerificationOrigin = 'https://ecosystem-release-check-hocheunglai-6535s-projects.vercel.app';

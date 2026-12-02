@@ -250,7 +250,10 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
         assert.ok((await pixels(page)).mean<day.mean*.7,'Touching another control does not restore light pixels');
         await shot(page,`${engine}-${width}-${choice}-signed-in-before-reload-dark`);
         await authenticationNavigation(page,'session',()=>page.reload({waitUntil:'domcontentloaded'}));await ready(page,choice);
-        await expect(await openBackgroundSettings(page)).toHaveValue(choice);
+        const background = await openBackgroundSettings(page);
+        await expect(background).toHaveValue(choice);
+        await expect(background.locator('option[value="watercolour"]')).toHaveText('STANDING OVER WAVES');
+        await expect(background.locator('option[value="diffuse"]')).toHaveText('GRAINY TIDAL');
         await page.screenshot({path:`${out}/${engine}-${width}-${choice}-settings-dark.png`,fullPage:true});
         // A full-page capture can restart the finite workspace entrance. Check
         // the settled geometry without relaxing the viewport or 44 px target.

@@ -44,7 +44,7 @@ export function PasswordSuggestion() {
     <aside className="password-suggestion" aria-label="Change password invitation">
       <strong>Change your password?</strong>
       <button className="lime-control" disabled={busy} onClick={() => setEditing(true)}>Change password</button>
-      <button disabled={busy} onClick={async () => {
+      <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={async () => {
         setBusy(true); setError('');
         try { await access.dismissPasswordPrompt(); setDismissed(true); }
         catch { setError('Could not save this preference. You can continue using ECO.'); }

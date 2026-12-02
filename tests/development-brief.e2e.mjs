@@ -94,10 +94,15 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
         await expect(launcher).toHaveCSS('border-top-color', 'rgb(255, 255, 255)');
         await expect(launcher).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
         await expect(launcher).toHaveCSS('background-image', 'none');
+        await expect(launcher).toHaveCSS('text-shadow', 'none');
+        await expect(launcher).toHaveCSS('box-shadow', 'none');
+        await expect(launcher).toHaveCSS('text-decoration-line', 'none');
       }
-      await checkButton(); await launcher.focus(); await checkButton();
+      await checkButton(); await shot('home');
+      await launcher.focus(); await checkButton();
+      await expect(launcher).toHaveCSS('outline-color', 'rgb(255, 255, 255)');
+      await expect(launcher).toHaveCSS('outline-offset', '-2px');
       if (width > 760) { await launcher.hover(); await checkButton(); await page.mouse.move(0, 0); }
-      await shot('home');
       await launcher.click(); await expect(dialog).toBeVisible();
       await expect(dialog.locator('iframe')).toHaveAttribute('src', '/api/admin/platform-brief?embed=1');
       const frame = page.frameLocator('iframe[title="DEVELOPMENT BRIEF"]');

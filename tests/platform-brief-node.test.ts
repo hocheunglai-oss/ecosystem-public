@@ -119,3 +119,29 @@ test('unconfigured Node entrypoint returns only a private generic error', async 
     assert.equal(response.headers.get('vary'), 'Cookie');
   } finally { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
 });
+
+test('Node adapter preserves same-origin framing only for the verified embedded document', async () => {
+  const deps = dependencies();
+  deps.storage = () => ({ read: async (_path, _maximumBytes) => ({ bytes: png, contentType: 'text/html' }) });
+  const server = createServer((req, res) => { void servePlatformBrief(req, res, {}, deps); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address(); assert.ok(address && typeof address !== 'string');
+  const origin = 'http://127.0.0.1:' + address.port;
+  try {
+    for (const method of ['GET', 'HEAD']) {
+      const response = await fetch(origin + platformBriefPath + '?embed=1', { method });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('x-frame-options'), 'SAMEORIGIN');
+      assert.match(response.headers.get('content-security-policy')!, /frame-ancestors 'self'/);
+      assert.equal(response.headers.getSetCookie().length, 2);
+      assert.match(response.headers.get('cache-control')!, /private, no-store/);
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), method === 'HEAD' ? Buffer.alloc(0) : png);
+    }
+    for (const query of ['', '?asset=index.html', '?embed=1&asset=index.html']) {
+      const response = await fetch(origin + platformBriefPath + query);
+      assert.equal(response.status, query.includes('&') ? 404 : 200);
+      assert.equal(response.headers.get('x-frame-options'), 'DENY');
+      assert.match(response.headers.get('content-security-policy')!, /frame-ancestors 'none'/);
+    }
+  } finally { server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
+});

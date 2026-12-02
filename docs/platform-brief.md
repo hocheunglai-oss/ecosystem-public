@@ -3,7 +3,28 @@
 `/api/admin/platform-brief` serves the read-only discussion document and its
 illustrations. Every private file requires a current active, activated
 administrator session outside VIEW AS. The existing ECO login is unchanged.
-Nothing is added to the normal trading application bundle.
+The homepage adds a real-administrator-only DEVELOPMENT BRIEF launcher. The
+document and its private assets are loaded only when that workspace is opened;
+they are not included in the normal trading application bundle.
+
+The launcher reuses ECO's workspace window, expand/close controls and theme.
+Only the exact `?embed=1` document query can return SAMEORIGIN and
+`frame-ancestors 'self'`, after live authorization and immutable-file validation.
+Standalone documents, assets, sign-in handoffs and every failure remain
+DENY/`frame-ancestors 'none'`. No cross-origin framing is permitted. Verify the
+actual staged headers as well as an in-browser frame, since local development
+does not model Vercel's global-header precedence.
+
+The retained iframe preserves unfinished edits across ordinary close/reopen.
+The verified private script signals readiness to the same-origin host. A failed
+or unfinished document load is retried when reopened; a successfully loaded
+document is retained, so retry does not discard an existing draft.
+Identity and real-view authority changes destroy that workspace, rather than
+carrying private content into another account or VIEW AS. The child signals
+Escape and Tab boundaries only to its own origin; the visible host validates
+the message origin and exact iframe source. Image-viewer Escape closes the image
+before the enclosing workspace. The public bundle contains only the fixed
+launcher/embed integration, never private document prose or draft text.
 
 The document HTML, stylesheet, interaction script and screenshots are private
 publication material. Keep them out of this public repository and `public/` or

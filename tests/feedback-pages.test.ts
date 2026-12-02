@@ -10,7 +10,7 @@ const feedback = { type: 'submit-contribution' as const, targetType: 'feedback' 
 
 test('feedback pages and launcher labels follow the workspace registry without duplicate aliases', () => {
   assert.deepEqual(feedbackPages, [{ id: 'home', label: 'Home' }, ...Object.entries(workspacePages)
-    .filter(([, page]) => !('aliasOf' in page)).map(([id, page]) => ({ id, label: page.label }))]);
+    .filter(([, page]) => !('aliasOf' in page) && !('private' in page && page.private)).map(([id, page]) => ({ id, label: page.label }))]);
   assert.equal(new Set(feedbackPages.map(page => page.id)).size, feedbackPages.length);
   assert.equal(feedbackPages.filter(page => page.label === 'Countries & Ports').length, 1);
   for (const group of workspaceGroups) for (const page of group.items) {

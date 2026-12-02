@@ -59,7 +59,7 @@ import type { ModalSpec, OpenModal } from "./types";
 import { trapDialogFocus } from "./dialogFocus";
 import { useTheme } from "./theme";
 import { ThemeToggle } from './ThemeToggle';
-import { workspaceGroups as groups, workspaceTitles, type OpenWorkspace, type WorkspaceNavigationContext } from "./workspaceNavigation";
+import { canOpenDevelopmentBrief, workspaceGroups as groups, workspaceTitles, type OpenWorkspace, type WorkspaceNavigationContext } from "./workspaceNavigation";
 
 const roleLabel = (role: string) =>
   role === "admin"
@@ -363,7 +363,7 @@ function WorkspaceWindow({
       <div ref={contentRef} className="window-content">
         {visited.map((id) => (
           <section className="workspace-module" key={id} hidden={active !== id}>
-            <WorkspaceModule id={id} visible={active === id} open={open} onOpen={onOpen} context={contexts[id]} onAdminOperationPending={onAdminOperationPending} />
+            <WorkspaceModule id={id} visible={active === id} open={open} onOpen={onOpen} onClose={onClose} context={contexts[id]} onAdminOperationPending={onAdminOperationPending} />
           </section>
         ))}
       </div>
@@ -385,13 +385,17 @@ function Workspace() {
   const { background } = useWaterBackground();
   const { requested, toggleTheme, pending: themePending, error: themeError } = useTheme({ marine: false, background: 'flowing' });
   const { actor, state, toast, storageWarning, notify } = useDemo();
-  const { user: session, signOut: logOut } = useAccess();
+  const { user: session, realUser, preview, signOut: logOut } = useAccess();
+  const briefAvailable = canOpenDevelopmentBrief(realUser, preview);
   const { unreadCount: inboxUnreadCount } = useInbox();
   const unreadCount = canTrade(actor) ? inboxUnreadCount : 0;
   const buyerCreditAvailable = useBuyerCreditAvailable();
   const creditCount = buyerCreditAvailable ? creditAttentionRequestIds(state, actor).length : 0;
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const [active, setActive] = useState<WorkspaceId | null>(null);
+  useEffect(() => {
+    if (active === 'development-brief' && !briefAvailable) setActive(null);
+  }, [active, briefAvailable]);
   const [workspaceContexts, setWorkspaceContexts] = useState<Partial<Record<WorkspaceId, WorkspaceNavigationContext | undefined>>>({});
   const [modal, setModal] = useState<ModalSpec | null>(null);
   const [pendingAdminRequest, setPendingAdminRequest] = useState<string | null>(null);
@@ -417,6 +421,7 @@ function Workspace() {
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   }
   function openWorkspace(id: WorkspaceId, context?: WorkspaceNavigationContext) {
+    if (id === 'development-brief' && !briefAvailable) return;
     if (pendingAdminRequest && id !== "settings") { notify("Resolve the pending account request in User Management first.", true); return; }
     if (id === "countries") { id = "ports"; if (context?.country) context = { country: context.country }; }
     // Clone each request so even a previously visited detail follows the new link.
@@ -524,6 +529,9 @@ function Workspace() {
             />
             <InboxBanner onOpen={() => openWorkspace("enquiry")} />
           </div>
+          {briefAvailable && <div className="development-brief-launcher">
+            <button type="button" className="lime-control launcher-toggle ui-button--entry" onClick={event => { event.currentTarget.focus(); openWorkspace('development-brief'); }}>DEVELOPMENT BRIEF</button>
+          </div>}
           <WorkspaceWindow
             key={actor.id}
             active={active}

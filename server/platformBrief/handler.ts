@@ -67,7 +67,8 @@ export async function handlePlatformBrief(
       headers.set('Content-Length', String(Buffer.byteLength(platformBriefSignInScript)));
       return respond(platformBriefSignInScript);
     }
-    if ([...url.searchParams.keys()].some(key => key !== 'asset') || url.searchParams.getAll('asset').length > 1) throw new ApiError(404, 'Not found.');
+    const embedded = url.search === '?embed=1';
+    if (!embedded && ([...url.searchParams.keys()].some(key => key !== 'asset') || url.searchParams.getAll('asset').length > 1)) throw new ApiError(404, 'Not found.');
     const name = url.searchParams.get('asset') ?? 'index.html';
     const contentType = platformBriefContentType(name);
     if (!contentType || !Object.hasOwn(manifest.assets, name)) throw new ApiError(404, 'Not found.');
@@ -102,7 +103,12 @@ export async function handlePlatformBrief(
     }
     // Only the authenticated document may call the separate owner-draft API.
     // Assets and error responses retain the stricter connect-src 'none' policy.
-    if (documentRequest) headers.set('Content-Security-Policy', platformBriefDocumentPolicy);
+    if (documentRequest) {
+      headers.set('Content-Security-Policy', embedded
+        ? platformBriefDocumentPolicy.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
+        : platformBriefDocumentPolicy);
+      if (embedded) headers.set('X-Frame-Options', 'SAMEORIGIN');
+    }
     headers.set('Content-Type', asset.contentType + (asset.contentType.startsWith('text/') || name === 'brief.js' ? '; charset=utf-8' : ''));
     headers.set('Content-Length', String(asset.size));
     return respond(Buffer.from(content.bytes));

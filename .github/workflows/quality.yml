@@ -148,6 +148,7 @@ jobs:
               tests/backup-alert.e2e.mjs
               tests/shared-contribution-availability.e2e.mjs
               tests/eco-release-gates.e2e.mjs
+              tests/development-brief.e2e.mjs
             artifacts: |
               output/administration-ui
               output/contribution-actions-ui
@@ -155,6 +156,7 @@ jobs:
               output/auth-session-ui
               output/shared-contribution-availability
               output/eco-release-gates-ui
+              output/development-brief-ui
               output/theme-touch-ui
               output/theme-toggle-ui
               output/background-choice-ui
@@ -306,6 +308,7 @@ jobs:
           ECO_PDF_PREVIEW_ORIGIN: http://127.0.0.1:4286
           ECO_PDF_PREVIEW_OUTPUT: output/pdf-preview-ui
           ECO_RELEASE_UI_ORIGIN: http://127.0.0.1:4286
+          ECO_BRIEF_UI_ORIGIN: http://127.0.0.1:4286
           ECO_FLOWING_UI_ORIGIN: http://127.0.0.1:4286
           ECO_FLOWING_UI_OUTPUT: ${{ runner.temp }}/eco-flowing-water-ui
           ECO_FLOWING_REPORT_OUTPUT: output/flowing-water-ui

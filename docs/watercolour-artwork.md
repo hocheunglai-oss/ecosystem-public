@@ -26,7 +26,7 @@ For recovery, the earlier `public/flowing-water-day.png` (1672 × 941, SHA-256 `
 
 Both options use exactly the same source, framing and active phase in light and dark mode. Night applies the shared static colour mapping into distinct plum, muted copper and dusky blue. It must not download a separate night image/video or reset playback. The flowing interface commits theme selection during the user’s tap, without a deferred native whole-page transition that can retain an earlier animated frame. The saved theme must survive later touches, sign-in/out and reload.
 
-Keep the original blended E/F mark with its continuous energy-green lower bar and matching favicon. FRATELLI COSULICH MARINE ENERGY stays solid white in both modes, with no outline, stroke, shadow or new backing box. Existing layout, wording, CAPS and contribution-only blue remain unchanged.
+Keep the original blended E/F mark with its continuous energy-green lower bar. The separate favicon uses SPC’s exact Cosulich flag; the favicon-only change must not alter the homepage logo. FRATELLI COSULICH MARINE ENERGY stays solid white in both modes, with no outline, stroke, shadow or new backing box. Existing layout, wording, CAPS and contribution-only blue remain unchanged.
 
 ## Verification
 

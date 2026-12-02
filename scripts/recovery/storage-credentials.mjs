@@ -1,5 +1,6 @@
 import { captureStorage, StorageCaptureError } from './capture-storage.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
+import { classifyEcoPrivateBriefObject } from '../../config/ecoPrivateStorage.mjs';
 
 const AUTHORIZATION_HTTP_STATUSES = Object.freeze([400, 401, 403, 404, 405, 408, 409, 413, 429, 500, 502, 503, 504]);
 const TRANSIENT_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
@@ -109,12 +110,15 @@ export function createStorageCapture({ target, secrets, signal, fetchImpl = fetc
         check(object && typeof object==='object','UNEXPECTED_STORAGE_INVENTORY');
         const report=object.bucket_id===target.supplierReportsBucket;
         const attachment=typeof target.profileAttachmentsBucket==='string' && object.bucket_id===target.profileAttachmentsBucket;
-        check((report || attachment) && typeof object.name==='string' && (report ? PATH.test(object.name) : ATTACHMENT_PATH.test(object.name))
-          && UUID.test(object.id ?? '') && Number.isSafeInteger(object.metadata?.size)
-          && object.metadata.size >= (report ? 5 : 0) && object.metadata.size <= (report ? 20 : 50)*1024*1024
-          && (report ? object.metadata.mimetype==='application/pdf' : typeof object.metadata.mimetype==='string'
-            && /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(object.metadata.mimetype)
-            && ['pending','active'].includes(object.attachmentState))
+        const privateBrief=classifyEcoPrivateBriefObject(object.bucket_id,object.name,object.metadata?.size,object.metadata?.mimetype);
+        const validPath=report?PATH.test(object.name):attachment?ATTACHMENT_PATH.test(object.name):Boolean(privateBrief);
+        const validSize=report?Number.isSafeInteger(object.metadata?.size)&&object.metadata.size>=5&&object.metadata.size<=20*1024*1024
+          :attachment?Number.isSafeInteger(object.metadata?.size)&&object.metadata.size>=0&&object.metadata.size<=50*1024*1024:Boolean(privateBrief);
+        const validType=report?object.metadata?.mimetype==='application/pdf':attachment?typeof object.metadata?.mimetype==='string'
+          &&/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(object.metadata.mimetype)
+          &&['pending','active'].includes(object.attachmentState):Boolean(privateBrief);
+        check((report || attachment || privateBrief) && typeof object.name==='string'
+          && UUID.test(object.id ?? '') && validPath && validSize && validType
           && (object.version===null || typeof object.version==='string' && /^[A-Za-z0-9_.-]{1,200}$/.test(object.version)), 'UNEXPECTED_STORAGE_INVENTORY');
         const hash=report ? PATH.exec(object.name)[1] : object.attachmentState==='active' ? object.expectedSha256 : undefined;
         check((hash===undefined || typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash))
@@ -124,7 +128,8 @@ export function createStorageCapture({ target, secrets, signal, fetchImpl = fetc
         check(!sources.has(url), 'DUPLICATE_OBJECT');
         const snapshot = JSON.parse(JSON.stringify({ ...object, expectedSha256: hash }));
         sources.set(url, { id: snapshot.id, bucketId: snapshot.bucket_id, path: snapshot.name,
-          size: snapshot.metadata.size, version: snapshot.version, expectedHash: hash });
+          size: snapshot.metadata.size, version: snapshot.version, expectedHash: hash,
+          plainHtmlTransport: privateBrief==='published' && snapshot.name.endsWith('/index.html') && snapshot.metadata.mimetype==='text/html' });
         return snapshot;
       });
       return await captureStorage({ projectRef: target.supabaseProjectRef, expectedProjectRef: target.supabaseProjectRef,
@@ -133,7 +138,7 @@ export function createStorageCapture({ target, secrets, signal, fetchImpl = fetc
         serviceKey: 'signed-download-transport', objects: copied, outputDir,
         async fetchImpl(input, init) {
           check(typeof input === 'string' && sources.has(input) && init?.method === 'GET', 'UNEXPECTED_STORAGE_REQUEST');
-          const {expectedHash,...item} = sources.get(input);
+          const {expectedHash,plainHtmlTransport,...item} = sources.get(input);
           // Re-check expiry for every attempt: retries may outlast the cached
           // token's refresh margin even though the original request was valid.
           const result = await authorizeJson(endpoint, async () => ({ method: 'POST',
@@ -155,7 +160,9 @@ export function createStorageCapture({ target, secrets, signal, fetchImpl = fetc
           // Re-wrap only after validating the actual destination. The underlying
           // capture routine sees its original URL and still validates stream size,
           // MIME, hash, timeouts and private-file cleanup. No auth headers escape.
-          return new Response(download.body, { status: download.status, headers: download.headers });
+          const headers = new Headers(download.headers);
+          if (plainHtmlTransport && headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='text/plain') headers.set('Content-Type','text/html');
+          return new Response(download.body, { status: download.status, headers });
         },
       });
     } catch (error) {

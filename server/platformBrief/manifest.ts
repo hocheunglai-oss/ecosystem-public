@@ -1,4 +1,5 @@
 import { PLATFORM_BRIEF_PATH } from '../../shared/platformBrief.ts';
+import { ecoPlatformBriefMaximumBytes, ecoPlatformBriefObjectPath } from '../../config/ecoPrivateStorage.mjs';
 
 /** Only routing and integrity metadata belongs here, never private document content. */
 export const platformBriefPath = PLATFORM_BRIEF_PATH;
@@ -11,8 +12,8 @@ export interface PlatformBriefManifest {
   readonly prefix: string;
   readonly assets: Readonly<Record<string, PlatformBriefAsset>>;
 }
-export const platformBriefMaximumBytes = 4 * 1024 * 1024;
-export const platformBriefObjectPath = /^versions\/[a-z0-9][a-z0-9-]{0,79}\/(?:index\.html|brief\.css|brief\.js|assets\/[a-z0-9]+(?:-[a-z0-9]+)*\.png)$/;
+export const platformBriefMaximumBytes = ecoPlatformBriefMaximumBytes;
+export const platformBriefObjectPath = ecoPlatformBriefObjectPath;
 export function platformBriefContentType(name: string): string | null {
   if (name === 'index.html') return 'text/html';
   if (name === 'brief.css') return 'text/css';
@@ -22,22 +23,22 @@ export function platformBriefContentType(name: string): string | null {
 
 // Immutable files are stored privately; each authenticated response verifies these pins.
 export const platformBriefManifest = Object.freeze({
-  prefix: 'versions/20261130-9152500553aff52190bc',
+  prefix: 'versions/20261202-d2996e9e0f5c75c6a5e3',
   assets: Object.freeze({
   "index.html": {
     "contentType": "text/html",
-    "size": 23626,
-    "sha256": "bfb69ccae8ad425942fae73e22d936ad7f9fe64f61156b42136a6ecf6bfc4872"
+    "size": 16773,
+    "sha256": "8696c8a801850c207e0c86a409c6af7e331c4374ae5aee7be4681abf6f83dd20"
   },
   "brief.css": {
     "contentType": "text/css",
-    "size": 4566,
-    "sha256": "881cdf9eb891fd790678a874e7e000af6a91a8a0c8e5398fcbd8085d1ae52925"
+    "size": 37501,
+    "sha256": "c86238e21c373cbf174853c36c48f73f223a8a38dea9edd3d6c45e89819aa182"
   },
   "brief.js": {
     "contentType": "application/javascript",
-    "size": 1499,
-    "sha256": "97fcbff356fbc474bd87b7fa93b29bb9182f7a45d5fbf23f959076cd88fc55f0"
+    "size": 9151,
+    "sha256": "6d14153eb27bd43377e70068a2f421b288196861ed62210d88146a5cc430661f"
   },
   "assets/home.png": {
     "contentType": "image/png",

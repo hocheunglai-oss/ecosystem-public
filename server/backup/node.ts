@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createClient } from '@supabase/supabase-js';
 import { ecoConnections } from '../../config/ecoConnections.ts';
+import { ecoPlatformBriefBucket, ecoPlatformBriefDraftBucket } from '../../config/ecoPrivateStorage.mjs';
 import { authConfig } from '../auth/config.ts';
 import { BACKUP_DOWNLOAD_LIMITS, BackupStorageError, handleBackupDownloads } from './handler.ts';
 
@@ -30,7 +31,11 @@ export async function serveBackupDownloads(req: IncomingMessage & { body?: unkno
     const request = new Request(new URL(req.url ?? '/', config.origin), { method: req.method, headers, body });
     const service = createClient(config.supabaseUrl, config.secretKey, { auth: { persistSession: false, autoRefreshToken: false },
       global: { fetch: (input, init) => fetch(input, { ...init, redirect: 'error', signal: AbortSignal.timeout(15_000) }) } });
-    const getBucket = (id: string) => { if (!([ecoConnections.supplierReportsBucket, ecoConnections.profileAttachmentsBucket] as readonly string[]).includes(id)) throw Error('Unknown bucket'); return service.storage.from(id); };
+    const getBucket = (id: string) => {
+      if (!([ecoConnections.supplierReportsBucket, ecoConnections.profileAttachmentsBucket,
+        ecoPlatformBriefBucket, ecoPlatformBriefDraftBucket] as readonly string[]).includes(id)) throw Error('Unknown bucket');
+      return service.storage.from(id);
+    };
     const response = await handleBackupDownloads(request, {
       async info(path, bucketId = ecoConnections.supplierReportsBucket) {
         const { data, error } = await getBucket(bucketId).info(path).catch(() => { throw new BackupStorageError('OBJECT_INFO'); });

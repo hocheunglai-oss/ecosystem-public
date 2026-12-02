@@ -206,7 +206,7 @@ test('MIME, actual size and SHA256 are all verified before any bytes are returne
 
 test('all statuses remain private and session cookie refresh survives the document response', async () => {
   const cases = [
-    { user: admin, status: 200, connectionPolicy: "connect-src 'none'" },
+    { user: admin, status: 200, connectionPolicy: "connect-src 'self'" },
     { user: { ...admin, isAdmin: false }, status: 403, connectionPolicy: "connect-src 'none'" },
     { user: null, status: 401, connectionPolicy: "connect-src 'self'" },
   ];
@@ -229,7 +229,7 @@ test('all statuses remain private and session cookie refresh survives the docume
   }
 });
 
-test('only the anonymous HTML shell permits session checks; private assets and error responses keep connect-src none', async () => {
+test('only HTML documents permit same-origin API checks; private assets and error responses keep connect-src none', async () => {
   const anonymous = fixture(null), shell = await anonymous.run();
   assert.equal(shell.status, 401);
   const shellPolicy = shell.headers.get('content-security-policy')!;
@@ -241,8 +241,9 @@ test('only the anonymous HTML shell permits session checks; private assets and e
       if (!user && name === 'index.html') continue;
       const response = await fixture(user).run('?asset=' + encodeURIComponent(name));
       const policy = response.headers.get('content-security-policy')!;
-      assert.match(policy, /connect-src 'none'/, name);
-      assert.doesNotMatch(policy, /connect-src 'self'|unsafe-inline/, name);
+      const document = Boolean(user?.isAdmin && name === 'index.html');
+      assert.match(policy, document ? /connect-src 'self'/ : /connect-src 'none'/, name);
+      assert.doesNotMatch(policy, document ? /connect-src 'none'|unsafe-inline/ : /connect-src 'self'|unsafe-inline/, name);
     }
   }
   const unavailable = fixture(); unavailable.gateway.currentUser = async () => { throw new ApiError(503, 'Unavailable'); };

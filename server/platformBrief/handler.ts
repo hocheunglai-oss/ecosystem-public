@@ -31,6 +31,8 @@ export function platformBriefHeaders(): Headers {
   });
 }
 
+const platformBriefDocumentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'";
+
 /** Every byte, including screenshots, crosses the same live administrator boundary. */
 export async function handlePlatformBrief(
   request: Request, config: AuthConfig, gateway: PlatformBriefGateway, storage: PlatformBriefStorage,
@@ -98,6 +100,9 @@ export async function handlePlatformBrief(
       || createHash('sha256').update(content.bytes).digest('hex') !== asset.sha256) {
       throw new ApiError(503, 'Brief unavailable.');
     }
+    // Only the authenticated document may call the separate owner-draft API.
+    // Assets and error responses retain the stricter connect-src 'none' policy.
+    if (documentRequest) headers.set('Content-Security-Policy', platformBriefDocumentPolicy);
     headers.set('Content-Type', asset.contentType + (asset.contentType.startsWith('text/') || name === 'brief.js' ? '; charset=utf-8' : ''));
     headers.set('Content-Length', String(asset.size));
     return respond(Buffer.from(content.bytes));

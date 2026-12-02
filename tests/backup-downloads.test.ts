@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { ecoConnections } from '../config/ecoConnections.ts';
+import { ecoPlatformBriefBucket, ecoPlatformBriefDraftBucket } from '../config/ecoPrivateStorage.mjs';
 import { verifyBackupToken, createGithubJwksLoader, BackupAuthError } from '../server/backup/oidc.ts';
 import { handleBackupDownloads, type BackupStorage, type BackupDownloadFailure, BackupStorageError, BACKUP_DOWNLOAD_LIMITS } from '../server/backup/handler.ts';
 
@@ -203,6 +204,51 @@ test('general attachments require managed metadata and allow pending actual byte
   assert.equal((await handleBackupDownloads(request({objects:[general]}),f.storage,f.options)).status,409);
  }
  const f=fixture();assert.equal((await handleBackupDownloads(request({objects:[{...general,size:general.size+1}]}),f.storage,f.options)).status,400);assert.deepEqual(f.calls,[]);
+});
+
+test('historical published brief payloads and owner draft revisions receive exact short-lived backup links', async () => {
+  const privateItems = [
+    { ...item, id: '30000000-0000-4000-8000-000000000003', bucketId: ecoPlatformBriefBucket,
+      path: 'versions/historical-20261130-v1/index.html', size: 123, version: 'published-version-1', contentType: 'text/html' },
+    { ...item, id: '40000000-0000-4000-8000-000000000004', bucketId: ecoPlatformBriefDraftBucket,
+      path: `drafts/versions/historical-20261130-v1/${supplierId}/000000000001.json`, size: 124, version: 'draft-version-1', contentType: 'application/json' },
+  ];
+  for (const privateItem of privateItems) {
+    const f = fixture();
+    f.storage.info = async (value, bucketId) => {
+      f.calls.push(`info:${bucketId}:${value}`);
+      return { ...privateItem, bucketId: privateItem.bucketId, name: privateItem.path, contentType: privateItem.contentType };
+    };
+    f.storage.sign = async (value, seconds, bucketId) => {
+      f.calls.push(`sign:${bucketId}:${value}:${seconds}`);
+      return `${supabase}/storage/v1/object/sign/${bucketId}/${value}?token=synthetic`;
+    };
+    const { contentType: _contentType, ...requestItem } = privateItem;
+    const response = await handleBackupDownloads(request({ objects: [requestItem] }), f.storage, f.options);
+    assert.equal(response.status, 200);
+    const result = await response.json(); assert.equal(result.objects[0].sha256, null);
+    assert.equal(result.objects[0].bucketId, privateItem.bucketId); assert.equal(result.objects[0].path, privateItem.path);
+    assert.deepEqual(f.calls, [`info:${privateItem.bucketId}:${privateItem.path}`, `sign:${privateItem.bucketId}:${privateItem.path}:300`]);
+  }
+});
+
+test('private brief backup links preserve object identity and reject changed versions, MIME and malformed paths', async () => {
+  const privateItem = { ...item, id: '40000000-0000-4000-8000-000000000004', bucketId: ecoPlatformBriefDraftBucket,
+    path: `drafts/versions/historical-20261130-v1/${supplierId}/000000000001.json`, size: 124, version: 'draft-version-1' };
+  for (const changed of [{ id: id }, { version: 'changed' }, { size: 125 }, { contentType: 'text/plain' }]) {
+    const f = fixture(); f.storage.info = async () => ({ ...privateItem, name: privateItem.path, contentType: 'application/json', ...changed });
+    assert.equal((await handleBackupDownloads(request({ objects: [privateItem] }), f.storage, f.options)).status, 409);
+  }
+  for (const changed of [
+    { path: privateItem.path.replace('000000000001', '000000000000') },
+    { path: privateItem.path.replace('/000000000001.json', '/../000000000001.json') },
+    { path: privateItem.path.replace('.json', '.html') },
+    { size: 0 },
+    { size: 128 * 1024 + 1 },
+  ]) {
+    const f = fixture(), response = await handleBackupDownloads(request({ objects: [{ ...privateItem, ...changed }] }), f.storage, f.options);
+    assert.equal(response.status, 400); assert.deepEqual(f.calls, []);
+  }
 });
 
 test('failure diagnostics contain only a fixed operation and status without source details or provider exceptions', async () => {

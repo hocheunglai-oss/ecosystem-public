@@ -5,6 +5,7 @@ import { mkdtemp, readFile, stat, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AUTHORIZATION_DIAGNOSTIC_CODES, createStorageCapture } from './storage-credentials.mjs';
+import { ecoPlatformBriefBucket, ecoPlatformBriefDraftBucket } from '../../config/ecoPrivateStorage.mjs';
 
 const target = { productionOrigin: 'https://eco.example.invalid', supabaseProjectRef: 'abcdefghijklmnopqrst',
   supplierReportsBucket: 'eco-supplier-reports', backup: { storagePath: '/api/backup/storage-downloads' } };
@@ -16,7 +17,7 @@ const makeObject = (n = 1) => ({ id: `11111111-1111-4111-8111-${String(n).padSta
   metadata: { size: bytes.length, mimetype: 'application/pdf' }, version: 'version-1', updated_at: '2026-01-01T00:00:00Z', expectedSha256: digest });
 const secrets = { oidcRequestUrl: 'https://run.actions.githubusercontent.com/idtoken?api-version=2', oidcRequestToken: 'synthetic-job-credential' };
 const now = () => 1_800_000_000_000;
-function fixture({ mutateManifest, downloadBytes = bytes, downloadHeaders, error, redirect } = {}) {
+function fixture({ mutateManifest, downloadBytes = bytes, downloadHeaders, downloadResponse, error, redirect } = {}) {
   const calls = [];
   const fetchImpl = async (input, init) => {
     calls.push({ url: String(input), init });
@@ -40,6 +41,7 @@ function fixture({ mutateManifest, downloadBytes = bytes, downloadHeaders, error
     assert.match(input, new RegExp(`^https://${target.supabaseProjectRef}\\.supabase\\.co/storage/v1/object/sign/`));
     assert.deepEqual(init.headers, { 'Accept-Encoding': 'identity' });
     if (redirect) return new Response(null, { status: 302, headers: { location: 'https://attacker.invalid' } });
+    if (downloadResponse) return downloadResponse(input, init);
     return new Response(downloadBytes, { headers: { 'Content-Type': 'application/pdf', ...downloadHeaders } });
   };
   return { fetchImpl, calls };
@@ -239,4 +241,76 @@ test('mixed protected reports and managed general pending/active originals are c
   const expanded={...target,profileAttachmentsBucket:'eco-profile-attachments'},general={...makeObject(2),bucket_id:expanded.profileAttachmentsBucket,name:'22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333.bin',attachmentState:state};delete general.expectedSha256;
   const f=fixture();await assert.rejects(createStorageCapture({target:expanded,secrets,now,fetchImpl:f.fetchImpl})([general],'/unused'));assert.equal(f.calls.length,0);
  }
+});
+
+test('reports, attachments, historical published briefs and owner drafts share one exact checksummed capture', async () => {
+  await directory(async outputDir => {
+    const expanded = { ...target, profileAttachmentsBucket: 'eco-profile-attachments' };
+    const attachment = { ...makeObject(2), bucket_id: expanded.profileAttachmentsBucket,
+      name: '22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333.bin',
+      attachmentState: 'active', metadata: { size: bytes.length, mimetype: 'application/pdf' } };
+    const published = { ...makeObject(3), bucket_id: ecoPlatformBriefBucket,
+      name: 'versions/historical-20261130-v1/index.html', metadata: { size: bytes.length, mimetype: 'text/html' } };
+    const draft = { ...makeObject(4), bucket_id: ecoPlatformBriefDraftBucket,
+      name: 'drafts/versions/historical-20261130-v1/10000000-0000-4000-8000-000000000001/000000000001.json',
+      metadata: { size: bytes.length, mimetype: 'application/json' } };
+    delete published.expectedSha256; delete draft.expectedSha256;
+    const f = fixture({ downloadResponse: input => {
+      const contentType = String(input).includes(`/sign/${ecoPlatformBriefBucket}/`) ? 'text/plain'
+        : String(input).includes(`/sign/${ecoPlatformBriefDraftBucket}/`) ? 'application/json' : 'application/pdf';
+      return new Response(bytes, { headers: { 'Content-Type': contentType } });
+    } });
+    const result = await createStorageCapture({ target: expanded, secrets, fetchImpl: f.fetchImpl, now })(
+      [makeObject(), attachment, published, draft], outputDir);
+    assert.equal(result.objectCount, 4); assert.equal(result.totalBytes, bytes.length * 4);
+    assert.deepEqual(result.objects.map(object => object.mimeType),
+      ['application/pdf', 'application/pdf', 'text/html', 'application/json']);
+    for (const object of result.objects) {
+      assert.equal(object.sha256, digest); assert.equal(object.size, bytes.length);
+      assert.deepEqual(await readFile(join(outputDir, object.path)), bytes);
+    }
+  });
+});
+
+test('the text/plain transport alias is limited to a validated published index document', async () => {
+  const objects = [
+    { ...makeObject(3), bucket_id: ecoPlatformBriefBucket,
+      name: 'versions/historical-20261130-v1/brief.css', metadata: { size: bytes.length, mimetype: 'text/css' } },
+    { ...makeObject(4), bucket_id: ecoPlatformBriefBucket,
+      name: 'versions/historical-20261130-v1/assets/home.png', metadata: { size: bytes.length, mimetype: 'image/png' } },
+  ];
+  for (const object of objects) {
+    delete object.expectedSha256;
+    await directory(async outputDir => {
+      const f = fixture({ downloadResponse: () => new Response(bytes, { headers: { 'Content-Type': 'text/plain' } }) });
+      await assert.rejects(createStorageCapture({ target, secrets, fetchImpl: f.fetchImpl, now })([object], outputDir));
+      await assert.rejects(stat(outputDir), { code: 'ENOENT' });
+    });
+  }
+  await directory(async outputDir => {
+    const index = { ...makeObject(5), bucket_id: ecoPlatformBriefBucket,
+      name: 'versions/historical-20261130-v1/index.html', metadata: { size: bytes.length, mimetype: 'text/html' } };
+    delete index.expectedSha256;
+    const f = fixture({ downloadResponse: () => new Response(bytes, { headers: { 'Content-Type': 'application/javascript' } }) });
+    await assert.rejects(createStorageCapture({ target, secrets, fetchImpl: f.fetchImpl, now })([index], outputDir));
+    await assert.rejects(stat(outputDir), { code: 'ENOENT' });
+  });
+});
+
+test('malformed private brief inventory is rejected before any authorization or download request', async () => {
+  const valid = { ...makeObject(4), bucket_id: ecoPlatformBriefDraftBucket,
+    name: 'drafts/versions/historical-20261130-v1/10000000-0000-4000-8000-000000000001/000000000001.json',
+    metadata: { size: bytes.length, mimetype: 'application/json' } };
+  delete valid.expectedSha256;
+  for (const change of [
+    { bucket_id: `${ecoPlatformBriefDraftBucket}-other` },
+    { name: valid.name.replace('/000000000001.json', '/000000000000.json') },
+    { name: valid.name.replace('/000000000001.json', '/../000000000001.json') },
+    { metadata: { size: bytes.length, mimetype: 'text/plain' } },
+    { metadata: { size: 128 * 1024 + 1, mimetype: 'application/json' } },
+  ]) {
+    const f = fixture();
+    await assert.rejects(createStorageCapture({ target, secrets, fetchImpl: f.fetchImpl, now })([{ ...valid, ...change }], '/unused'));
+    assert.equal(f.calls.length, 0, JSON.stringify(change));
+  }
 });

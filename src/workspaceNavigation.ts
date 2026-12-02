@@ -1,3 +1,5 @@
+import type { AccessUser, RolePreview } from '../shared/access.ts';
+
 /** Page metadata is shared by navigation, window titles and feedback. Add new
  * workspaces here so they automatically become available in the page selector. */
 export const workspacePages = {
@@ -11,12 +13,13 @@ export const workspacePages = {
   "credit-request": { label: "Credit Requests", group: "Buyers and Credit" },
   feedback: { label: "Feedback for ecosystem" },
   settings: { label: "Settings" },
+  "development-brief": { label: "DEVELOPMENT BRIEF", private: true },
   countries: { label: "Countries & Ports", aliasOf: "ports" },
 } as const;
 
 export type WorkspaceId = keyof typeof workspacePages;
 const workspaceEntries = Object.entries(workspacePages) as [WorkspaceId, {
-  label: string; group?: string; aliasOf?: WorkspaceId;
+  label: string; group?: string; aliasOf?: WorkspaceId; private?: boolean;
 }][];
 export const workspaceTitles = Object.fromEntries(
   workspaceEntries.map(([id, page]) => [id, page.label]),
@@ -29,7 +32,7 @@ export const workspaceGroups = [...new Set(workspaceEntries.flatMap(([, page]) =
 export interface FeedbackPage { id: string; label: string }
 export const feedbackPages: readonly FeedbackPage[] = [
   { id: "home", label: "Home" },
-  ...workspaceEntries.filter(([, page]) => !page.aliasOf)
+  ...workspaceEntries.filter(([, page]) => !page.aliasOf && !page.private)
     .map(([id, page]) => ({ id, label: page.label })),
 ];
 
@@ -51,3 +54,8 @@ export interface WorkspaceNavigationContext {
 }
 
 export type OpenWorkspace = (id: WorkspaceId, context?: WorkspaceNavigationContext) => void;
+
+/** The server independently authorizes every private document and asset read. */
+export function canOpenDevelopmentBrief(user: AccessUser | null, preview: RolePreview | null): boolean {
+  return preview === null && user?.isAdmin === true && user.isActive === true && user.activated === true;
+}

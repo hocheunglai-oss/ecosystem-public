@@ -3,7 +3,7 @@ import { isBuyerCreditWorkspace } from '../shared/ecoRelease';
 import LocationWorkspace from "./LocationWorkspace";
 import { CreditWorkspace } from "./CreditRecords";
 import SupplierWorkspace from "./SupplierWorkspace";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   History,
@@ -24,6 +24,7 @@ import { useAccess } from './auth';
 import { ContributionPage } from "./OperationsPages";
 import type { OpenModal } from "./types";
 import type { OpenWorkspace, WorkspaceId, WorkspaceNavigationContext } from "./workspaceNavigation";
+import { canOpenDevelopmentBrief } from './workspaceNavigation';
 export type { WorkspaceId } from "./workspaceNavigation";
 
 export { workspaceTitles } from "./workspaceNavigation";
@@ -33,11 +34,12 @@ type Props = {
   visible: boolean;
   open: OpenModal;
   onOpen: OpenWorkspace;
+  onClose: () => void;
   context?: WorkspaceNavigationContext;
   onAdminOperationPending?: (reference: string | null) => void;
 };
 
-export function WorkspaceModule({ id, visible, open, onOpen, context, onAdminOperationPending }: Props) {
+export function WorkspaceModule({ id, visible, open, onOpen, onClose, context, onAdminOperationPending }: Props) {
   const buyerCreditAvailable = useBuyerCreditAvailable();
   const { dataMode } = useTestWorkspace();
   if (isBuyerCreditWorkspace(id) && !buyerCreditAvailable) return <ReleaseNotice />;
@@ -75,6 +77,9 @@ export function WorkspaceModule({ id, visible, open, onOpen, context, onAdminOpe
     case "settings":
       content = <SettingsWorkspace open={open} onAdminOperationPending={onAdminOperationPending} />;
       break;
+    case "development-brief":
+      content = <DevelopmentBrief visible={visible} onClose={onClose} />;
+      break;
   }
   return (
     <div className={`workspace-module workspace-module-${id}`}>
@@ -86,6 +91,25 @@ export function WorkspaceModule({ id, visible, open, onOpen, context, onAdminOpe
       {content}
     </div>
   );
+}
+
+function DevelopmentBrief({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const { realUser, preview } = useAccess();
+  const allowed = canOpenDevelopmentBrief(realUser, preview);
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    if (!visible || !allowed) return;
+    const receive = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
+      if (event.data?.type === 'eco-brief-close') onClose();
+      if (event.data?.type === 'eco-brief-focus' && ['previous', 'next'].includes(event.data.direction)) {
+        frame.current?.closest('dialog')?.querySelector<HTMLButtonElement>(event.data.direction === 'previous' ? '.window-close' : '.window-foot button:not(:disabled)')?.focus();
+      }
+    };
+    window.addEventListener('message', receive);
+    return () => window.removeEventListener('message', receive);
+  }, [visible, allowed, onClose]);
+  return allowed ? <iframe ref={frame} className="development-brief-frame" title="DEVELOPMENT BRIEF" src="/api/admin/platform-brief?embed=1" loading="lazy" tabIndex={0} /> : null;
 }
 
 function SettingsWorkspace({ open, onAdminOperationPending }: { open: OpenModal; onAdminOperationPending?: (reference: string | null) => void }) {

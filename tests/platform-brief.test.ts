@@ -62,6 +62,49 @@ test('additional current-interface PNGs are allowed only when explicitly pinned 
   }
 });
 
+test('only the exact authenticated embedded document can be framed on the same origin', async () => {
+  for (const method of ['GET', 'HEAD']) {
+    const f = fixture(), response = await f.run('?embed=1', method);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.match(response.headers.get('content-security-policy')!, /frame-ancestors 'self'/);
+    assert.match(response.headers.get('cache-control')!, /private, no-store/);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), method === 'HEAD' ? Buffer.alloc(0) : bytes['index.html']);
+  }
+  for (const query of ['', '?asset=index.html', '?asset=brief.js', '?signin=1']) {
+    const response = await fixture().run(query);
+    assert.equal(response.headers.get('x-frame-options'), 'DENY');
+    assert.match(response.headers.get('content-security-policy')!, /frame-ancestors 'none'/);
+  }
+  for (const query of ['?embed=0', '?embed=', '?embed=%31', '?embed=1&', '?embed=1&embed=1',
+    '?embed=1&asset=index.html', '?asset=index.html&embed=1', '?EMBED=1', '?embed=1&signin=1']) {
+    const f = fixture(), response = await f.run(query);
+    assert.equal(response.status, 404, query);
+    assert.deepEqual(f.calls, []);
+    assert.equal(response.headers.get('x-frame-options'), 'DENY');
+  }
+});
+
+test('embedded unauthorised, preview, provider, method and integrity failures keep framing denied', async () => {
+  for (const user of [null, { ...admin, isAdmin: false }, { ...admin, isActive: false }, { ...admin, activated: false }]) {
+    const f = fixture(user), response = await f.run('?embed=1');
+    assert.ok([401, 403].includes(response.status));
+    assert.equal(response.headers.get('x-frame-options'), 'DENY');
+    assert.match(response.headers.get('content-security-policy')!, /frame-ancestors 'none'/);
+    assert.ok(!f.calls.some(call => call.startsWith('storage:')));
+  }
+  const cases = [fixture(), fixture(), fixture(), fixture()];
+  cases[0].gateway.getPreview = async () => ({ role: 'admin', officeId: 'HK', officeName: 'HONG KONG', readOnly: true });
+  cases[1].gateway.currentUser = async () => { throw new Error('Synthetic provider failure'); };
+  cases[2].storage.read = async () => ({ bytes: Buffer.from('Changed private document'), contentType: 'text/html' });
+  for (const [index, f] of cases.entries()) {
+    const response = await f.run('?embed=1', index === 3 ? 'POST' : 'GET');
+    assert.equal(response.status, [403, 503, 503, 405][index]);
+    assert.equal(response.headers.get('x-frame-options'), 'DENY');
+    assert.match(response.headers.get('content-security-policy')!, /frame-ancestors 'none'/);
+  }
+});
+
 test('shared-buffer storage views are copied into a valid Response without changing image bytes', async () => {
   const f = fixture(), expected = bytes['assets/enquiries.png'];
   const shared = new Uint8Array(new SharedArrayBuffer(expected.byteLength));

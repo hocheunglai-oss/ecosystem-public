@@ -26,6 +26,7 @@ document.addEventListener('keydown',event=>{const controls=[...document.querySel
 if(event.key==='Escape'){event.preventDefault();parent.postMessage({type:'eco-brief-close'},location.origin)}
 if(event.key==='Tab'&&((event.shiftKey&&document.activeElement===controls[0])||(!event.shiftKey&&document.activeElement===controls.at(-1)))){
 event.preventDefault();parent.postMessage({type:'eco-brief-focus',direction:event.shiftKey?'previous':'next'},location.origin)}});
+parent.postMessage({type:'eco-brief-ready'},location.origin);
 </script></body></html>`;
 const results = [];
 await mkdir(out, { recursive: true });
@@ -188,6 +189,22 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await expect(dialog).toBeVisible();
       await expect(frame.getByRole('textbox')).toHaveCount(0);
       await expect(frame.getByText('Brief unavailable.', { exact: true })).toHaveCount(0);
+      await page.evaluate(() => {
+        window.postMessage({ type: 'eco-brief-ready' }, location.origin);
+        window.dispatchEvent(new MessageEvent('message', { origin: 'https://untrusted.example.test', source: document.querySelector('iframe').contentWindow, data: { type: 'eco-brief-ready' } }));
+      });
+      await dialog.getByRole('button', { name: 'Close workspace', exact: true }).click();
+      const beforeRecovery = state.documentReads;
+      state.privateStatus = 200;
+      await launcher.click();
+      const recoveredDraft = await enterEdit();
+      await expect(recoveredDraft).toBeVisible();
+      assert.equal(state.documentReads, beforeRecovery + 1, 'Reopening retries the failed instance even after forged ready messages');
+      await recoveredDraft.fill('RECOVERED UNSAVED DRAFT');
+      await dialog.getByRole('button', { name: 'Close workspace', exact: true }).click();
+      await launcher.click();
+      await expect(recoveredDraft).toHaveValue('RECOVERED UNSAVED DRAFT');
+      assert.equal(state.documentReads, beforeRecovery + 1, 'A recovered ready reader retains its unsaved work without another request');
       await dialog.getByRole('button', { name: 'Close workspace', exact: true }).click();
       state.user = null;
       await invalidateFixtureAuthority(page, { user: null, preview: null });
@@ -196,7 +213,7 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       assert.deepEqual(state.writes, [], 'The new workflow must not mutate business records');
       assert.deepEqual(errors, []);
       results.push({ engine, width, theme, passed: true });
-      console.log(`PASS ${engine} ${width} ${theme}: on-demand read, centered launcher, resize, close/reopen, second administrator isolation, keyboard, message validation, actual access changes, all VIEW AS, blocked error frame, signed out`);
+      console.log(`PASS ${engine} ${width} ${theme}: on-demand read, centered launcher, resize, close/reopen, second administrator isolation, keyboard, message validation, actual access changes, all VIEW AS, failed-frame recovery, signed out`);
     } catch (error) { await shot('failure'); throw error; }
     finally { await context.close(); }
   } } finally { await browser.close(); }

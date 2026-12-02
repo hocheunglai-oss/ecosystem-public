@@ -16,6 +16,9 @@ actual staged headers as well as an in-browser frame, since local development
 does not model Vercel's global-header precedence.
 
 The retained iframe preserves unfinished edits across ordinary close/reopen.
+The verified private script signals readiness to the same-origin host. A failed
+or unfinished document load is retried when reopened; a successfully loaded
+document is retained, so retry does not discard an existing draft.
 Identity and real-view authority changes destroy that workspace, rather than
 carrying private content into another account or VIEW AS. The child signals
 Escape and Tab boundaries only to its own origin; the visible host validates

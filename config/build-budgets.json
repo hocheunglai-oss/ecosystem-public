@@ -1,6 +1,6 @@
 {
-  "description": "The admin-only development-brief launcher, retained protected iframe and failed-load recovery add 545 bytes of gzip JavaScript to the 304997-byte baseline (305542 measured); the reviewed ceiling increases by 600 bytes to 305.6 KB. Private brief content loads only when opened. On-demand PDF.js renderer/worker/decoders: 700 KB gzip (668 KB measured). All PDF assets including fonts/CMaps/wasm: 5 MB raw (4.77 MB measured). Every asset remains scanned and counted in total build bytes. These are regression ceilings, not latency guarantees.",
-  "maxJavaScriptGzipBytes": 305600,
+  "description": "Enquiry date validation and consistent yearless display add 436 bytes of gzip JavaScript to the 305558-byte baseline (305994 measured). The core JavaScript ceiling increases to 306.1 KB. On-demand PDF.js renderer/worker/decoders: 700 KB gzip (668 KB measured). All PDF assets including fonts/CMaps/wasm: 5 MB raw (4.77 MB measured). Every asset remains scanned and counted in total build bytes. These are regression ceilings, not latency guarantees.",
+  "maxJavaScriptGzipBytes": 306100,
   "maxOptionalPdfJavaScriptGzipBytes": 700000,
   "maxOptionalPdfAssetBytes": 5000000,
   "maxCssGzipBytes": 66200,

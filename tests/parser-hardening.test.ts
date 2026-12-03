@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEnquiry, formatEnquiry, compareEnquiryPreview, enquirySourceWarnings } from '../src/lib/parser';
+import { parseEnquiry, formatEnquiry, formatEnquiryEta, compareEnquiryPreview, enquirySourceWarnings } from '../src/lib/parser';
 const companies = [{ id: 'alpha', name: 'Alpha Shipping Ltd', aliases: ['ALPHA SHIPPING'] }, { id: 'beta', name: 'Beta Shipping Ltd', aliases: ['BETA'] }];
 const ports = [{ id: 'sg', name: 'Singapore', code: 'SGSIN' }, { id: 'rotterdam', name: 'Rotterdam', code: 'NLRTM' }];
 const source = 'Vessel: SYNTHETIC VOYAGER\nIMO: 9319466\nBuyer: Alpha Shipping Ltd\nPort: Singapore\nETA: 15-17 October\nVLSFO: 450 MT';
@@ -44,16 +44,46 @@ test('impossible leap dates and missing or ambiguous date parts cannot confirm a
   }
 });
 
-test('explicit years survive parsing and formatting without becoming quantities', () => {
-  for (const eta of ['29 February 2028', '2028-02-29', '15-10-2026', '10-15-2026', 'October 15-17 2026', '15-17 October 2026', '31 December 2026 - 2 January 2027']) {
+test('explicit years survive parsing while the visible format omits years', () => {
+  for (const eta of ['29 February 2028', '2028-02-29', '15-10-2026', '10-15-2026', 'October 15-17 2026', '15-17 October 2026', '31 December 2026 - 2 January 2027', '2026-12-25 - 2027-01-10']) {
     const actual = parse(source.replace('15-17 October', eta));
     assert.equal(actual.vlsfo, '450', eta);
     for (const year of eta.match(/20\d{2}/g) ?? []) assert.ok(actual.eta.includes(year), eta);
     const formatted = formatEnquiry({ ...actual, portName: 'Singapore', buyerName: companies[0].name });
     assert.deepEqual(compareEnquiryPreview(formatted, actual, companies, ports), { matches: true, differences: [] }, eta);
-    const changed = formatted.replace(/202[678]/, '2030');
+    assert.doesNotMatch(formatted, /\b20\d{2}\b/u, eta);
+    const changed = formatted.replace(/(\/ SG [^/]+) \//, '$1 2030 /');
     assert.ok(compareEnquiryPreview(changed, actual, companies, ports).differences.includes('ETA'), eta);
   }
+});
+
+test('delivery dates below a label take precedence over dates in a forwarded mail header', () => {
+  const raw = 'Sent: Monday, 30 November 2026 07:30\nVessel: SAMPLE EMAIL\nPort: Singapore\nETA\n18 – 22 NOV 2026 AGW\nETB/C\nTBC\nVLSFO: 350-470 MT';
+  const actual = parse(raw);
+  assert.equal(actual.eta, '18 - 22 nov 2026');
+  assert.equal(actual.vlsfo, '350-470');
+  assert.equal(formatEnquiryEta(actual.eta), '18 - 22 NOV');
+  assert.equal(parse(raw.replace('18 – 22 NOV 2026 AGW', '18 – 22')).eta, '');
+  assert.equal(parse(raw.replace('18 – 22 NOV 2026 AGW', '18 – 31 NOV 2026')).eta, '');
+  assert.equal(parse(raw.replace('18 – 22 NOV 2026 AGW', 'ETA: 18 NOV 2026')).eta, '18 nov 2026');
+  assert.equal(parse(raw.replace('18 – 22 NOV 2026 AGW', 'Singapore 18 NOV 2026\nRotterdam 22 NOV 2026')).eta, '');
+});
+
+test('month-first, adjacent month and year-end windows use one visible date format', () => {
+  for (const [written, displayed] of [
+    ['Oct-7-14th', '7 - 14 OCT'],
+    ['13 DEC 2026–15 DEC', '13 - 15 DEC'],
+    ['29 JUL - 2 AUG', '29 JUL - 2 AUG'],
+    ['25 DEC - 10 JAN', '25 DEC - 10 JAN'],
+    ['25 DEC 2026 - 10 JAN 2027', '25 DEC - 10 JAN'],
+    ['2026-12-25 - 2027-01-10', '25 DEC - 10 JAN'],
+  ]) {
+    const actual = parse(source.replace('15-17 October', written));
+    assert.equal(formatEnquiryEta(actual.eta), displayed, written);
+    assert.ok(formatEnquiry({ ...actual, portName: 'Singapore', buyerName: '' }).includes('SG ' + displayed), written);
+  }
+  const dated = parse(source.replace('15-17 October', '8 NOV - 10 OCT'));
+  assert.equal(dated.eta, '');
 });
 
 test('explicit slash day range stays supported and narrative specification years do not change ETA', () => {
@@ -64,7 +94,7 @@ test('explicit slash day range stays supported and narrative specification years
 });
 
 test('year ordering and partially specified cross-year windows require review', () => {
-  for (const eta of ['31 December 2026 - 2 January 2026', '31 December 2026 - 2 January']) {
+  for (const eta of ['31 December 2026 - 2 January 2026', '31 December 2026 - 2 January', '2027-01-10 - 2026-12-25']) {
     const actual = parse(source.replace('15-17 October', eta));
     assert.equal(actual.eta, '', eta);
     assert.ok(actual.warnings.some(warning => /window/.test(warning)));
@@ -118,6 +148,15 @@ test('CBM cautions survive unit-only lines and compact quantities without silent
   assert.ok(narrative.warnings.some(warning => /^WARNING: CBM spotted/.test(warning)));
 });
 
+test('fuel delivery rates do not suppress genuine ordered MT or replace a grade quantity', () => {
+  const actual = parse(source + '\nLSMGO: 70 MT\nMax delivery rate: VLSFO 150 CBM/HR and LSMGO 60 CBM per hour');
+  assert.deepEqual([actual.vlsfo, actual.lsmgo], ['450', '70']);
+  assert.ok(!actual.warnings.some(warning => warning.includes('non-MT quantity')));
+  const volume = parse(source.replace('450 MT', '450 CBM') + '\nMax delivery rate: VLSFO 150 CBM/HR');
+  assert.equal(volume.vlsfo, '');
+  assert.ok(volume.warnings.some(warning => warning.includes('non-MT quantity')));
+});
+
 test('current Worksheet rules handle nonstandard vessel labels, demand port and SPEC/Qtty pairs', () => {
   const raw = 'Please quote for: MV CALIFORNIA\nIMO: 9074729\nDemand port: Singapore\nETA: 28 NOV 2026\nSPEC: VLSFO 380 CST\nQtty: 600 MT';
   const actual = parse(raw);
@@ -149,7 +188,7 @@ test('an ordinal on the second day of a compact range is a valid date window', (
   assert.equal(actual.vlsfo, '230');
   assert.equal(actual.lsmgo, '40');
   assert.equal(formatEnquiry({ ...actual, portName: 'Singapore', buyerName: '' }),
-    'SYNTHETIC VESSEL / SG 3-10 DEC / VLSFO 230 MT / LSMGO 40 MT');
+    'SYNTHETIC VESSEL / SG 3 - 10 DEC / VLSFO 230 MT / LSMGO 40 MT');
   assert.equal(parse('MT SYNTHETIC VESSEL / SINGAPORE / DEC 3-10 / VLSFO 230 MTS').eta, '3 - 10 dec');
 });
 

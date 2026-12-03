@@ -36,10 +36,13 @@ const gradePattern = /\b(VLSFO|VSLFO|LSMFO|LSFO|HSFO|HFO|IFO|RMK|LSMGO|MGO|DMA|D
 const canonicalGrade = (value: string) => /^(?:VLSFO|VSLFO|LSMFO|LSFO)$/i.test(value)
   ? 'VLSFO' : /^(?:HSFO|HFO|IFO|RMK)$/i.test(value) ? 'HSFO' : 'LSMGO'
 const unsupportedUnitPattern = /(?<![A-Za-z])(?:c\s*\.?\s*b\s*\.?\s*m|m3|m³|k\s*\.?\s*l|kg|kilograms?|lit(?:er|re)s?|bbls?|barrels?|gallons?)(?![A-Za-z0-9])/i
+const flowRatePattern = new RegExp('\\b\\d[\\d,.]*(?:\\s*[-~]\\s*\\d[\\d,.]*)?\\s*(?:' +
+  unsupportedUnitPattern.source + '|mts?)\\s*(?:/|\\bper\\b)\\s*(?:h|hrs?|hours?|mins?|minutes?)\\b', 'gi')
+const withoutFlowRates = (value: string) => value.replace(flowRatePattern, ' ')
 
 /** Preserve the pinned SPC/FCUNO source cautions without selecting or converting a specification. */
 export function enquirySourceWarnings(raw: string, nonMtQuantity = false): string[] {
-  const source = String(raw || '')
+  const source = withoutFlowRates(String(raw || ''))
     .replace(/\b(rmk)(?=\d{2,3}\b)/gi, '$1 ')
     .replace(/(\d)(?=[A-Za-z])/g, '$1 ')
   const caution = detectSpcCautionTerms(source)
@@ -86,13 +89,29 @@ export const enquiryViscosities = ['80cst min', '80cst max', '120cst max', '180c
 const monthNames = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const monthToken = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
 
+const scheduleLabel = /^(?:e\.?t\.?[abds]\.?(?:\s*\/\s*c)?|a\.?t\.?a\.?|delivery\s+(?:date|window)|laycan|dates?)\b\s*[:=]?\s*/i
+const datedText = new RegExp(`\\b\\d{1,2}\\s*[-./ ]*${monthToken}\\b|\\b${monthToken}\\s+\\d{1,2}|\\b\\d{1,4}[./-]\\d{1,2}[./-]\\d{1,4}\\b|\\d\\s*[月日号월일]`, 'i')
+const startsWithDate = new RegExp(`^(?:\\d|${monthToken}\\b)`, 'i')
+const monthDash = new RegExp(`(\\b${monthToken})-(?=\\d{1,2}\\s*-\\s*\\d{1,2})`, 'gi')
+const emailHeader = /^(?:from|sent|subject|to|cc|bcc|reply-to)\s*:/i
+const yearPattern = /\b[1-9]\d{3}\b/g
+
 /** Keep date assumptions out of the reusable upstream modules. */
-function reviewedEta(source: string, parsedEta: string): { eta: string; warnings: string[] } {
-  const parts = source.split(/\n|\s+\/\s+/).map(part => part.trim()).filter(Boolean)
-  const labels = parts.filter(part => /^\s*(?:e\.?t\.?[abds]\.?|a\.?t\.?a\.?|delivery\s+(?:date|window)|laycan|date)\b\s*[:=]?/i.test(part))
+function reviewedEta(source: string, fallbackEta: string, knownYear?: number): { eta: string; warnings: string[] } {
+  const parts = source.replace(/(?<=\d)(?:st|nd|rd|th)\b/gi, '').replace(monthDash, '$1 ')
+    .split(/\n|\s+\/\s+/).map(part => part.trim()).filter(Boolean)
+  const labels = parts.flatMap((part, index) => {
+    const label = part.match(scheduleLabel)?.[0]
+    if (!label) return []
+    const next = parts[index + 1]
+    // A continuation starts with a date. Port-prefixed alternatives remain separate.
+    return [part === label && next && startsWithDate.test(next) && datedText.test(next) ? part + ' ' + next : part]
+  })
   const context = (labels.length ? labels : parts.filter(part =>
-    !/^(?:remarks?|notes?|buyer|client|a\/?c|acct|account|from|sent|subject|iso)\b/i.test(part) &&
-    (new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s*[-./ ]*${monthToken}\\b|\\b${monthToken}\\s+\\d{1,2}`, 'i').test(part) || /\b\d{1,4}[./-]\d{1,2}[./-]\d{1,4}\b|\d\s*[月日号월일]/.test(part)))).join('\n').replace(/(?<=\d)(?:st|nd|rd|th)\b/gi, '')
+    !emailHeader.test(part) && !/^(?:remarks?|notes?|buyer|client|a\/?c|acct|account|iso)\b/i.test(part) && datedText.test(part))).join('\n')
+  // Explicit schedule fields take precedence over dates in mail headers or free text.
+  const parsedEta = labels.length || parts.some(part => emailHeader.test(part))
+    ? parseSpcEnquiryText(context).eta : fallbackEta
   const warnings: string[] = []
   const namedMonth = new RegExp(`\\b${monthToken}\\b`, 'i').test(context)
   const explicitMonth = namedMonth || /\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b|\b\d{1,2}[./]\d{1,2}\b|\b\d{1,2}-\d{1,2}-\d{4}\b|\d\s*[月월]/.test(context)
@@ -130,23 +149,27 @@ function reviewedEta(source: string, parsedEta: string): { eta: string; warnings
     dates.push({ day: Number(match[3]), month: monthNames.indexOf(match[1].slice(0, 3).toLowerCase()) + 1, year: match[4] ? Number(match[4]) : undefined })
     if (Number(match[2]) > Number(match[3])) warnings.push('The delivery date range ends before it starts.')
   }
-  for (const match of context.matchAll(/\b([1-9]\d{3})[./-](\d{1,2})[./-](\d{1,2})\b/g)) dates.push({ year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) })
+  const isoEndpoints = Array.from(context.matchAll(/\b([1-9]\d{3})[./-](\d{1,2})[./-](\d{1,2})\b/g), match =>
+    ({ year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) }))
+  dates.push(...isoEndpoints)
   for (const match of context.matchAll(/(?<![\d./-])(\d{1,2})[./-](\d{1,2})[./-]([1-9]\d{3})\b/g)) {
     const first = Number(match[1]), second = Number(match[2])
     dates.push({ day: first > 12 || second <= 12 ? first : second, month: first > 12 || second <= 12 ? second : first, year: Number(match[3]) })
   }
   for (const match of context.matchAll(/(?:([1-9]\d{3})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/g)) dates.push({ year: match[1] ? Number(match[1]) : undefined, month: Number(match[2]), day: Number(match[3]) })
   const years = [...new Set(dates.flatMap(date => date.year ? [date.year] : []))]
-  if (namedEndpoints.length === 2 && !/\bor\b/i.test(context)) {
-    const [first, last] = namedEndpoints
+  const endpoints = namedEndpoints.length ? namedEndpoints : isoEndpoints
+  if (endpoints.length === 2 && !/\bor\b/i.test(context)) {
+    const [first, last] = endpoints
     if (first.year && last.year && Date.UTC(last.year, last.month - 1, last.day) < Date.UTC(first.year, first.month - 1, first.day)) {
       warnings.push('The delivery window ends before it starts. Confirm the full delivery dates.')
-    } else if ((!first.year || !last.year) && (last.month < first.month || last.month === first.month && last.day < first.day)) {
+    } else if ((!first.year || !last.year) && (last.month < first.month || last.month === first.month && last.day < first.day)
+      && !(first.month === 12 && last.month === 1 && !first.year && !last.year)) {
       warnings.push('The delivery window crosses a year boundary. Confirm the year at both ends.')
     }
   }
   const invalid = dates.find(date => {
-    const year = date.year ?? (years.length === 1 ? years[0] : undefined)
+    const year = date.year ?? (years.length === 1 ? years[0] : knownYear)
     if (!year && date.month === 2 && date.day === 29) return true
     const maxDay = date.month >= 1 && date.month <= 12 ? new Date(Date.UTC(year ?? 2000, date.month, 0)).getUTCDate() : 0
     return date.day < 1 || date.day > maxDay
@@ -160,11 +183,11 @@ function reviewedEta(source: string, parsedEta: string): { eta: string; warnings
   if (!parsedEta) return { eta: '', warnings }
   if (years.length > 1) {
     // Preserve the two explicit calendar dates even on a combined port/ETA line.
-    if (namedEndpoints.length === 2 && namedEndpoints.every(endpoint => endpoint.year)) {
-      const eta = namedEndpoints.map(({ day, month, year }) => [day, monthNames[month - 1], year].join(' ')).join(' - ')
+    if (endpoints.length === 2 && endpoints.every(endpoint => endpoint.year)) {
+      const eta = endpoints.map(({ day, month, year }) => [day, monthNames[month - 1], year].join(' ')).join(' - ')
       return { eta, warnings }
     }
-    const explicitWindow = context.replace(/^\s*(?:e\.?t\.?[abds]\.?|a\.?t\.?a\.?|delivery\s+(?:date|window)|laycan|date)\s*[:=]?\s*/i, '').trim()
+    const explicitWindow = context.replace(scheduleLabel, '').trim()
     return { eta: explicitWindow, warnings }
   }
   return { eta: years.length === 1 && !new RegExp(`\\b${years[0]}\\b`).test(parsedEta) ? `${parsedEta} ${years[0]}` : parsedEta, warnings }
@@ -172,15 +195,20 @@ function reviewedEta(source: string, parsedEta: string): { eta: string; warnings
 
 export function reviewEnquiryEta(value: string) {
   const source = 'ETA: ' + value.trim().replace(/[–—−]/g, '-')
-  const result = reviewedEta(source, parseSpcEnquiryText(source).eta)
+  const result = reviewedEta(source, '')
   return !result.eta && !result.warnings.length && value.trim()
-    ? { eta: '', warnings: ['Enter a delivery date or a complete date range.'] }
-    : result
+    ? { eta: '', display: '', warnings: ['Enter a delivery date or a complete date range.'] }
+    : { ...result, display: displayEta(result.eta) }
 }
 
-function compactEta(eta: string) {
-  return eta.replace(new RegExp('\\b' + monthToken + '\\b', 'gi'), term => term.slice(0, 3))
-    .replace(/\s*-\s*/g, '-').toUpperCase()
+function displayEta(eta: string) {
+  return eta.replace(yearPattern, '').replace(new RegExp(`\\b${monthToken}\\b`, 'gi'), term => term.slice(0, 3))
+    .replace(/\s*-\s*/g, ' - ').replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim().toUpperCase()
+    .replace(/\b(\d{1,2}) ([A-Z]{3}) - (\d{1,2}) \2\b/g, '$1 - $3 $2')
+}
+
+export function formatEnquiryEta(value: string) {
+  return reviewEnquiryEta(value).display
 }
 
 export function enquiryVesselName(raw: string) {
@@ -231,6 +259,7 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
     .replace(/\b(\d[\d,.]*)\s*(?:MTS?|metric\s+tonnes?)\b\s*(?:-|~|to|\/)\s*(?=\d[\d,.]*\s*(?:MTS?|metric\s+tonnes?)\b)/gi, '$1-')
     // ISO identifiers/editions are specifications and cannot supply a fuel amount.
     .replace(/\bISO\s*8217(?:\s*[:\-]?\s*(?:19|20)\d{2})?\b/gi, ' ')
+    .replace(flowRatePattern, ' ')
   const spcQuantities = quantitySource === source ? spc : parseSpcEnquiryText(quantitySource)
   const quantitySegments = quantitySource.split(/\n|\s+\/\s+/)
   const quantityLines = quantitySegments.filter(line => /\b(?:quantit(?:y|ies)|qty|qtty|VLSFO|VSLFO|LSMFO|LSFO|HSFO|HFO|IFO|RMK(?:\s*\d{2,3})?|LSMGO|MGO|DMA|DMB|MDO|LSGO)\b/i.test(line))
@@ -309,7 +338,8 @@ export function compareEnquiryPreview(
   companies: ParserCompany[],
   ports: ParserPort[],
 ): { matches: boolean; differences: string[] } {
-  const actual = parseEnquiry(stripCommercialDetails(preview), companies, ports)
+  const previewText = stripCommercialDetails(preview)
+  const actual = parseEnquiry(previewText, companies, ports)
   const differences: string[] = []
   const vesselKey = (value: string) => cleanKey(value.replace(/^\s*(?:M\s*[./]?\s*[VT])\s+/i, ''))
   if (vesselKey(actual.vessel) !== vesselKey(expected.vessel)) differences.push('Vessel')
@@ -324,7 +354,12 @@ export function compareEnquiryPreview(
     (expected.vlsfoMaxRemarks !== undefined && [...actual.vlsfoMaxRemarks].sort().join('|') !== [...expected.vlsfoMaxRemarks].sort().join('|'))) differences.push('Specs')
   if (expected.eta !== undefined) {
     const expectedDate = reviewEnquiryEta(expected.eta).eta
-    if (!actual.eta || !expectedDate || compactEta(actual.eta) !== compactEta(expectedDate)) differences.push('ETA')
+    const expectedYears = expectedDate.match(yearPattern) ?? []
+    const actualDate = actual.eta || (expectedYears.length === 1
+      ? reviewedEta(previewText, parseSpcEnquiryText(previewText).eta, Number(expectedYears[0])).eta : '')
+    const actualYears = actualDate.match(yearPattern) ?? []
+    if (!actualDate || !expectedDate || displayEta(actualDate) !== displayEta(expectedDate)
+      || actualYears.length > 0 && actualYears.join() !== expectedYears.join()) differences.push('ETA')
   }
   return { matches: differences.length === 0, differences }
 }
@@ -348,7 +383,7 @@ export function formatEnquiry(fields: ProductFields & {
   const vessel = stripCommercialDetails(fields.vessel).replace(/\s+/g, ' ').toUpperCase() || '[CONFIRM VESSEL]'
   const imo = stripCommercialDetails(fields.imo)
   const port = stripCommercialDetails(fields.portName)
-  const eta = compactEta(reviewEnquiryEta(fields.eta).eta)
+  const eta = formatEnquiryEta(fields.eta)
   const fuel = fuelKeys.flatMap(key => {
     const value = quantities[key]
     if (!value) return []

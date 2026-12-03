@@ -225,7 +225,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       state.failNext=true;
       await dialog.getByLabel('Raw enquiry',{exact:true}).fill(manualRaw);
       await expect(dialog.getByLabel('ETA',{exact:true})).toHaveValue(/3.*10\s+dec/i);
-      await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue('SYNTHETIC RETRY / SG 3-10 DEC / VLSFO 230 MT / LSMGO 40 MT');
+      await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue('SYNTHETIC RETRY / SG 3 - 10 DEC / VLSFO 230 MT / LSMGO 40 MT');
       await expect(dialog.getByRole('alert')).toContainText(/fetch|load|network|saved/i);
       const uncertain=structuredClone(state.writes.at(-1)),recordCount=state.records.size;
       assert.equal(uncertain.source.inboxId,null);

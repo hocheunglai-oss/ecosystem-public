@@ -3,7 +3,7 @@ import { ReleaseNotice, useBuyerCreditAvailable } from './ReleaseGate';
 import { ECO_2_RELEASE_NOTICE } from '../shared/ecoRelease';
 import { CreditUsage } from "./CreditUsage";
 import { parserApi } from './lib/parserApi';
-import { PARSER_VERSION, parserFieldKeys, type ParserField, type ParserSuggestion, type ParserSnapshot, type ParserReportInput } from '../shared/parserService';
+import { isAiParserField, PARSER_VERSION, parserFieldKeys, type ParserField, type ParserSuggestion, type ParserSnapshot, type ParserReportInput } from '../shared/parserService';
 import ParserFixPanel from './ParserFixPanel';
 import ParserReportPreview, { type CapturedAiAttempt } from './ParserReportPreview';
 import { captureParserSnapshot, parserFields } from './lib/parserCapture';
@@ -589,6 +589,7 @@ function Composer({
     renderDraft(updated);
   }, []);
   const [operation, setOperation] = useState(editMode);
+  const [editingEta, setEditingEta] = useState(false);
   const [sending, setSending] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -888,11 +889,11 @@ function Composer({
   }
   function applySuggestions(items: ParserSuggestion[], warnings: string[], requestId: string) {
     if (!editable || pending) return;
-    const allowed = items.filter(({ field }) => !manualFields.current.has(field) && (buyerCreditAvailable || (field !== 'buyerText' && field !== 'portText')));
+    const allowed = items.filter(({ field }) => isAiParserField(field) && !manualFields.current.has(field) && (buyerCreditAvailable || (field !== 'buyerText' && field !== 'portText')));
     const proposed = { ...currentSnapshot };
     for (const item of allowed) proposed[item.field] = item.value;
     const text = [`Vessel: ${proposed.vessel}`, `IMO: ${proposed.imo}`, `Buyer: ${proposed.buyerText}`, `Port: ${proposed.portText}`, `ETA: ${proposed.eta}`,
-      ...(['hsfo', 'vlsfo', 'lsmgo'] as const).filter(key => proposed[key]).map(key => `${key.toUpperCase()}: ${proposed[key]} MT`), `Remarks: ${proposed.remarks}`].join('\n');
+      ...(['hsfo', 'vlsfo', 'lsmgo'] as const).filter(key => proposed[key]).map(key => `${key.toUpperCase()}: ${proposed[key]} MT`)].join('\n');
     const checked = parseEnquiry(text, state.companies, state.ports);
     const next = { ...fields };
     let applied = 0;
@@ -1238,10 +1239,11 @@ function Composer({
                 </Field>
                 <Field label="ETA">
                   <input
-                    value={fields.eta}
+                    value={editingEta ? fields.eta : etaReview.display || fields.eta}
                     aria-invalid={Boolean(etaWarning)}
                     aria-describedby={etaWarning ? 'enquiry-review-heading' : undefined}
-                    onChange={(event) => update("eta", event.target.value)}
+                    onChange={(event) => { setEditingEta(true); update("eta", event.target.value); }}
+                    onBlur={() => setEditingEta(false)}
                   />
                 </Field>
               </div>

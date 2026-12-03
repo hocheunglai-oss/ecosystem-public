@@ -73,5 +73,4 @@
   .workspace-window .center-lifecycle { --ui-control-padding: 8px 1px; padding-inline: 2px; }
   .workspace-window .center-queue-confirmed .center-queue-summary > :not(:first-child)::before { content: none; }
 }
-.workspace-window .enquiry-fields input[aria-invalid="true"] { border-color: var(--theme-amber, #89632e); }
-.workspace-window .enquiry-review { padding: 9px 11px; border: 1px solid; border-radius: 5px; }
+.workspace-window .enquiry-fields input[aria-invalid="true"] { border-color: var(--ui-danger); }

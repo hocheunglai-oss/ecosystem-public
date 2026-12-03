@@ -13,6 +13,11 @@ const config: AuthConfig = { origin: 'https://eco.example.test', supabaseUrl: 'h
 const user: AccessUser = { id: '11111111-1111-4111-8111-111111111111', email: 'trader@example.test', displayName: 'Trader', officeId: 'HONG KONG', officeName: 'Hong Kong', isAdmin: false, isManager: false, isSpcTrader: false, isActive: true, activated: true, passwordChangeSuggested: false, revision: 1 };
 const input: ParserFixInput = { requestId: '22222222-2222-4222-8222-222222222222', rawText: 'Vessel: ALPHA\nPort: Singapore\nVLSFO 450 MT\nETA: 15 OCT 2026', current: emptyParserFields(), sourceRevision: 'source-v1', parserVersion: PARSER_VERSION, dataMode: 'live' };
 const extraction = { fields: { ...emptyParserFields(), vessel: 'ALPHA', portText: 'Singapore', vlsfo: '450' }, evidence: { ...emptyParserFields(), vessel: 'ALPHA', portText: 'Singapore', vlsfo: '450 MT' }, warnings: [] };
+function providerReply(suggestions: ParserFixResult['suggestions']) {
+  return new Response(JSON.stringify({ status: 'completed', output: [
+    { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ suggestions }) }] },
+  ] }));
+}
 function fixture(actor: AccessUser | null = user, preview: RolePreview | null = null) {
   const calls: { name: string; args?: Record<string, unknown> }[] = [], finishes: unknown[] = [];
   let providerCalls = 0;
@@ -49,26 +54,48 @@ test('provider errors are bounded and uncertain completion never claims success'
   const quota=fixture();quota.gateway.authenticatedRpc=async()=>{throw new ApiError(429,'Too many requests.');};const limited=await handleParser(request(),config,quota.gateway,quota.services);assert.equal(limited.status,429);assert.equal(limited.headers.get('retry-after'),'60');assert.equal(quota.providerCalls(),0);
 });
 test('provider request is source-only, strict, bounded, no tools and store false', async () => {
-  let outbound: any;
-  const provider=createParserProvider({OPENAI_API_KEY:'synthetic-provider-key',OPENAI_PARSER_MODEL:'operator-selected-model'},async(url, options)=>{assert.equal(url,'https://api.openai.com/v1/responses');outbound=JSON.parse(String(options?.body));assert.equal(options?.redirect,'error');assert.ok(options?.signal);return new Response(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(extraction)}]}]}));});
-  await provider.extract(input.rawText);assert.equal(outbound.store,false);assert.equal(outbound.model,'operator-selected-model');assert.equal(outbound.text.format.strict,true);assert.equal(outbound.max_output_tokens,2200);assert.equal(outbound.tools,undefined);assert.equal(outbound.input[0].content[0].text,input.rawText);assert.equal(outbound.current,undefined);assert.doesNotMatch(JSON.stringify(outbound),/synthetic-provider-key|trader@example/);
+  for (const model of ['gpt-6-luna', 'operator-selected-model']) {
+    let outbound: any;
+    const provider = createParserProvider({ OPENAI_API_KEY: 'synthetic-provider-key', OPENAI_PARSER_MODEL: model }, async (url, options) => {
+      assert.equal(url, 'https://api.openai.com/v1/responses');
+      outbound = JSON.parse(String(options?.body));
+      assert.equal(options?.redirect, 'error');
+      assert.ok(options?.signal);
+      return providerReply([{ field: 'vlsfo', value: '450', evidence: '450 MT' }]);
+    });
+    assert.equal((await provider.extract(input.rawText)).fields.vlsfo, '450');
+    assert.equal(outbound.store, false);
+    assert.equal(outbound.model, model);
+    assert.equal(outbound.text.format.strict, true);
+    assert.equal(outbound.max_output_tokens, 1800);
+    assert.deepEqual(outbound.reasoning, model === 'gpt-6-luna' ? { effort: 'low' } : undefined);
+    assert.ok(!outbound.text.format.schema.properties.suggestions.items.properties.field.enum.includes('remarks'));
+    assert.equal(outbound.tools, undefined);
+    assert.equal(outbound.input[0].content[0].text, input.rawText);
+    assert.equal(outbound.current, undefined);
+    assert.doesNotMatch(JSON.stringify(outbound), /synthetic-provider-key|trader@example/);
+  }
 });
 test('strict output rejects malformed structures, refusals and incomplete replies', async () => {
   assert.throws(() => validateExtraction({ ...extraction, price: 1 }, input.rawText));
   assert.throws(() => validateExtraction({ ...extraction, fields: { ...extraction.fields, vlsfo: 450 } }, input.rawText));
   for(const payload of [{status:'incomplete',output:[]},{status:'completed',output:[{type:'message',content:[{type:'refusal',refusal:'secret-sentinel'}]}]},{status:'completed',output:[{type:'message',content:[{type:'output_text',text:'not JSON'}]}]}]){const p=createParserProvider({OPENAI_API_KEY:'fixture',OPENAI_PARSER_MODEL:'fixture'},async()=>new Response(JSON.stringify(payload)));await assert.rejects(p.extract(input.rawText),/unchanged/);}
+  const remarks = createParserProvider({ OPENAI_API_KEY: 'fixture', OPENAI_PARSER_MODEL: 'fixture' }, async () =>
+    providerReply([{ field: 'remarks', value: 'NOTE', evidence: 'NOTE' }]));
+  await assert.rejects(remarks.extract(input.rawText), /unchanged/);
 });
 
 test('AI FIX keeps supported fields and returns exact quotes even when another field needs review', async () => {
   const rawText = 'NAME (IMO NO.): SAMPLE HORIZON IMO: 9319466\nBUNKER PORT: SINGAPORE\nETA SINGAPORE: 16TH NOV–31ST NOV\nLSFO:950MT–1000MT\nLSMGO:20MT\nMGO – DMA (ISO 8217: 2010 STANDARD).';
-  const response = {
-    fields: { ...emptyParserFields(), vessel: 'SAMPLE HORIZON', imo: '1234567', portText: 'OTHER PORT', eta: '16 NOV', vlsfo: '950-1000', lsmgo: '20', remarks: 'Unquoted instructions' },
-    evidence: { ...emptyParserFields(), vessel: 'Sample Horizon', imo: '9319466', portText: 'Singapore', eta: '16TH NOV', vlsfo: 'LSFO: 950 MT - 1000 MT', lsmgo: 'LSMGO: 20 MT', remarks: 'NOT IN SOURCE' },
-    warnings: [],
-  };
   const f = fixture();
-  f.services.provider = () => createParserProvider({ OPENAI_API_KEY: 'fixture', OPENAI_PARSER_MODEL: 'fixture' }, async () =>
-    new Response(JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(response) }] }] })));
+  f.services.provider = () => createParserProvider({ OPENAI_API_KEY: 'fixture', OPENAI_PARSER_MODEL: 'fixture' }, async () => providerReply([
+    { field: 'vessel', value: 'SAMPLE HORIZON', evidence: 'Sample Horizon' },
+    { field: 'imo', value: '1234567', evidence: '9319466' },
+    { field: 'portText', value: 'OTHER PORT', evidence: 'Singapore' },
+    { field: 'eta', value: '16 NOV', evidence: '16TH NOV' },
+    { field: 'vlsfo', value: '950-1000', evidence: 'LSFO: 950 MT - 1000 MT' },
+    { field: 'lsmgo', value: '20', evidence: 'LSMGO: 20 MT' },
+  ]));
   const result = await handleParser(request('fix', { ...input, rawText }), config, f.gateway, f.services);
   assert.equal(result.status, 200);
   const data: ParserFixResult = await result.json();
@@ -99,6 +126,16 @@ test('manual fields, changed values and changed source revision cannot be applie
   assert.ok(!applicableSuggestions(result,input.sourceRevision,input.current,input.current,new Set(['vessel'])).some(item=>item.field==='vessel'));
   assert.ok(!applicableSuggestions(result,input.sourceRevision,input.current,{...input.current,vessel:'MANUAL'},new Set()).some(item=>item.field==='vessel'));
   assert.ok(applicableSuggestions(result,input.sourceRevision,input.current,input.current,new Set()).some(item=>item.field==='vessel'));
+  const legacy = { ...result, suggestions: [...result.suggestions, { field: 'remarks', value: 'NOTE', evidence: 'NOTE' } as const] };
+  assert.deepEqual(applicableSuggestions(legacy,input.sourceRevision,input.current,input.current,new Set()), result.suggestions);
+});
+
+test('AI FIX can recover a supported ETA below its label while ignoring an offered remark', async () => {
+  const rawText = 'Sent: 30 NOV 2026 07:00\nVessel: ALPHA\nETA\n18 - 22 NOV 2026 AGW\nVLSFO: 450 MT\nRemarks: KEEP THE SOURCE NOTE';
+  const fields = { ...emptyParserFields(), eta: '18 - 22 NOV 2026', remarks: 'KEEP THE SOURCE NOTE' };
+  const evidence = { ...emptyParserFields(), eta: '18 - 22 NOV 2026 AGW', remarks: 'KEEP THE SOURCE NOTE' };
+  const result = await produceSuggestions({ model: 'fixture', extract: async () => ({ fields, evidence, warnings: [] }) }, fixInput({ ...input, rawText }));
+  assert.deepEqual(result.suggestions, [{ field: 'eta', value: '18 - 22 nov 2026', evidence: '18 - 22 NOV 2026 AGW' }]);
 });
 test('test generation and report lineage are explicit and keyset cursors reject malformed boundaries',()=>{
   assert.throws(()=>fixInput({...input,dataMode:'test'}));assert.throws(()=>fixInput({...input,generation:user.id}));assert.equal(fixInput({...input,dataMode:'test',generation:user.id}).generation,user.id);

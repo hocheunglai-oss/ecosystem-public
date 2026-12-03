@@ -131,7 +131,7 @@
 }
 :root[data-theme="dark"] :is(.workspace-window, .modal) .badge { color: var(--theme-muted); background: var(--ui-raised); }
 :root[data-theme="dark"] :is(.workspace-window, .modal) :is(.badge.green, .notice.green) { color: var(--theme-green); background: #203d33; }
-:root[data-theme="dark"] :is(.workspace-window, .modal) :is(.badge.amber, .notice.amber, .enquiry-review) { color: var(--theme-amber); background: #3c3527; }
+:root[data-theme="dark"] :is(.workspace-window, .modal) :is(.badge.amber, .notice.amber) { color: var(--theme-amber); background: #3c3527; }
 :root[data-theme="dark"] :is(.workspace-window, .modal) :is(.badge.rose, .notice.rose, .segmented .active.danger) { color: var(--theme-rose); background: #462c3c; }
 :root[data-theme="dark"] :is(.workspace-window, .modal) :is(.badge.blue, .notice.blue) { color: #b4dff9; background: #203c54; }
 :root[data-theme="dark"] :is(.workspace-window, .modal) :is(.enquiry-format-error, .center-account-notice p) { color: var(--theme-amber); }

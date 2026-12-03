@@ -89,12 +89,17 @@ export const enquiryViscosities = ['80cst min', '80cst max', '120cst max', '180c
 const monthNames = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const monthToken = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
 
-const scheduleLabel = /^(?:e\.?t\.?[abds]\.?(?:\s*\/\s*c)?|a\.?t\.?a\.?|delivery\s+(?:date|window)|laycan|dates?)\b\s*[:=]?\s*/i
+const scheduleLabel = /^(?:e\.?t\.?[abds]\.?(?:\s*\/\s*c)?|a\.?t\.?a\.?|delivery\s+(?:date|window)|laycan|dates?(?:\s+spread)?)\b\s*[:=]?\s*/i
 const datedText = new RegExp(`\\b\\d{1,2}\\s*[-./ ]*${monthToken}\\b|\\b${monthToken}\\s+\\d{1,2}|\\b\\d{1,4}[./-]\\d{1,2}[./-]\\d{1,4}\\b|\\d\\s*[月日号월일]`, 'i')
+const numericDateWithYear = '\\d{1,4}[./-]\\d{1,2}[./-]\\d{1,4}'
+const commaDateList = new RegExp(`\\b(?:${monthToken}\\b(?:\\s*,?\\s*[1-9]\\d{3})?|${numericDateWithYear})\\s*,\\s*(?:\\d{1,2}\\s+(?:of\\s+)?${monthToken}\\b|${monthToken}\\s+\\d|${numericDateWithYear}\\b)`, 'i')
 const startsWithDate = new RegExp(`^(?:\\d|${monthToken}\\b)`, 'i')
 const monthDash = new RegExp(`(\\b${monthToken})-(?=\\d{1,2}\\s*-\\s*\\d{1,2})`, 'gi')
 const emailHeader = /^(?:from|sent|subject|to|cc|bcc|reply-to)\s*:/i
 const yearPattern = /\b[1-9]\d{3}\b/g
+const deliveryRangeWarning = 'Confirm one delivery date or a complete delivery date range.'
+
+export const isDeliveryDateWarning = (message: string) => /\bdelivery (?:date|window|month|range)\b/i.test(message)
 
 /** Keep date assumptions out of the reusable upstream modules. */
 function reviewedEta(source: string, fallbackEta: string, knownYear?: number): { eta: string; warnings: string[] } {
@@ -112,6 +117,7 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
   // Explicit schedule fields take precedence over dates in mail headers or free text.
   const parsedEta = labels.length || parts.some(part => emailHeader.test(part))
     ? parseSpcEnquiryText(context).eta : fallbackEta
+  if (commaDateList.test(context)) return { eta: '', warnings: [deliveryRangeWarning] }
   const warnings: string[] = []
   const namedMonth = new RegExp(`\\b${monthToken}\\b`, 'i').test(context)
   const explicitMonth = namedMonth || /\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b|\b\d{1,2}[./]\d{1,2}\b|\b\d{1,2}-\d{1,2}-\d{4}\b|\d\s*[月월]/.test(context)
@@ -181,16 +187,18 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
   }
   if (warnings.length) return { eta: '', warnings: [...new Set(warnings)] }
   if (!parsedEta) return { eta: '', warnings }
+  const movements = /^(?:eta|ata) (\d{1,2} [a-z]{3}), (?:etb \d{1,2} [a-z]{3}, )?(?:etd|ets) (\d{1,2} [a-z]{3})$/i.exec(parsedEta)
+  let eta = movements ? `${movements[1]} - ${movements[2]}` : parsedEta
   if (years.length > 1) {
     // Preserve the two explicit calendar dates even on a combined port/ETA line.
     if (endpoints.length === 2 && endpoints.every(endpoint => endpoint.year)) {
-      const eta = endpoints.map(({ day, month, year }) => [day, monthNames[month - 1], year].join(' ')).join(' - ')
-      return { eta, warnings }
-    }
-    const explicitWindow = context.replace(scheduleLabel, '').trim()
-    return { eta: explicitWindow, warnings }
+      eta = endpoints.map(({ day, month, year }) => [day, monthNames[month - 1], year].join(' ')).join(' - ')
+    } else eta = context.replace(scheduleLabel, '').trim()
+  } else if (years.length === 1 && !new RegExp(`\\b${years[0]}\\b`).test(eta)) {
+    eta = `${eta} ${years[0]}`
   }
-  return { eta: years.length === 1 && !new RegExp(`\\b${years[0]}\\b`).test(parsedEta) ? `${parsedEta} ${years[0]}` : parsedEta, warnings }
+  return /^(?:\d{1,2} - \d{1,2} [A-Z]{3}|\d{1,2} [A-Z]{3}(?: - \d{1,2} [A-Z]{3})?)$/.test(displayEta(eta))
+    ? { eta, warnings } : { eta: '', warnings: [deliveryRangeWarning] }
 }
 
 export function reviewEnquiryEta(value: string) {

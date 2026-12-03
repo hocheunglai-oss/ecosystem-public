@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEnquiry, formatEnquiry, formatEnquiryEta, compareEnquiryPreview, enquirySourceWarnings } from '../src/lib/parser';
+import { parseEnquiry, formatEnquiry, formatEnquiryEta, reviewEnquiryEta, compareEnquiryPreview, enquirySourceWarnings } from '../src/lib/parser';
+import { captureParserSnapshot, reviewSavedEnquiryEta } from '../src/lib/parserCapture';
 const companies = [{ id: 'alpha', name: 'Alpha Shipping Ltd', aliases: ['ALPHA SHIPPING'] }, { id: 'beta', name: 'Beta Shipping Ltd', aliases: ['BETA'] }];
 const ports = [{ id: 'sg', name: 'Singapore', code: 'SGSIN' }, { id: 'rotterdam', name: 'Rotterdam', code: 'NLRTM' }];
 const source = 'Vessel: SYNTHETIC VOYAGER\nIMO: 9319466\nBuyer: Alpha Shipping Ltd\nPort: Singapore\nETA: 15-17 October\nVLSFO: 450 MT';
@@ -67,6 +68,48 @@ test('delivery dates below a label take precedence over dates in a forwarded mai
   assert.equal(parse(raw.replace('18 – 22 NOV 2026 AGW', '18 – 31 NOV 2026')).eta, '');
   assert.equal(parse(raw.replace('18 – 22 NOV 2026 AGW', 'ETA: 18 NOV 2026')).eta, '18 nov 2026');
   assert.equal(parse(raw.replace('18 – 22 NOV 2026 AGW', 'Singapore 18 NOV 2026\nRotterdam 22 NOV 2026')).eta, '');
+});
+
+test('Date Spread wins over forwarded headers and a list of dates never becomes one ETA', () => {
+  const raw = 'Sent: 23 November 2026 12:57\nSubject: Bunker enquiry / 1st December 2026 / VLSFO\n' +
+    source.replace('ETA: 15-17 October', 'Date Spread : 1st December 2026') + '\nPrevious voyage 5 January 2026';
+  const actual = parse(raw);
+  assert.equal(actual.eta, '1 dec 2026');
+  assert.equal(formatEnquiryEta(actual.eta), '1 DEC');
+  assert.match(formatEnquiry({ ...actual, portName: 'Singapore', buyerName: '' }), /\/ SG 1 DEC \/ VLSFO/u);
+  for (const text of ['23 nov, 1 dec, 5 jan 2026', '23 NOV, 2026, DEC 1', '2026-12-01, 2026-12-02']) {
+    const date = reviewEnquiryEta(text);
+    assert.equal(date.eta, '', text);
+    assert.equal(date.display, '', text);
+    assert.match(date.warnings.join(' '), /one delivery date|complete delivery date range/i);
+  }
+  assert.equal(reviewEnquiryEta('1 DEC, 2026').display, '1 DEC');
+  const scheduled = parse(source.replace('ETA: 15-17 October', 'ETA: 15 October\nETD: 17 October'));
+  assert.equal(formatEnquiryEta(scheduled.eta), '15 - 17 OCT');
+});
+
+test('an old automatic ETA can be restored while trader edits, the original capture and closed drafts are preserved', () => {
+  const raw = source.replace('15-17 October', '1 DEC 2026');
+  const capture = captureParserSnapshot(raw, parse(raw), companies, ports);
+  capture.fields.eta = '23 nov, 1 dec, 5 jan 2026';
+  capture.standardText = capture.standardText.replace('1 DEC', '23 NOV, 1 DEC, 5 JAN 2026');
+  const warning = 'The delivery month is missing.';
+  const draft = {
+    status: 'draft' as const, workingText: raw,
+    port: { id: 'sg', portName: 'Singapore', countryCode: 'SG', countryName: 'Singapore' },
+    source: { rawText: raw, parsed: capture, parserVersion: 'prior-parser', inboxId: null },
+    reviewed: { vessel: capture.fields.vessel, imo: capture.fields.imo, eta: capture.fields.eta, portId: 'sg', buyerText: null,
+      buyerId: null, products: [], remarks: 'TRADER NOTES', rmk: false, viscosity: [], formattedText: capture.standardText + ' / TRADER NOTES',
+      warnings: [warning, 'Confirm the HSFO quantity in MT.'] },
+  };
+  const restored = reviewSavedEnquiryEta(draft, '1 dec 2026');
+  assert.equal(restored.eta, '1 dec 2026');
+  assert.deepEqual(restored.warnings, ['Confirm the HSFO quantity in MT.']);
+  assert.match(restored.preview!, /SG 1 DEC \/ VLSFO .* \/ TRADER NOTES/);
+  assert.equal(capture.fields.eta, '23 nov, 1 dec, 5 jan 2026');
+  assert.equal(reviewSavedEnquiryEta({ ...draft, workingText: raw + '\nEdited' }, '1 dec 2026').eta, capture.fields.eta);
+  assert.equal(reviewSavedEnquiryEta({ ...draft, outcome: 'cancelled' }, '1 dec 2026').eta, capture.fields.eta);
+  assert.equal(reviewSavedEnquiryEta({ ...draft, reviewed: { ...draft.reviewed, eta: '8 dec 2026' } }, '1 dec 2026').eta, '8 dec 2026');
 });
 
 test('month-first, adjacent month and year-end windows use one visible date format', () => {

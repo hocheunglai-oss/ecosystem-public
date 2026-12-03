@@ -6,7 +6,7 @@ import { parserApi } from './lib/parserApi';
 import { isAiParserField, PARSER_VERSION, parserFieldKeys, type ParserField, type ParserSuggestion, type ParserSnapshot, type ParserReportInput } from '../shared/parserService';
 import ParserFixPanel from './ParserFixPanel';
 import ParserReportPreview, { type CapturedAiAttempt } from './ParserReportPreview';
-import { captureParserSnapshot, parserFields } from './lib/parserCapture';
+import { captureParserSnapshot, parserFields, reviewSavedEnquiryEta } from './lib/parserCapture';
 import { useAccess } from './auth';
 import { useTestWorkspace } from './TestWorkspace';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
@@ -38,6 +38,7 @@ import {
   compareEnquiryPreview,
   enquiryVesselName,
   formatEnquiry,
+  isDeliveryDateWarning,
   parseEnquiry,
   productsFromFields,
   reviewEnquiryEta,
@@ -227,13 +228,14 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       const workingText = shared.workingText ?? shared.source.rawText;
       const fields = parseEnquiry(workingText, [], state.ports);
       const reparsed = captureParserSnapshot(workingText, fields, [], state.ports);
+      const { eta, warnings, preview } = reviewSavedEnquiryEta(shared, fields.eta);
       Object.assign(fields, { vessel: shared.reviewed.vessel, imo: shared.reviewed.imo, buyerId: '',
-        buyerText: shared.reviewed.buyerText ?? '', portId: shared.reviewed.portId ?? '', eta: shared.reviewed.eta,
-        hsfo: '', vlsfo: '', lsmgo: '', remarks: shared.reviewed.remarks, warnings: shared.reviewed.warnings });
+        buyerText: shared.reviewed.buyerText ?? '', portId: shared.reviewed.portId ?? '', eta,
+        hsfo: '', vlsfo: '', lsmgo: '', remarks: shared.reviewed.remarks, warnings });
       for (const product of shared.reviewed.products) fields[product.grade.toLowerCase() as 'hsfo' | 'vlsfo' | 'lsmgo'] = product.quantityText;
       return { ...empty(), raw: workingText, parsedRaw: workingText, fields,
         savedId: shared.id, shared, rmk: shared.reviewed.rmk,
-        preview: shared.status === 'draft' && shared.workingText !== undefined ? shared.reviewed.formattedText : null,
+        preview,
         viscosity: shared.reviewed.viscosity, original: reparsed,
         originalRevision: crypto.randomUUID(), parseOrigin: 'reparsed' };
     }
@@ -656,15 +658,14 @@ function Composer({
   const singapore = dataMode === 'live' && canonicalPort?.countryCode === 'SG';
   const currentSnapshot = parserFields(fields, buyer?.name || fields.buyerText, port?.name || unmatchedPort);
   const etaReview = reviewEnquiryEta(fields.eta);
-  const etaCaution = (warning: string) => /\bdelivery (?:date|window|month)\b/i.test(warning);
   const reviewWarnings = [...new Set([
     ...fields.warnings.filter(warning =>
-      (!etaReview.eta || !etaCaution(warning)) &&
+      (!etaReview.eta || !isDeliveryDateWarning(warning)) &&
       (dataMode !== 'live' || warning !== 'Buyer is not matched. Select an entity or request a new customer.')),
     ...etaReview.warnings,
     ...(!buyerCreditAvailable && !singapore && !pending && hasContent(draft) ? ['Specify Singapore in the enquiry text.'] : []),
   ])];
-  const etaWarning = reviewWarnings.find(etaCaution);
+  const etaWarning = reviewWarnings.find(isDeliveryDateWarning);
   const fingerprint = JSON.stringify([raw, currentSnapshot, draft.preview, rmk, viscosity, dataMode, generation]);
   if (revision.current.value !== fingerprint) revision.current = { value: fingerprint, id: crypto.randomUUID() };
   const sourceRevision = revision.current.id;

@@ -12,7 +12,7 @@ const other = { ...owner, capabilities: undefined, id:'10000000-0000-4000-8000-0
 const longVessel='ECO QUEUE 2284799DBE84D35460316D6A4FF11566592A800EE9B79056112565ADB6E0B8357780 DRAFT';
 const reviewedVessel=longVessel.replace('DRAFT','CONFIRMED');
 const otherVessel=longVessel.replace('DRAFT','OTHER QUEUED VESSEL');
-const raw = `NAME (IMO NO.): SHARED FIXTURE IMO: 9319466\nPORT: SINGAPORE\nETA: 25 OCT 2026\nVLSFO: 450 MT\nRMK 180 CST\nLSMGO: 40 CBM`;
+const raw = `Sent: 23 October 2026 12:57\nNAME (IMO NO.): SHARED FIXTURE IMO: 9319466\nPORT: SINGAPORE\nETA\n25 OCT 2026\nVLSFO: 450 MT\nRMK 180 CST\nLSMGO: 40 CBM`;
 const receipt = { id:'20000000-0000-4000-8000-000000000001',providerMessageId:'synthetic-provider-id',channel:'whatsapp',owner:owner.id,sender:'Fixture Sender',rawText:raw,receivedAt:'2026-10-20T04:00:00Z',read:true,dismissed:false };
 const generation = '30000000-0000-4000-8000-000000000001';
 const sg = { id:'port-singapore',countryCode:'SG',countryName:'Singapore',portName:'Singapore' };
@@ -117,6 +117,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await newQueue.locator(`[data-incoming-id="${receipt.id}"]`).getByRole('button',{name:'Open SHARED FIXTURE',exact:true}).click();
       const rawInput=dialog.getByLabel('Raw enquiry',{exact:true});
       await expect(rawInput).toHaveValue(raw);await expect(rawInput).toBeEditable();
+      await expect(dialog.getByLabel('ETA',{exact:true})).toHaveValue('25 OCT');
       // Unsupported CBM keeps source cautions; the trader supplies reviewed MT.
       await dialog.getByLabel('VLSFO',{exact:true}).fill('450');
       // Keep the raw parse fixture stable; this is the trader-reviewed vessel name.
@@ -156,10 +157,22 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       assert.ok(state.records.get(id).reviewed.warnings.some(value=>value.includes('CBM')));
       assert.ok(await page.evaluate(id=>!Object.keys(localStorage).some(key=>localStorage.getItem(key)?.includes(id)),id),'No LIVE record persisted locally');
 
+      // This receipt was once saved by the older parser with its original blank ETA.
+      const oldDraft=state.records.get(id);
+      const dateWarning='The delivery month is missing. Confirm the full delivery dates.';
+      oldDraft.source.parserVersion='eco-fcuno-2026-11-30-v5';
+      oldDraft.source.parsed.fields.eta='';
+      oldDraft.source.parsed.standardText=oldDraft.source.parsed.standardText.replace('SG 25 OCT','SG [CONFIRM DATES]');
+      oldDraft.reviewed.eta=oldDraft.eta='';
+      oldDraft.reviewed.formattedText=oldDraft.reviewed.formattedText.replace('SG 25 OCT','SG [CONFIRM DATES]');
+      oldDraft.reviewed.warnings.push(dateWarning);
       await page.reload({waitUntil:'domcontentloaded'});dialog=await openEnquiry(page);
       await dialog.locator('[data-commercial-id]').getByRole('button',{name:'Open '+longVessel,exact:true}).click();
       await expect(dialog.getByRole('textbox',{name:'Remarks',exact:true})).toHaveValue('REVIEWED REMARK');
       await expect(dialog.getByLabel('Raw enquiry',{exact:true})).toHaveValue(raw);
+      await expect(dialog.getByLabel('ETA',{exact:true})).toHaveValue('25 OCT');
+      await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue(/\/ SG 25 OCT \/ VLSFO/);
+      await expect(dialog.locator('.enquiry-review')).not.toContainText(dateWarning);
       await expect(dialog.locator('[data-incoming-id]')).toHaveCount(0);
       state.conflictNext=true;await dialog.getByLabel('Vessel',{exact:true}).fill('UNSAVED CHANGE');
       await expect(dialog.getByRole('alert')).toContainText('Enquiry changed');

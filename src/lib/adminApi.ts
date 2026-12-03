@@ -7,10 +7,6 @@ import type {
   FeedbackItem,
   FeedbackTriage,
   FeedbackContributionSummary,
-  ImportBegin,
-  ImportItem,
-  ImportRetry,
-  ImportTransition,
 } from "../../shared/admin";
 import type { SystemHealth, SystemInformation } from "../../shared/system";
 import { assertPreviewWritable } from "./previewGuard";
@@ -74,18 +70,6 @@ export const adminApi = {
       undefined,
       signal,
     ),
-  imports: (query?: AdminListQuery, signal?: AbortSignal) =>
-    adminRequest<AdminPage<ImportItem>>(
-      `imports${adminQuery(query)}`,
-      undefined,
-      signal,
-    ),
-  beginImport: (input: ImportBegin) =>
-    adminRequest<{ item: ImportItem }>("imports/begin", input),
-  transitionImport: (input: ImportTransition) =>
-    adminRequest<{ item: ImportItem }>("imports/transition", input),
-  retryImport: (input: ImportRetry) =>
-    adminRequest<{ item: ImportItem }>("imports/retry", input),
   health: (signal?: AbortSignal) =>
     adminRequest<SystemHealth>("system-health", undefined, signal),
   system: (signal?: AbortSignal) =>

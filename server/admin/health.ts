@@ -39,10 +39,7 @@ function aggregate(checks: HealthCheck[]): HealthStatus {
 function databaseEvidenceIsValid(value: DatabaseHealthEvidence, now: number): boolean {
   const observed = Date.parse(value.observedAt);
   return Number.isFinite(observed) && Math.abs(now - observed) <= MINUTE &&
-    (value.migrationHead === null || /^\d{14}$/.test(value.migrationHead)) &&
-    Number.isSafeInteger(value.pendingImports) && value.pendingImports >= 0 &&
-    Number.isSafeInteger(value.failedImports) && value.failedImports >= 0 &&
-    (value.oldestPendingImportAt === null || Number.isFinite(Date.parse(value.oldestPendingImportAt)));
+    (value.migrationHead === null || /^\d{14}$/.test(value.migrationHead));
 }
 async function bounded<T>(task: () => Promise<T>, timeoutMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -87,15 +84,10 @@ export function createHealthCollector(options: HealthCollectorOptions = {}) {
         checks.push({ id: 'migrations', label: 'DATABASE MIGRATIONS', status: data.migrationHead && bundledHead ? data.migrationHead === bundledHead ? 'healthy' : 'degraded' : 'unknown',
           checkedAt: data.observedAt, detail: data.migrationHead === bundledHead && bundledHead ? 'DATABASE AND RELEASE MIGRATION HEADS MATCH.' : 'VERIFY DATABASE MIGRATIONS AGAINST THIS RELEASE.',
           metrics: { appliedHead: data.migrationHead, bundledHead } });
-        const age = data.oldestPendingImportAt ? Math.max(0, Math.floor((now() - Date.parse(data.oldestPendingImportAt)) / SECOND)) : null;
-        checks.push({ id: 'imports', label: 'IMPORT ACTIVITY', status: data.failedImports > 0 || (age !== null && age > 5 * 60) ? 'degraded' : 'healthy',
-          checkedAt: data.observedAt, detail: 'QUEUED OR PROCESSING IMPORTS; REVIEW DRAFTS ARE EXCLUDED.',
-          metrics: { pending: data.pendingImports, failed: data.failedImports, oldestPendingSeconds: age } });
       } else {
         checks.push({ id: 'database', label: 'DATABASE CONNECTION', status: database.status === 'rejected' ? 'unavailable' : 'unknown', checkedAt: timestamp,
           latencyMs, detail: 'DATABASE CHECK COULD NOT BE CONFIRMED.' });
-        for (const [id, label] of [['migrations', 'DATABASE MIGRATIONS'], ['imports', 'IMPORT ACTIVITY']])
-          checks.push({ id, label, status: 'unknown', checkedAt: null, detail: 'DATABASE CHECK REQUIRED.' });
+        checks.push({ id: 'migrations', label: 'DATABASE MIGRATIONS', status: 'unknown', checkedAt: null, detail: 'DATABASE CHECK REQUIRED.' });
       }
       checks.push(inboxHealthCheck(inbox.status === 'fulfilled' ? inbox.value : null, now()));
       checks.push(...operationalChecks(evidence.status === 'fulfilled' ? evidence.value : [], now()));

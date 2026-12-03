@@ -25,6 +25,12 @@ async function fixture(context, records=new Map(), operations=new Map()) {
     const req=route.request(),url=new URL(req.url()),body=req.method()==='POST'?req.postDataJSON():null;
     if(url.pathname==='/api/access/session')return route.fulfill(state.user?{json:{user:state.user,preview:state.preview}}:{status:401,json:{message:'Sign in required.'}});
     if(url.pathname==='/api/enquiries/test-policy')return route.fulfill({json:{enabled:true,generation}});
+    if(url.pathname==='/api/parser/fix') {
+      assert.equal(body.dataMode, 'live');
+      assert.equal(body.current.portText, '', 'Unselected port should be eligible for a source-backed correction');
+      return route.fulfill({json:{requestId:body.requestId,sourceRevision:body.sourceRevision,sourceHash:'a'.repeat(64),
+        parserVersion:body.parserVersion,model:'synthetic-ui-model',warnings:[],suggestions:state.suggestions}});
+    }
     if(url.pathname.startsWith('/api/profile-tabs/'))return route.fulfill({json:{target:{kind:url.searchParams.get('kind'),id:url.searchParams.get('id')},shared:{revision:0,tabs:[]},private:{revision:0,tabs:[]}}});
     if(url.pathname==='/api/enquiries/inbox') {
       const link=[...records.values()].find(item=>item.source.inboxId===receipt.id&&item.ownerId===state.user?.id);
@@ -295,6 +301,50 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await cancel.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
       await expect(savedDraft).toHaveCount(0);
       assert.equal(state.records.get(uncertain.id).outcome,'cancelled');
+
+      // A pre-fix saved draft has automatic vessel and port errors plus a real edit.
+      const legacyId = '40000000-0000-4000-8000-000000000007';
+      const legacyRaw = 'NAME OF VESSEL : SYNTHETIC SKY HANA\nBUNKERING POINT : SINGAPORE\nETA : 11–13TH DEC\nBUNKER GRADE & SUPPLY QUANTITY : MGO 40.00MT / VLSFO 90.00MT';
+      const originalFields = { vessel:'BUNKERING POINT : SINGAPORE', imo:'', portText:'', buyerText:'', eta:'11 - 13 dec', hsfo:'', vlsfo:'90', lsmgo:'40', remarks:'' };
+      const originalFormat = 'BUNKERING POINT : SINGAPORE / [CONFIRM PORT] 11 - 13 DEC / VLSFO 90 MT / LSMGO 40 MT';
+      const stamp = '2026-12-03T08:00:00Z';
+      const products = [{grade:'VLSFO',quantityText:'95'},{grade:'LSMGO',quantityText:'40'}];
+      const source = { rawText:legacyRaw + '\nPLEASE ADVISE AVAILABILITY', parserVersion:'older-eco-parser', inboxId:null,
+        parsed:{fields:originalFields,standardText:originalFormat,warnings:['Select the delivery port.'],rmk:false,viscosity:[]} };
+      state.records.set(legacyId, { id:legacyId, ownerId:owner.id, ownerName:owner.displayName, reference:'ECO-0007',
+        revision:1, status:'draft', vessel:originalFields.vessel, imo:'', eta:originalFields.eta, products, port:null, queue:null,
+        source, workingText:legacyRaw, createdAt:stamp, updatedAt:stamp, confirmedAt:null,
+        reviewed:{vessel:originalFields.vessel,imo:'',portId:null,buyerText:null,buyerId:null,eta:originalFields.eta,products,
+          remarks:'MANUAL NOTE',rmk:false,viscosity:[],formattedText:originalFormat.replace('90 MT','95 MT'),warnings:source.parsed.warnings} });
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      await dialog.locator('[data-commercial-id="'+legacyId+'"]').getByRole('button',{name:/^Open /}).click();
+      await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue(originalFields.vessel);
+      await expect(dialog.locator('.enquiry-review')).toContainText('IMO is missing.');
+      const fix = dialog.getByRole('button',{name:'AI FIX',exact:true});
+      const proposal = dialog.getByRole('region',{name:'AI suggestions',exact:true});
+      state.suggestions = [{field:'portText',value:'Rotterdam',evidence:'Rotterdam'}];
+      await fix.click();
+      await expect(proposal).toContainText('NO APPLICABLE CHANGES.');
+      state.suggestions = [
+        {field:'vessel',value:'SYNTHETIC SKY HANA',evidence:'SYNTHETIC SKY HANA'},
+        {field:'portText',value:'Singapore',evidence:'SINGAPORE'},
+        {field:'vlsfo',value:'90',evidence:'VLSFO 90.00MT'},
+      ];
+      await fix.click();
+      await expect(proposal.getByRole('checkbox',{name:/VESSEL/})).toBeChecked();
+      await expect(proposal.getByRole('checkbox',{name:/PORT/})).toBeChecked();
+      await expect(proposal.getByRole('checkbox',{name:/VLSFO/})).toHaveCount(0);
+      await proposal.scrollIntoViewIfNeeded();
+      await shot('saved-draft-ai-fix');
+      await proposal.getByRole('button',{name:'APPLY SELECTED',exact:true}).click();
+      await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue('SYNTHETIC SKY HANA');
+      await expect(dialog.getByLabel('Port',{exact:true})).toHaveValue(/singapore/i);
+      await expect(dialog.getByLabel('VLSFO',{exact:true})).toHaveValue('95');
+      await expect(dialog.getByRole('textbox',{name:'Remarks',exact:true})).toHaveValue('MANUAL NOTE');
+      await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue('SYNTHETIC SKY HANA / SG 11 - 13 DEC / VLSFO 95 MT / LSMGO 40 MT / MANUAL NOTE');
+      await expect.poll(()=>state.records.get(legacyId).reviewed.portId).toBe(sg.id);
+      assert.deepEqual(state.records.get(legacyId).source, source);
+      assert.equal(state.records.get(legacyId).status, 'draft');
 
       // A late old-owner detail response must not repopulate the next account's UI.
       let releaseDetail,detailStarted=false;

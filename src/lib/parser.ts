@@ -120,6 +120,7 @@ const monthDash = new RegExp(`(\\b${monthToken})-(?=\\d{1,2}\\s*-\\s*\\d{1,2})`,
 const emailHeader = /^(?:from|sent|subject|to|cc|bcc|reply-to)\s*:/i
 const yearPattern = /\b[1-9]\d{3}\b/g
 const monthPattern = new RegExp(`\\b${monthToken}\\b`, 'gi')
+const compactNamedDate = new RegExp(`\\b(\\d{1,2})(?=${monthToken}\\b)`, 'gi')
 const rangeStart = /^(?:[-~]|to\b)\s*/i
 const deliveryRangeWarning = 'Confirm one delivery date or a complete delivery date range.'
 
@@ -131,7 +132,8 @@ export const isDeliveryDateWarning = (message: string) => /\bdelivery (?:date|wi
 
 /** Keep date assumptions out of the reusable upstream modules. */
 function reviewedEta(source: string, fallbackEta: string, knownYear?: number): { eta: string; warnings: string[] } {
-  const parts = source.replace(/(?<=\d)(?:st|nd|rd|th)\b/gi, '').replace(monthDash, '$1 ')
+  const spaced = source.replace(compactNamedDate, '$1 ')
+  const parts = spaced.replace(/(?<=\d)(?:st|nd|rd|th)\b/gi, '').replace(monthDash, '$1 ')
     .split(/\n|\s+\/\s+/).map(part => part.trim()).filter(Boolean)
   const labels = parts.flatMap((part, index) => {
     const label = part.match(scheduleLabel)?.[0]
@@ -150,7 +152,7 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
   const context = (labels.length ? labels : parts.filter(part =>
     !emailHeader.test(part) && !/^(?:remarks?|notes?|buyer|client|a\/?c|acct|account|iso)\b/i.test(part) && datedText.test(part))).join('\n')
   // Explicit schedule fields take precedence over dates in mail headers or free text.
-  const parsedEta = labels.length || parts.some(part => emailHeader.test(part))
+  const parsedEta = labels.length || spaced !== source || parts.some(part => emailHeader.test(part))
     ? parseSpcEnquiryText(context).eta : fallbackEta
   if (commaDateList.test(context)) return { eta: '', warnings: [deliveryRangeWarning] }
   const warnings: string[] = []
@@ -260,7 +262,7 @@ export function formatEnquiryEta(value: string) {
 export function retainEnquiryEtaYears(value: string, original: string) {
   const years = original.match(yearPattern) ?? []
   if (!years.length || value.match(yearPattern) || !datedText.test(value)) return value
-  const months = (text: string) => [...new Set((text.match(monthPattern) ?? []).map(term => term.slice(0, 3).toLowerCase()))].join(',')
+  const months = (text: string) => [...new Set((text.replace(compactNamedDate, '$1 ').match(monthPattern) ?? []).map(term => term.slice(0, 3).toLowerCase()))].join(',')
   if (months(value) !== months(original)) return value
   if (years.length === 1) return `${value.trim()} ${years[0]}`
   const endpoints = value.trim().split(/\s*[-–—−]\s*/)
@@ -269,12 +271,18 @@ export function retainEnquiryEtaYears(value: string, original: string) {
 }
 
 export function enquiryVesselName(raw: string) {
-  return parseEnquiryWorksheetGuess(raw, { detectBuyer: false }).vesselName
+  return parseEnquiryWorksheetGuess(normalizeEnquiryLabels(raw), { detectBuyer: false }).vesselName
+}
+
+/** Map supplier email headings to the pinned Worksheet parser's explicit labels. */
+export function normalizeEnquiryLabels(raw: string) {
+  return raw.replace(/^[\t ]*name[\t ]+of[\t ]+vessel[\t ]*[:：=]/gim, 'VESSEL:')
+    .replace(/^[\t ]*bunkering[\t ]+point[\t ]*[:：=]/gim, 'PORT:')
 }
 
 /** Uses the FCUNO/SPC parsers locally; it never sends enquiries or fetches credit. */
 export function parseEnquiry(raw: string, companies: ParserCompany[], ports: ParserPort[]): ParsedEnquiry {
-  const source = String(raw || '').replace(/[–—−]/g, '-').replace(/\r\n?/g, '\n').replace(/\*([^*\n]+)\*/g, '$1')
+  const source = normalizeEnquiryLabels(String(raw || '').replace(/[–—−]/g, '-').replace(/\r\n?/g, '\n').replace(/\*([^*\n]+)\*/g, '$1'))
   const portNames = ports.map(port => port.name)
   const guess = parseEnquiryWorksheetGuess(source, { detectBuyer: true, portNames })
   const spc = parseSpcEnquiryText(source)

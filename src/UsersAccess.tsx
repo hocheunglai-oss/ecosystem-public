@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { normalizeAccessPhone, type AccessOffice, type AccessUser, type PhoneChangeRequest } from '../shared/access';
 import { accessRequest, useAccess } from './auth';
 import { PhoneChangeRequestQueue, usePhoneChangeRequests } from './PhoneChangeRequests';
@@ -185,6 +185,8 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
   const filtered = users.filter(user => query
     ? `${user.displayName} ${user.email} ${user.phone ?? ''} ${user.officeName}`.toLowerCase().includes(query)
     : user.officeId === officeId);
+  const activeUsers = filtered.filter(user => user.isActive);
+  const inactiveUsers = filtered.filter(user => !user.isActive);
   const administratorPasswordField = <label>Your administrator password<input type="password" autoComplete="current-password" value={administratorPassword}
     onChange={event => setAdministratorPassword(event.target.value)} required disabled={busy || Boolean(access.preview)} /></label>;
   const passwordFields = <>
@@ -228,12 +230,14 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
         <span>{office.name}</span><span>{users.filter(user => user.officeId === office.id).length}</span></button>)}</nav>
       <div className="users-access-directory">
         {loading ? <p className="users-access-empty" role="status">Loading users…</p> : !filtered.length && <p className="users-access-empty">No users found.</p>}
-        <div className="users-access-list">{filtered.map(user => <button key={user.id} className={selected?.id === user.id ? 'active' : ''}
+        <div className="users-access-list">{[...activeUsers, ...inactiveUsers].map((user, index) => <Fragment key={user.id}>
+          {index > 0 && index === activeUsers.length && <hr aria-label="Inactive users" />}
+          <button className={selected?.id === user.id ? 'active' : ''}
           aria-pressed={selected?.id === user.id} onClick={() => openUser(user)} disabled={locked}>
           <span className="users-access-identity"><strong>{user.displayName}</strong><small data-email-value>{user.email}</small></span>
           <span className="users-access-badges">{query && <em>{user.officeName}</em>}{user.isAdmin && <em>Admin</em>}{user.isSpcTrader && <em>SPC Trader</em>}{user.isManager && <em>Manager</em>}
             {!user.isActive && <em className="is-inactive">Inactive</em>}{!user.activated && <em>Pending activation</em>}</span>
-        </button>)}</div>
+        </button></Fragment>)}</div>
       </div>
       {(selected || creating) && <aside className="users-access-editor" aria-label={creating ? 'Add user' : 'Edit user'}>
         <div className="users-access-editor-title"><h3>{creating ? 'Add user' : 'Edit user'}</h3><button type="button" className="button secondary" onClick={closeEditor} disabled={locked}>Close</button></div>

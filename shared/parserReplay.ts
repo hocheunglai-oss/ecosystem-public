@@ -1,4 +1,4 @@
-import { formatEnquiry, parseEnquiry } from '../src/lib/parser.ts';
+import { formatEnquiry, normalizeEnquiryLabels, parseEnquiry } from '../src/lib/parser.ts';
 import { parseEnquiryWorksheetGuess } from '../src/vendor/fcuno/lib/enquiryWorksheetParser.ts';
 import { isParserFields, parserFieldKeys, type ParserFields } from './parserService.ts';
 
@@ -56,7 +56,7 @@ export function rawParserSnapshot(rawText: string): ParserReplaySnapshot {
   // The adapter deliberately returns a directory ID only when a supplied directory resolves it.
   // Recover the same pinned core's source port guess without feeding it a corrected directory name.
   const source = String(rawText || '').replace(/[–—−]/g, '-').replace(/\r\n?/g, '\n');
-  const guessed = parseEnquiryWorksheetGuess(source, { detectBuyer: true, portNames: [] });
+  const guessed = parseEnquiryWorksheetGuess(normalizeEnquiryLabels(source), { detectBuyer: true, portNames: [] });
   const fields: ParserFields = {
     vessel: parsed.vessel, imo: parsed.imo,
     buyerText: parsed.warnings.some(warning => warning.startsWith('Several companies match')) ? '' : parsed.buyerText,

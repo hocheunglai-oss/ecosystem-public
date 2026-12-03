@@ -1,5 +1,5 @@
 /** Narrow parser contract: no account directory, financial values or application credentials. */
-export const PARSER_VERSION = 'eco-fcuno-2026-12-03-v10';
+export const PARSER_VERSION = 'eco-fcuno-2026-12-03-v11';
 export const PARSER_TEXT_LIMIT = 20_000;
 export const parserFieldKeys = ['vessel', 'imo', 'buyerText', 'portText', 'eta', 'hsfo', 'vlsfo', 'lsmgo', 'remarks'] as const;
 export type ParserField = typeof parserFieldKeys[number];
@@ -32,7 +32,7 @@ export function isParserFields(value: unknown): value is ParserFields {
     parserFieldKeys.every(key => typeof (value as ParserFields)[key] === 'string' && (value as ParserFields)[key].length <= (key === 'remarks' ? 3000 : 500) && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test((value as ParserFields)[key])));
 }
 /** A proposal can only touch unchanged, non-manual fields from its exact source revision. */
-export function applicableSuggestions(result: ParserFixResult, sourceRevision: string, before: ParserFields, current: ParserFields, manual: ReadonlySet<ParserField>): ParserSuggestion[] {
+export function applicableSuggestions(result: ParserFixResult, sourceRevision: string, before: ParserFields, current: ParserFields, manual?: ReadonlySet<ParserField>): ParserSuggestion[] {
   if (result.sourceRevision !== sourceRevision) return [];
-  return result.suggestions.filter(item => isAiParserField(item.field) && !manual.has(item.field) && current[item.field] === before[item.field] && item.value !== current[item.field]);
+  return result.suggestions.filter(item => isAiParserField(item.field) && !manual?.has(item.field) && current[item.field] === before[item.field] && item.value !== current[item.field]);
 }

@@ -16,7 +16,7 @@ import FixtureHistory from "./FixtureHistory";
 import { BuyerProfileDirectory } from "./BuyerProfile";
 import LostReasonSettings from "./LostReasonSettings";
 import UsersAccess from './UsersAccess';
-import Administration, { FeedbackWorkspace } from './Administration';
+import Administration, { FeedbackAdmin, FeedbackWorkspace } from './Administration';
 import ParserReports from './ParserReports';
 import { PasswordSettings } from './PasswordSettings';
 import PrivacyDetails from './PrivacyDetails';
@@ -124,7 +124,7 @@ function SettingsWorkspace({ open, onAdminOperationPending }: { open: OpenModal;
   const { user, preview } = useAccess();
   const { developerMode } = useTestWorkspace();
   const [tab, setTab] = useState<
-    'personal' | 'privacy' | 'users' | 'parser-reports' | 'lost-reasons' | 'administration' | 'contribution'
+    'personal' | 'privacy' | 'users' | 'feedback' | 'parser-reports' | 'lost-reasons' | 'administration' | 'contribution'
   >('personal');
   const [pendingReference, setPendingReference] = useState<string | null>(null);
   const onPendingChange = useCallback((reference: string | null) => {
@@ -132,7 +132,7 @@ function SettingsWorkspace({ open, onAdminOperationPending }: { open: OpenModal;
   }, [onAdminOperationPending]);
   if (!user) return null;
   const accountTabs = [['personal', 'Personal details'], ['privacy', 'Privacy']] as const;
-  const adminTabs = [['users', 'User Management'], ['parser-reports', 'Parser Reports'], ['lost-reasons', 'Lost reasons'], ['administration', 'Administration'], ['contribution', 'Contribution']] as const;
+  const adminTabs = [['users', 'User Management'], ['feedback', 'Feedback'], ['parser-reports', 'Parser Reports'], ['lost-reasons', 'Lost reasons'], ['administration', 'Administration'], ['contribution', 'Contribution']] as const;
   const visibleAdminTabs = user.isAdmin && !preview ? adminTabs.filter(([id]) => id !== 'contribution' || developerMode) : [];
   const selectedTab = [...accountTabs, ...visibleAdminTabs].some(([id]) => id === tab) ? tab : 'personal';
   function tabButton([id, label]: (typeof accountTabs | typeof adminTabs)[number]) {
@@ -155,6 +155,7 @@ function SettingsWorkspace({ open, onAdminOperationPending }: { open: OpenModal;
       </div>}
       {selectedTab === 'privacy' && <PrivacyDetails />}
       {selectedTab === 'users' && <UsersAccess onPendingChange={onPendingChange} />}
+      {selectedTab === 'feedback' && <FeedbackAdmin />}
       {selectedTab === 'parser-reports' && <ParserReports />}
       {selectedTab === 'lost-reasons' && <LostReasonSettings />}
       {selectedTab === 'administration' && <Administration />}

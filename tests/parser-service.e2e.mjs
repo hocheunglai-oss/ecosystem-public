@@ -12,7 +12,7 @@ const generation = '30000000-0000-4000-8000-000000000001';
 const raw = 'VESSEL: ALPHA\nPORT: SINGAPORE\nETA: 15 OCT 2026\nVLSFO: 450 MT\nNEED COQ PLEASE';
 const results=[];
 async function mocks(context) {
-  const state={reports:[],fixes:[],imports:[],pending:null,delay:false,fail:false,signedIn:true};
+  const state={reports:[],fixes:[],imports:[],reportAttempts:[],loseReportReceipt:false,pending:null,delay:false,fail:false,signedIn:true};
   await context.route('**/api/**', async route=>{
     const req=route.request(),url=new URL(req.url()),body=req.method()==='POST'?req.postDataJSON():null;
     if(url.pathname==='/api/access/session')return route.fulfill(state.signedIn?{json:{user,preview:null}}:{status:401,json:{message:'Sign in required.'}});
@@ -27,7 +27,19 @@ async function mocks(context) {
       return route.fulfill({json:result});
     }
     if(url.pathname==='/api/parser/reports'){
-      if(body){const item={...body,id:'40000000-0000-4000-8000-'+String(state.reports.length+1).padStart(12,'0'),createdAt:'2026-10-15T10:00:00Z',createdBy:user.id};state.reports.push(item);return route.fulfill({json:{id:item.id,createdAt:item.createdAt}});}
+      if (body) {
+        state.reportAttempts.push(body.requestId);
+        let item = state.reports.find(report => report.requestId === body.requestId);
+        if (!item) {
+          item = { ...body, id: '40000000-0000-4000-8000-' + String(state.reports.length + 1).padStart(12,'0'), createdAt: '2026-10-15T10:00:00Z', createdBy: user.id };
+          state.reports.push(item);
+        }
+        if (state.loseReportReceipt) {
+          state.loseReportReceipt = false;
+          return route.fulfill({ json: {} });
+        }
+        return route.fulfill({ json: { id: item.id, createdAt: item.createdAt } });
+      }
       return route.fulfill({json:{items:state.reports.filter(item=>item.dataMode===url.searchParams.get('dataMode')),nextCursor:null}});
     }
     if(url.pathname.startsWith('/api/admin/imports/')&&body)state.imports.push(body);
@@ -62,6 +74,11 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await eta.blur();
       await expect(eta).toHaveValue('13 - 15 DEC');
       await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue('SAMPLE MARINER / SG 13 - 15 DEC / VLSFO 500 MT');
+      await eta.fill('9DEC');
+      await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue('SAMPLE MARINER / SG 9 DEC / VLSFO 500 MT');
+      await eta.blur();
+      await expect(eta).toHaveValue('9 DEC');
+      await expect(dialog.locator('.enquiry-review')).toContainText('IMO is missing.');
       await dialog.getByLabel('Raw enquiry',{exact:true}).fill('VESSEL: CAUTION TEST\nIMO: 9074729\nPORT: SINGAPORE\nETA: 20 OCT 2026\nRMK: 300 MT\nVLSFO: 500 MT 120 CST MAX / 180 CST MAX\nLSMGO: 40 CBM');
       const caution=dialog.locator('.enquiry-review');await expect(caution.getByRole('list')).toBeVisible();
       await expect(caution).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
@@ -92,33 +109,44 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(review.getByText(/475/)).toBeVisible();assert.ok(await review.evaluate(el=>el.getBoundingClientRect().width>=el.parentElement.parentElement.getBoundingClientRect().width-2),'AI review spans parser column');await review.getByRole('button',{name:'APPLY SELECTED',exact:true}).scrollIntoViewIfNeeded();await shot('review');
       await review.getByRole('button',{name:'APPLY SELECTED',exact:true}).click();
       await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue('MANUAL VESSEL');await expect(dialog.getByRole('textbox',{name:'Remarks',exact:true})).toHaveValue('COQ REQUIRED');await expect(eta).toHaveValue('15 OCT');
-      await dialog.getByRole('button',{name:'Report',exact:true}).click();
-      const reportDialog=page.getByRole('dialog',{name:'PARSER REPORT',exact:true});await expect(reportDialog.getByRole('region',{name:'Reported AI result'})).toContainText('475');
-      await reportDialog.getByLabel('Report note').fill('SYNTHETIC REPORT NOTE');await reportDialog.getByRole('region',{name:'Reported AI result'}).scrollIntoViewIfNeeded();await shot('report-preview');
-      await reportDialog.getByRole('button',{name:'SUBMIT REPORT',exact:true}).click();await expect.poll(()=>state.reports.length).toBe(1);assert.equal(state.reports[0].notes,'SYNTHETIC REPORT NOTE');
+      const report = dialog.getByRole('button', { name: 'REPORT', exact: true });
+      const reported = dialog.getByRole('button', { name: 'REPORTED', exact: true });
+      async function fileReport(count) {
+        await report.click();
+        await expect(reported).toBeDisabled();
+        assert.equal(state.reports.length, count);
+        await expect(page.getByRole('dialog', { name: /parser report/i })).toHaveCount(0);
+      }
+      state.loseReportReceipt = true;
+      await report.click();
+      await expect(report).toBeEnabled();
+      await expect(page.getByText('Parser report could not be confirmed. Try again.', { exact: true })).toBeVisible();
+      await fileReport(1);
+      assert.deepEqual(state.reportAttempts, [state.reports[0].requestId, state.reports[0].requestId]);
+      assert.equal(state.reports[0].notes, '');
+      await shot('reported');
       assert.equal(state.reports[0].rawText,raw);assert.equal(state.reports[0].corrected.vessel,'MANUAL VESSEL');assert.equal(state.reports[0].parsed.vessel,'ALPHA');assert.equal(state.reports[0].dataMode,'test');assert.equal(state.reports[0].generation,generation);assert.equal(state.reports[0].aiRequestId,initialAiRequestId);
       assert.equal(state.reports[0].capture.original.fields.vessel,'ALPHA');assert.equal(state.reports[0].capture.submitted.fields.vessel,'MANUAL VESSEL');assert.equal(state.reports[0].capture.original.fields.remarks,'');assert.equal(state.reports[0].capture.submitted.fields.remarks,'COQ REQUIRED');assert.equal(state.reports[0].capture.parseOrigin,'initial');assert.match(state.reports[0].capture.originalRevision,/^[a-f0-9-]{36}$/i);
       state.delay=true;
       await dialog.getByRole('button',{name:'AI FIX',exact:true}).click();await expect.poll(()=>Boolean(state.pending)).toBe(true);
-      await expect(dialog.getByRole('button',{name:'Report',exact:true})).toBeDisabled();await expect(reportDialog).toHaveCount(0);
+      await expect(dialog.getByRole('button',{name:/^REPORT(?:ED)?$/i})).toBeDisabled();
       await dialog.getByRole('textbox',{name:'Remarks',exact:true}).fill('MANUAL DURING REQUEST');await state.pending();state.pending=null;
       await expect(dialog.getByRole('button',{name:'AI FIX',exact:true})).toBeEnabled();await expect(review).toHaveCount(0);await expect(dialog.getByRole('textbox',{name:'Remarks',exact:true})).toHaveValue('MANUAL DURING REQUEST');
-      await expect(dialog.getByRole('button',{name:'Report',exact:true})).toBeEnabled();await dialog.getByRole('button',{name:'Report',exact:true}).click();
-      await expect(reportDialog.getByRole('region',{name:'Reported AI result'})).toContainText('475');
-      await reportDialog.getByRole('button',{name:'SUBMIT REPORT',exact:true}).click();await expect.poll(()=>state.reports.length).toBe(2);assert.equal(state.reports[1].aiRequestId,state.fixes.at(-1).requestId,'Settled delayed AI is linked before reporting');
+      await fileReport(2);
+      assert.equal(state.reports[1].aiRequestId,state.fixes.at(-1).requestId,'Settled delayed AI is linked before reporting');
       await dialog.getByRole('button',{name:'AI FIX',exact:true}).click();await expect.poll(()=>Boolean(state.pending)).toBe(true);
       const changed=raw.replace('ALPHA','BETA');await dialog.getByLabel('Raw enquiry',{exact:true}).fill(changed);await state.pending();state.pending=null;
       await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue('BETA');await expect(review).toHaveCount(0);
-      await dialog.getByRole('button',{name:'Report',exact:true}).click();await page.getByRole('dialog',{name:'PARSER REPORT',exact:true}).getByRole('button',{name:'SUBMIT REPORT',exact:true}).click();await expect.poll(()=>state.reports.length).toBe(3);assert.equal(state.reports[2].aiRequestId,undefined,'Changed source must not link an old AI receipt');
+      await fileReport(3);assert.equal(state.reports[2].aiRequestId,undefined,'Changed source must not link an old AI receipt');
       state.delay=false;
       await dialog.getByRole('button',{name:'AI FIX',exact:true}).click();await expect(review).toBeVisible();await expect(review.getByText('BETA → ALPHA CORRECTED',{exact:true})).toBeVisible();
       await review.getByRole('button',{name:'CLOSE',exact:true}).click();
-      await dialog.getByRole('button',{name:'Report',exact:true}).click();await page.getByRole('dialog',{name:'PARSER REPORT',exact:true}).getByRole('button',{name:'SUBMIT REPORT',exact:true}).click();await expect.poll(()=>state.reports.length).toBe(4);
+      await fileReport(4);
       assert.equal(state.reports[3].aiRequestId,state.fixes.at(-1).requestId,'Unapplied AI remains part of report evidence');
       assert.equal(state.reports[3].capture.original.fields.vessel,'BETA');assert.equal(state.reports[3].corrected.remarks,'');
       state.fail=true;await dialog.getByRole('textbox',{name:'Remarks',exact:true}).fill('REVIEW FAILURE');
       await dialog.getByRole('button',{name:'AI FIX',exact:true}).click();await expect(dialog.getByRole('alert')).toContainText('AI suggestions are unavailable');
-      await dialog.getByRole('button',{name:'Report',exact:true}).click();await page.getByRole('dialog',{name:'PARSER REPORT',exact:true}).getByRole('button',{name:'SUBMIT REPORT',exact:true}).click();await expect.poll(()=>state.reports.length).toBe(5);
+      await fileReport(5);
       assert.equal(state.reports[4].aiRequestId,state.fixes.at(-1).requestId,'Failed AI receipt remains inspectable');
       state.fail=false;
 
@@ -128,9 +156,9 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await page.getByRole('button',{name:'Settings',exact:true}).click();
       await page.getByRole('navigation',{name:'Settings',exact:true}).getByRole('button',{name:'Parser Reports',exact:true}).click();
       const reports=page.getByRole('region',{name:'Parser reports',exact:true});await expect(reports.getByRole('button',{name:/MANUAL VESSEL/}).first()).toBeVisible();await reports.getByRole('button',{name:/MANUAL VESSEL/}).first().click();
-      const detail=page.getByRole('complementary',{name:'Parser report details',exact:true});await expect(detail).toContainText(raw);await detail.locator('.parser-source').first().scrollIntoViewIfNeeded();await shot('reports');await detail.locator('.parser-report-diff section').nth(1).scrollIntoViewIfNeeded();await shot('report-values');
+      const detail=page.getByRole('complementary',{name:'Parser report details',exact:true});await expect(detail.getByRole('textbox', { name: 'RAW ENQUIRY', exact: true })).toHaveValue(raw);await expect(detail.getByRole('textbox', { name: 'CORRECT VERSION', exact: true })).toHaveValue(/MANUAL VESSEL/);await shot('reports');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No report page overflow');
-      await page.getByRole('dialog',{name:'PARSER REPORT',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
+      await page.getByRole('dialog',{name:'REVIEW PARSER REPORT',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
       await page.getByRole('button',{name:'Close workspace',exact:true}).click();await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'AI FIX',exact:true})).toHaveCount(0);await expect(page.getByRole('region',{name:'Parser reports',exact:true})).toHaveCount(0);await shot('signed-out');assert.deepEqual(errors,[]);
       results.push({engine,width,theme,passed:true,checks:['source cautions retained after AI apply','manual protection reset on new raw','report blocked until AI settled','manual fields','validated apply','explicit apply','stale field result','stale source result','report lineage','admin report review']});console.log(`PASS ${engine} ${width} ${theme}`);
     }catch(error){await shot('failure').catch(()=>{});throw error;}finally{await context.close();}

@@ -17,6 +17,7 @@
 .users-access-offices .active,.users-access-list .active { border-color: var(--theme-cyan,#1598b1); box-shadow: inset 3px 0 var(--theme-cyan,#1598b1); background: color-mix(in srgb,var(--surface,#f5f9fc) 88%,#209eae); }
 .users-access-list button { flex-wrap: wrap; align-items: center; }
 .users-access-list strong { font-weight: 700; }
+.users-access-list > hr { width: 100%; margin: 8px 0; border: 0; border-top: 1px solid var(--line); }
 .users-access-list small { display: block; margin-top: 5px; color: var(--muted,#526974); text-transform: none; overflow-wrap: anywhere; }
 .users-access-toolbar > input,.users-access-editor input:not([type="checkbox"]),.users-access-editor select { box-sizing: border-box; min-height: 44px; width: 100%; min-width: 0; border: 1px solid var(--line,#91aabe); border-radius: 4px; padding: 10px 12px; background: var(--ws-field,var(--surface,#f5f9fc)); color: var(--ink,#17364a); font: inherit; }
 .users-access-editor select { appearance: none; padding-right: 34px; }

@@ -5,8 +5,7 @@ import { useAccess } from './auth';
 import { useTestWorkspace } from './TestWorkspace';
 import { parserApi } from './lib/parserApi';
 import './parser-service.css';
-import type { CapturedAiAttempt } from './ParserReportPreview';
-export default function ParserFixPanel({ rawText, current, sourceRevision, manual, disabled, onApply, onReceipt, onBusyChange }: { rawText: string; current: ParserFields; sourceRevision: string; manual: ReadonlySet<ParserField>; disabled: boolean; onReceipt?(attempt: CapturedAiAttempt): void; onBusyChange?(busy: boolean): void; onApply(items: ParserSuggestion[], warnings: string[], requestId: string): void }) {
+export default function ParserFixPanel({ rawText, current, sourceRevision, canApply, disabled, onApply, onReceipt, onBusyChange }: { rawText: string; current: ParserFields; sourceRevision: string; canApply(item: ParserSuggestion): boolean; disabled: boolean; onReceipt?(attempt: { id: string; raw: string }): void; onBusyChange?(busy: boolean): void; onApply(items: ParserSuggestion[], warnings: string[], requestId: string): void }) {
   const { user, preview } = useAccess();
   const { dataMode, generation } = useTestWorkspace();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -21,7 +20,7 @@ export default function ParserFixPanel({ rawText, current, sourceRevision, manua
   latest.current = scope;
   useEffect(() => () => { epoch.current++; controller.current?.abort(); busyCallback.current?.(false); }, []);
   useEffect(() => { epoch.current++; controller.current?.abort(); updateBusy(false); setProposal(null); setSelected([]); setError(''); request.current = null; }, [dataMode, generation, user?.id]);
-  const allowed = proposal ? applicableSuggestions(proposal.result, sourceRevision, proposal.before, current, manual) : [];
+  const allowed = proposal ? applicableSuggestions(proposal.result, sourceRevision, proposal.before, current).filter(canApply) : [];
   const stale = Boolean(proposal && proposal.result.sourceRevision !== sourceRevision);
   const canFix = !disabled && !preview && !busy && rawText.trim() && (dataMode !== 'test' || generation);
   async function fix() {
@@ -40,14 +39,14 @@ export default function ParserFixPanel({ rawText, current, sourceRevision, manua
       const result = await parserApi.fix({ ...input, requestId }, controller.current.signal);
       if (!isCurrent()) return;
       if (result.sourceRevision !== sourceRevision || result.requestId !== requestId || result.parserVersion !== PARSER_VERSION) throw new Error('AI response does not match this enquiry.');
-      onReceipt?.({ id: requestId, raw: rawText, state: 'complete', before: { ...current }, result });
+      onReceipt?.({ id: requestId, raw: rawText });
       if (latest.current.sourceRevision !== sourceRevision) return;
       setProposal({ result, before: current });
-      setSelected(applicableSuggestions(result, sourceRevision, current, current, manual).map(item => item.field));
+      setSelected(applicableSuggestions(result, sourceRevision, current, current).filter(canApply).map(item => item.field));
     } catch (failure) {
       if (!isCurrent()) return;
       const receiptState = (failure as { operationState?: string } | null)?.operationState;
-      if (receiptState === 'pending' || receiptState === 'failed') onReceipt?.({ id: requestId, raw: rawText, state: receiptState, before: { ...current } });
+      if (receiptState === 'pending' || receiptState === 'failed') onReceipt?.({ id: requestId, raw: rawText });
       setError(failure instanceof Error ? failure.message : 'AI FIX unavailable.');
       if (receiptState === 'failed') request.current = null;
     } finally { if (run === epoch.current) updateBusy(false); }

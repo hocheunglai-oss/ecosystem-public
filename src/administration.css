@@ -1,5 +1,6 @@
 /* Administration uses ECO's shared control and type tokens. */
 .eco-administration,
+.eco-admin-feedback,
 .eco-feedback-workspace {
   width: 100%;
   max-width: 1480px;
@@ -109,9 +110,6 @@
   border-color: var(--ui-focus);
   background: color-mix(in srgb, var(--ui-focus) 9%, var(--surface));
 }
-.admin-import-entry .admin-detail { position: static; margin-top: 4px; }
-.admin-import-entry .admin-detail > :first-child { margin-top: 0; }
-.admin-import-entry .admin-facts { margin-top: 12px; }
 .admin-record-top {
   display: flex;
   justify-content: space-between;

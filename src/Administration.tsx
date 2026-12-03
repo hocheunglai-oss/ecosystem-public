@@ -13,10 +13,8 @@ import {
   Activity,
   ChevronLeft,
   ChevronRight,
-  FileInput,
   Info,
   ListChecks,
-  MessageSquare,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -25,7 +23,6 @@ import {
   feedbackCategories,
   feedbackStatuses,
   feedbackPriorities,
-  importStatuses,
 } from "../shared/admin";
 import type {
   AdminPage,
@@ -34,7 +31,6 @@ import type {
   FeedbackItem,
   FeedbackPriority,
   FeedbackStatus,
-  ImportItem,
 } from "../shared/admin";
 import type { SystemHealth, SystemInformation } from "../shared/system";
 import { accessRequest, useAccess } from "./auth";
@@ -71,17 +67,16 @@ const pageName = (value: string) =>
   (/^\/?contribute$/.test(value) ? "Ports and countries" : null) ??
   (value || "Not specified");
 
-function StatusLabel({ value, label = human(value) }: { value: string; label?: string }) {
-  const tone = ["healthy", "resolved", "closed", "awaiting-review"].includes(
+function StatusLabel({ value }: { value: string }) {
+  const label = human(value);
+  const tone = ["healthy", "resolved", "closed"].includes(
     value,
   )
     ? "good"
     : [
           "degraded",
           "in-progress",
-          "processing",
           "high",
-          "awaiting-retry",
         ].includes(value)
       ? "warning"
       : ["unavailable", "failed"].includes(value)
@@ -223,7 +218,6 @@ function ListToolbar({
   list,
   statuses,
   label,
-  statusLabel = human,
 }: {
   list: {
     search: string;
@@ -234,7 +228,6 @@ function ListToolbar({
   };
   statuses?: readonly string[];
   label: string;
-  statusLabel?: (status: string) => string;
 }) {
   return (
     <div className="admin-toolbar">
@@ -258,7 +251,7 @@ function ListToolbar({
             <option value="">All statuses</option>
             {statuses.map((status) => (
               <option key={status} value={status}>
-                {statusLabel(status)}
+                {human(status)}
               </option>
             ))}
           </select>
@@ -711,15 +704,17 @@ function FeedbackEditor({
   );
 }
 
-function FeedbackAdmin() {
+export function FeedbackAdmin() {
+  const { user, preview } = useAccess();
   const list = useList<FeedbackItem>("feedback");
   const [selected, setSelected] = useState<FeedbackItem | null>(null),
     [notice, setNotice] = useState("");
+  if (!user?.isAdmin || preview) return null;
   return (
-    <>
+    <section className="eco-admin-feedback admin-content" aria-label="Feedback">
       <div className="admin-heading">
         <div>
-          <h2>Feedback &amp; Issues</h2>
+          <h2>Feedback</h2>
         </div>
         <Refresh
           busy={list.loading}
@@ -789,7 +784,7 @@ function FeedbackAdmin() {
           />
         )}
       </div>
-    </>
+    </section>
   );
 }
 
@@ -874,86 +869,6 @@ export function AuditLog() {
           </aside>
         )}
       </div>
-    </>
-  );
-}
-
-function importStatusLabel(status: string) {
-  if (status === "published") return "Imported";
-  if (status === "awaiting-review") return "Needs review";
-  if (status === "awaiting-retry") return "Ready to retry";
-  return human(status);
-}
-
-function ImportActivity() {
-  const list = useList<ImportItem>("imports");
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  return (
-    <>
-      <div className="admin-heading">
-        <h2>Import Activity</h2>
-        <Refresh busy={list.loading} onClick={() => {
-          setExpandedId(null);
-          list.refresh();
-        }} />
-      </div>
-      <p className="admin-meta">See what was imported and what still needs review.</p>
-      <ListToolbar list={list} statuses={[...importStatuses, "published"]} label="Imports" statusLabel={importStatusLabel} />
-      <ErrorNotice error={list.error} />
-      {list.loading ? (
-        <p role="status">Loading import activity…</p>
-      ) : list.data?.items.length ? (
-        <div className="admin-records">
-          {list.data.items.map((item) => {
-            const expanded = expandedId === item.id;
-            const published = item.provenance === "server-published";
-            return (
-              <article key={item.id} className="admin-import-entry">
-                <button
-                  type="button"
-                  className="admin-record"
-                  aria-expanded={expanded}
-                  aria-controls={expanded ? `import-activity-${item.id}` : undefined}
-                  onClick={() => setExpandedId(expanded ? null : item.id)}
-                >
-                  <div className="admin-record-top">
-                    <strong>{item.sourceName}</strong>
-                    <StatusLabel value={item.status} label={importStatusLabel(item.status)} />
-                  </div>
-                  <div className="admin-meta">
-                    <span>{item.submitterName}</span>
-                    <span>{formatTime(item.updatedAt)} HKT</span>
-                  </div>
-                </button>
-                {expanded && (
-                  <aside id={`import-activity-${item.id}`} className="admin-detail" aria-label="Import details">
-                    {published && item.summary && <p>{item.summary}</p>}
-                    {item.status === "awaiting-review" && <p>Open the original source in Information Extractor to review the proposals.</p>}
-                    {["failed", "cancelled", "awaiting-retry"].includes(item.status) && <p>Reopen the original source to retry.</p>}
-                    <details>
-                      <summary>Technical details</summary>
-                      <Facts values={[
-                        ["Evidence", published ? "Server-published" : "Browser-reported"],
-                        ["Source type", item.sourceType],
-                        ["Kind", human(item.kind)],
-                        ["Attempt", item.attempt],
-                        ["Warnings", item.warningCount],
-                        ["Created", `${formatTime(item.createdAt)} HKT`],
-                        ...(item.errorCode ? [["Error", item.errorCode] as [string, ReactNode]] : []),
-                      ]} />
-                      {!published && item.summary && <p>{item.summary}</p>}
-                      <p className="admin-reference">Reference {item.id} · Revision {item.revision}</p>
-                    </details>
-                  </aside>
-                )}
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        !list.error && <EmptyState title="No matching imports" />
-      )}
-      <Pagination list={list} />
     </>
   );
 }
@@ -1143,16 +1058,14 @@ function SystemInformationPanel() {
 }
 
 const sections = [
-  { id: "feedback", label: "Feedback & Issues", icon: MessageSquare },
   { id: "audit", label: "Audit Log", icon: ListChecks },
-  { id: "imports", label: "Import Activity", icon: FileInput },
   { id: "health", label: "System Health", icon: Activity },
   { id: "system", label: "System Information", icon: Info },
 ] as const;
 type Section = (typeof sections)[number]["id"];
 export default function Administration() {
   const { user, preview } = useAccess();
-  const [section, setSection] = useState<Section>("feedback");
+  const [section, setSection] = useState<Section>("audit");
   if (!user?.isAdmin || preview) return null;
   return (
     <div className="eco-administration">
@@ -1175,12 +1088,8 @@ export default function Administration() {
         aria-label={sections.find((item) => item.id === section)!.label}
         key={section}
       >
-        {section === "feedback" ? (
-          <FeedbackAdmin />
-        ) : section === "audit" ? (
+        {section === "audit" ? (
           <AuditLog />
-        ) : section === "imports" ? (
-          <ImportActivity />
         ) : section === "health" ? (
           <SystemHealthPanel />
         ) : (

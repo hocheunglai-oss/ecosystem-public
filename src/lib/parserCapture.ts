@@ -1,6 +1,6 @@
 import { PARSER_VERSION, type ParserFields, type ParserSnapshot } from '../../shared/parserService';
 import type { CommercialEnquiry } from '../../shared/commercialEnquiries';
-import { formatEnquiry, isDeliveryDateWarning, reviewEnquiryEta, type ParsedEnquiry, type ParserCompany, type ParserPort } from './parser';
+import { formatEnquiry, isDeliveryDateWarning, normalizeEnquiryLabels, reviewEnquiryEta, type ParsedEnquiry, type ParserCompany, type ParserPort } from './parser';
 import { parseEnquiryWorksheetGuess } from '../vendor/fcuno/lib/enquiryWorksheetParser';
 import { normalizeSpcPort } from '../vendor/fcuno/lib/spcEnquiryText';
 
@@ -11,7 +11,7 @@ export function parserFields({ vessel, imo, eta, hsfo, vlsfo, lsmgo, remarks }: 
 /** Copy evidence at parse time, before any manual edits or AI application. */
 export function captureParserSnapshot(raw: string, parsed: ParsedEnquiry, companies: ParserCompany[], ports: ParserPort[]): ParserSnapshot {
   const buyerText = companies.find(item => item.id === parsed.buyerId)?.name || parsed.buyerText;
-  const portText = ports.find(item => item.id === parsed.portId)?.name || parseEnquiryWorksheetGuess(raw, { detectBuyer: true, portNames: ports.map(item => item.name) }).port;
+  const portText = ports.find(item => item.id === parsed.portId)?.name || parseEnquiryWorksheetGuess(normalizeEnquiryLabels(raw), { detectBuyer: true, portNames: ports.map(item => item.name) }).port;
   return { fields: parserFields(parsed, buyerText, portText), standardText: formatEnquiry({ ...parsed, buyerName: buyerText, portName: portText }), warnings: [...parsed.warnings], rmk: parsed.rmk, viscosity: [...parsed.vlsfoMaxRemarks] };
 }
 

@@ -3,10 +3,10 @@ import { ReleaseNotice, useBuyerCreditAvailable } from './ReleaseGate';
 import { ECO_2_RELEASE_NOTICE } from '../shared/ecoRelease';
 import { CreditUsage } from "./CreditUsage";
 import { parserApi } from './lib/parserApi';
-import { PARSER_VERSION, parserFieldKeys, type ParserField, type ParserSuggestion, type ParserSnapshot, type ParserReportInput } from '../shared/parserService';
+import { isAiParserField, PARSER_VERSION, parserFieldKeys, type ParserField, type ParserSuggestion, type ParserSnapshot, type ParserReportInput } from '../shared/parserService';
 import ParserFixPanel from './ParserFixPanel';
 import ParserReportPreview, { type CapturedAiAttempt } from './ParserReportPreview';
-import { captureParserSnapshot, parserFields } from './lib/parserCapture';
+import { captureParserSnapshot, parserFields, reviewSavedEnquiryEta } from './lib/parserCapture';
 import { useAccess } from './auth';
 import { useTestWorkspace } from './TestWorkspace';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
@@ -38,8 +38,10 @@ import {
   compareEnquiryPreview,
   enquiryVesselName,
   formatEnquiry,
+  isDeliveryDateWarning,
   parseEnquiry,
   productsFromFields,
+  retainEnquiryEtaYears,
   reviewEnquiryEta,
   stripCommercialDetails,
   type ParsedEnquiry,
@@ -227,13 +229,14 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       const workingText = shared.workingText ?? shared.source.rawText;
       const fields = parseEnquiry(workingText, [], state.ports);
       const reparsed = captureParserSnapshot(workingText, fields, [], state.ports);
+      const { eta, warnings, preview } = reviewSavedEnquiryEta(shared, fields.eta);
       Object.assign(fields, { vessel: shared.reviewed.vessel, imo: shared.reviewed.imo, buyerId: '',
-        buyerText: shared.reviewed.buyerText ?? '', portId: shared.reviewed.portId ?? '', eta: shared.reviewed.eta,
-        hsfo: '', vlsfo: '', lsmgo: '', remarks: shared.reviewed.remarks, warnings: shared.reviewed.warnings });
+        buyerText: shared.reviewed.buyerText ?? '', portId: shared.reviewed.portId ?? '', eta,
+        hsfo: '', vlsfo: '', lsmgo: '', remarks: shared.reviewed.remarks, warnings });
       for (const product of shared.reviewed.products) fields[product.grade.toLowerCase() as 'hsfo' | 'vlsfo' | 'lsmgo'] = product.quantityText;
       return { ...empty(), raw: workingText, parsedRaw: workingText, fields,
         savedId: shared.id, shared, rmk: shared.reviewed.rmk,
-        preview: shared.status === 'draft' && shared.workingText !== undefined ? shared.reviewed.formattedText : null,
+        preview,
         viscosity: shared.reviewed.viscosity, original: reparsed,
         originalRevision: crypto.randomUUID(), parseOrigin: 'reparsed' };
     }
@@ -589,6 +592,8 @@ function Composer({
     renderDraft(updated);
   }, []);
   const [operation, setOperation] = useState(editMode);
+  const [editingEta, setEditingEta] = useState<string | null>(null);
+  const etaBeforeEditing = useRef('');
   const [sending, setSending] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -655,15 +660,14 @@ function Composer({
   const singapore = dataMode === 'live' && canonicalPort?.countryCode === 'SG';
   const currentSnapshot = parserFields(fields, buyer?.name || fields.buyerText, port?.name || unmatchedPort);
   const etaReview = reviewEnquiryEta(fields.eta);
-  const etaCaution = (warning: string) => /\bdelivery (?:date|window|month)\b/i.test(warning);
   const reviewWarnings = [...new Set([
     ...fields.warnings.filter(warning =>
-      (!etaReview.eta || !etaCaution(warning)) &&
+      (!etaReview.eta || !isDeliveryDateWarning(warning)) &&
       (dataMode !== 'live' || warning !== 'Buyer is not matched. Select an entity or request a new customer.')),
     ...etaReview.warnings,
     ...(!buyerCreditAvailable && !singapore && !pending && hasContent(draft) ? ['Specify Singapore in the enquiry text.'] : []),
   ])];
-  const etaWarning = reviewWarnings.find(etaCaution);
+  const etaWarning = reviewWarnings.find(isDeliveryDateWarning);
   const fingerprint = JSON.stringify([raw, currentSnapshot, draft.preview, rmk, viscosity, dataMode, generation]);
   if (revision.current.value !== fingerprint) revision.current = { value: fingerprint, id: crypto.randomUUID() };
   const sourceRevision = revision.current.id;
@@ -888,11 +892,11 @@ function Composer({
   }
   function applySuggestions(items: ParserSuggestion[], warnings: string[], requestId: string) {
     if (!editable || pending) return;
-    const allowed = items.filter(({ field }) => !manualFields.current.has(field) && (buyerCreditAvailable || (field !== 'buyerText' && field !== 'portText')));
+    const allowed = items.filter(({ field }) => isAiParserField(field) && !manualFields.current.has(field) && (buyerCreditAvailable || (field !== 'buyerText' && field !== 'portText')));
     const proposed = { ...currentSnapshot };
     for (const item of allowed) proposed[item.field] = item.value;
     const text = [`Vessel: ${proposed.vessel}`, `IMO: ${proposed.imo}`, `Buyer: ${proposed.buyerText}`, `Port: ${proposed.portText}`, `ETA: ${proposed.eta}`,
-      ...(['hsfo', 'vlsfo', 'lsmgo'] as const).filter(key => proposed[key]).map(key => `${key.toUpperCase()}: ${proposed[key]} MT`), `Remarks: ${proposed.remarks}`].join('\n');
+      ...(['hsfo', 'vlsfo', 'lsmgo'] as const).filter(key => proposed[key]).map(key => `${key.toUpperCase()}: ${proposed[key]} MT`)].join('\n');
     const checked = parseEnquiry(text, state.companies, state.ports);
     const next = { ...fields };
     let applied = 0;
@@ -1238,10 +1242,19 @@ function Composer({
                 </Field>
                 <Field label="ETA">
                   <input
-                    value={fields.eta}
+                    value={editingEta ?? (etaReview.display || fields.eta)}
                     aria-invalid={Boolean(etaWarning)}
                     aria-describedby={etaWarning ? 'enquiry-review-heading' : undefined}
-                    onChange={(event) => update("eta", event.target.value)}
+                    onFocus={() => { etaBeforeEditing.current = etaReview.eta; }}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      const eta = retainEnquiryEtaYears(value, etaBeforeEditing.current);
+                      const validated = reviewEnquiryEta(eta).eta;
+                      if (validated || !value.trim()) etaBeforeEditing.current = validated;
+                      setEditingEta(value);
+                      update("eta", eta);
+                    }}
+                    onBlur={() => setEditingEta(null)}
                   />
                 </Field>
               </div>

@@ -1,8 +1,11 @@
 /** Narrow parser contract: no account directory, financial values or application credentials. */
-export const PARSER_VERSION = 'eco-fcuno-2026-11-30-v5';
+export const PARSER_VERSION = 'eco-fcuno-2026-12-03-v8';
 export const PARSER_TEXT_LIMIT = 20_000;
 export const parserFieldKeys = ['vessel', 'imo', 'buyerText', 'portText', 'eta', 'hsfo', 'vlsfo', 'lsmgo', 'remarks'] as const;
 export type ParserField = typeof parserFieldKeys[number];
+export const aiParserFieldKeys = parserFieldKeys.filter(field => field !== 'remarks');
+export type AiParserField = typeof aiParserFieldKeys[number];
+export const isAiParserField = (field: unknown): field is AiParserField => aiParserFieldKeys.some(key => key === field);
 export type ParserFields = Record<ParserField, string>;
 export const parserFieldLabels: Record<ParserField, string> = { vessel: 'VESSEL', imo: 'IMO', buyerText: 'BUYER', portText: 'PORT', eta: 'ETA', hsfo: 'HSFO', vlsfo: 'VLSFO', lsmgo: 'LSMGO', remarks: 'REMARKS' };
 export type ParserScope = { dataMode: 'live' | 'test'; generation?: string };
@@ -31,5 +34,5 @@ export function isParserFields(value: unknown): value is ParserFields {
 /** A proposal can only touch unchanged, non-manual fields from its exact source revision. */
 export function applicableSuggestions(result: ParserFixResult, sourceRevision: string, before: ParserFields, current: ParserFields, manual: ReadonlySet<ParserField>): ParserSuggestion[] {
   if (result.sourceRevision !== sourceRevision) return [];
-  return result.suggestions.filter(item => parserFieldKeys.includes(item.field) && !manual.has(item.field) && current[item.field] === before[item.field] && item.value !== current[item.field]);
+  return result.suggestions.filter(item => isAiParserField(item.field) && !manual.has(item.field) && current[item.field] === before[item.field] && item.value !== current[item.field]);
 }

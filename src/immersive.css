@@ -716,9 +716,10 @@ body {
   cursor: pointer;
 }
 .enquiry-review {
-  font-size: 11px;
+  font-size: var(--ui-text-body);
+  line-height: 1.5;
   margin: 10px 0 0;
-  color: #89632e;
+  color: var(--ui-danger);
 }
 .enquiry-review h4 {
   font-size: inherit;

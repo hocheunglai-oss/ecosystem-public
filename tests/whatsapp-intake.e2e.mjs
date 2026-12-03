@@ -105,7 +105,9 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
       await expect(enquiry.getByRole('textbox', { name: 'IMO', exact: true })).toHaveValue('9074729');
       await expect(enquiry.getByRole('textbox', { name: 'VLSFO', exact: true })).toHaveValue('500');
       await expect(enquiry.getByRole('textbox', { name: 'LSMGO', exact: true })).toHaveValue('40');
-      await expect(enquiry.getByRole('textbox', { name: 'Remarks', exact: true })).toHaveValue('COQ REQUIRED');
+      await expect(enquiry.getByRole('textbox', { name: 'Remarks', exact: true })).toHaveValue('');
+      await expect(enquiry.getByRole('button', { name: 'COQ REQUIRED', exact: true })).toHaveAttribute('aria-pressed', 'false');
+      await expect(enquiry.getByLabel('Standard format', { exact: true })).not.toHaveValue(/COQ REQUIRED/);
       assert.equal(session.items[0].read, true); assert.equal(session.mutations.filter(item => item.action === 'read').length, 1);
       await enquiry.getByRole('textbox', { name: 'Vessel', exact: true }).scrollIntoViewIfNeeded(); await shot('parser');
       await page.clock.resume(); await page.reload({ waitUntil: 'domcontentloaded' });

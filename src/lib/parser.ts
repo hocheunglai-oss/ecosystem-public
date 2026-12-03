@@ -97,6 +97,8 @@ const startsWithDate = new RegExp(`^(?:\\d|${monthToken}\\b)`, 'i')
 const monthDash = new RegExp(`(\\b${monthToken})-(?=\\d{1,2}\\s*-\\s*\\d{1,2})`, 'gi')
 const emailHeader = /^(?:from|sent|subject|to|cc|bcc|reply-to)\s*:/i
 const yearPattern = /\b[1-9]\d{3}\b/g
+const monthPattern = new RegExp(`\\b${monthToken}\\b`, 'gi')
+const rangeStart = /^(?:[-~]|to\b)\s*/i
 const deliveryRangeWarning = 'Confirm one delivery date or a complete delivery date range.'
 
 export const isDeliveryDateWarning = (message: string) => /\bdelivery (?:date|window|month|range)\b/i.test(message)
@@ -108,9 +110,16 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
   const labels = parts.flatMap((part, index) => {
     const label = part.match(scheduleLabel)?.[0]
     if (!label) return []
-    const next = parts[index + 1]
-    // A continuation starts with a date. Port-prefixed alternatives remain separate.
-    return [part === label && next && startsWithDate.test(next) && datedText.test(next) ? part + ' ' + next : part]
+    const next = parts[index + 1] ?? ''
+    const bareValue = part === label && startsWithDate.test(next) && datedText.test(next)
+    const line = bareValue ? part + ' ' + next : part
+    const tail = parts[index + (bareValue ? 2 : 1)] ?? ''
+    const endpoint = tail.replace(rangeStart, '')
+    const markedRange = endpoint !== tail || /(?:[-~]|\bto)\s*$/i.test(line)
+    // A line break around a range separator belongs to the same delivery window.
+    const continuation = markedRange && startsWithDate.test(endpoint) &&
+      (datedText.test(endpoint) || /^\d{1,2}(?:\s+AGW)?$/i.test(endpoint))
+    return [continuation ? line + ' ' + tail : line]
   })
   const context = (labels.length ? labels : parts.filter(part =>
     !emailHeader.test(part) && !/^(?:remarks?|notes?|buyer|client|a\/?c|acct|account|iso)\b/i.test(part) && datedText.test(part))).join('\n')
@@ -136,7 +145,7 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
   }
   // A full starting date with a bare end day can conceal a missing month or year.
   const incompleteEnd = new RegExp(
-    `\\b(?:\\d{1,2}\\s*(?:of\\s+)?${monthToken}|[1-9]\\d{3}[./-]\\d{1,2}[./-]\\d{1,2})(?:\\s*,?\\s*[1-9]\\d{3})?\\s*(?:-|/|\\bto\\b|~)\\s*(?:\\d{1,2}\\s*)?$`, 'im')
+    `\\b(?:\\d{1,2}\\s*(?:of\\s+)?${monthToken}|[1-9]\\d{3}[./-]\\d{1,2}[./-]\\d{1,2})(?:\\s*,?\\s*[1-9]\\d{3})?\\s*(?:-|/|\\bto\\b|~)\\s*(?:\\d{1,2}(?:\\s+AGW)?\\s*)?$`, 'im')
   if (incompleteEnd.test(context)) warnings.push('The delivery date range is incomplete. Enter the month at both ends.')
   const named = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${monthToken})(?:\\s*,?\\s*([1-9]\\d{3}))?\\b`, 'gi')
   const namedEndpoints = Array.from(context.matchAll(named), match => ({
@@ -210,13 +219,25 @@ export function reviewEnquiryEta(value: string) {
 }
 
 function displayEta(eta: string) {
-  return eta.replace(yearPattern, '').replace(new RegExp(`\\b${monthToken}\\b`, 'gi'), term => term.slice(0, 3))
+  return eta.replace(yearPattern, '').replace(monthPattern, term => term.slice(0, 3))
     .replace(/\s*-\s*/g, ' - ').replace(/\s+,/g, ',').replace(/\s+/g, ' ').trim().toUpperCase()
     .replace(/\b(\d{1,2}) ([A-Z]{3}) - (\d{1,2}) \2\b/g, '$1 - $3 $2')
 }
 
 export function formatEnquiryEta(value: string) {
   return reviewEnquiryEta(value).display
+}
+
+/** Keep the explicit years when a trader edits the existing delivery months. */
+export function retainEnquiryEtaYears(value: string, original: string) {
+  const years = original.match(yearPattern) ?? []
+  if (!years.length || value.match(yearPattern) || !datedText.test(value)) return value
+  const months = (text: string) => [...new Set((text.match(monthPattern) ?? []).map(term => term.slice(0, 3).toLowerCase()))].join(',')
+  if (months(value) !== months(original)) return value
+  if (years.length === 1) return `${value.trim()} ${years[0]}`
+  const endpoints = value.trim().split(/\s*[-–—−]\s*/)
+  return years.length === 2 && endpoints.length === 2 && endpoints.every(endpoint => datedText.test(endpoint))
+    ? `${endpoints[0]} ${years[0]} - ${endpoints[1]} ${years[1]}` : value
 }
 
 export function enquiryVesselName(raw: string) {

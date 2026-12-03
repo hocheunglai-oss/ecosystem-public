@@ -41,6 +41,7 @@ import {
   isDeliveryDateWarning,
   parseEnquiry,
   productsFromFields,
+  retainEnquiryEtaYears,
   reviewEnquiryEta,
   stripCommercialDetails,
   type ParsedEnquiry,
@@ -591,7 +592,8 @@ function Composer({
     renderDraft(updated);
   }, []);
   const [operation, setOperation] = useState(editMode);
-  const [editingEta, setEditingEta] = useState(false);
+  const [editingEta, setEditingEta] = useState<string | null>(null);
+  const etaBeforeEditing = useRef('');
   const [sending, setSending] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -1240,11 +1242,19 @@ function Composer({
                 </Field>
                 <Field label="ETA">
                   <input
-                    value={editingEta ? fields.eta : etaReview.display || fields.eta}
+                    value={editingEta ?? (etaReview.display || fields.eta)}
                     aria-invalid={Boolean(etaWarning)}
                     aria-describedby={etaWarning ? 'enquiry-review-heading' : undefined}
-                    onChange={(event) => { setEditingEta(true); update("eta", event.target.value); }}
-                    onBlur={() => setEditingEta(false)}
+                    onFocus={() => { etaBeforeEditing.current = etaReview.eta; }}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      const eta = retainEnquiryEtaYears(value, etaBeforeEditing.current);
+                      const validated = reviewEnquiryEta(eta).eta;
+                      if (validated || !value.trim()) etaBeforeEditing.current = validated;
+                      setEditingEta(value);
+                      update("eta", eta);
+                    }}
+                    onBlur={() => setEditingEta(null)}
                   />
                 </Field>
               </div>

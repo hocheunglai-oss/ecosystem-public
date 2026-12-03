@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEnquiry, formatEnquiry, formatEnquiryEta, reviewEnquiryEta, compareEnquiryPreview, enquirySourceWarnings } from '../src/lib/parser';
+import { parseEnquiry, formatEnquiry, formatEnquiryEta, retainEnquiryEtaYears, reviewEnquiryEta, compareEnquiryPreview, enquirySourceWarnings } from '../src/lib/parser';
 import { captureParserSnapshot, reviewSavedEnquiryEta } from '../src/lib/parserCapture';
 const companies = [{ id: 'alpha', name: 'Alpha Shipping Ltd', aliases: ['ALPHA SHIPPING'] }, { id: 'beta', name: 'Beta Shipping Ltd', aliases: ['BETA'] }];
 const ports = [{ id: 'sg', name: 'Singapore', code: 'SGSIN' }, { id: 'rotterdam', name: 'Rotterdam', code: 'NLRTM' }];
@@ -70,6 +70,31 @@ test('delivery dates below a label take precedence over dates in a forwarded mai
   assert.equal(parse(raw.replace('18 – 22 NOV 2026 AGW', 'Singapore 18 NOV 2026\nRotterdam 22 NOV 2026')).eta, '');
 });
 
+test('a delivery range split across lines retains or flags its end date', () => {
+  for (const range of ['ETA: 15 OCT 2026\n- 17 OCT 2026', 'ETA: 15 OCT 2026 -\n17 OCT 2026', 'ETA\n15 OCT 2026\n- 17 OCT 2026']) {
+    const actual = parse(source.replace('ETA: 15-17 October', range));
+    assert.equal(formatEnquiryEta(actual.eta), '15 - 17 OCT', range);
+    assert.match(actual.eta, /2026/, range);
+  }
+  const missingMonth = parse(source.replace('ETA: 15-17 October', 'ETA: 15 OCT 2026\n- 17 AGW'));
+  assert.equal(missingMonth.eta, '');
+  assert.ok(missingMonth.warnings.some(warning => /range is incomplete/.test(warning)));
+});
+
+test('yearless editing keeps known years for the same delivery months', () => {
+  for (const [before, typed, expected] of [
+    ['15 oct 2026', '16 OCT', '16 OCT 2026'],
+    ['15 oct 2026', '15 OCT ', '15 OCT 2026'],
+    ['15 - 17 oct 2026', '16 - 17 OCT', '16 - 17 OCT 2026'],
+    ['28 feb 2028', '29 FEB', '29 FEB 2028'],
+    ['25 dec 2026 - 10 jan 2027', '26 DEC - 10 JAN', '26 DEC 2026 - 10 JAN 2027'],
+    ['15 oct 2026', '15 OCT 2027', '15 OCT 2027'],
+    ['15 oct 2026', '15 NOV', '15 NOV'],
+    ['15 oct 2026', '', ''],
+  ]) assert.equal(retainEnquiryEtaYears(typed, before), expected, typed);
+  assert.equal(formatEnquiryEta(retainEnquiryEtaYears('29 FEB', '28 feb 2028')), '29 FEB');
+});
+
 test('Date Spread wins over forwarded headers and a list of dates never becomes one ETA', () => {
   const raw = 'Sent: 23 November 2026 12:57\nSubject: Bunker enquiry / 1st December 2026 / VLSFO\n' +
     source.replace('ETA: 15-17 October', 'Date Spread : 1st December 2026') + '\nPrevious voyage 5 January 2026';
@@ -108,7 +133,9 @@ test('an old automatic ETA can be restored while trader edits, the original capt
   assert.match(restored.preview!, /SG 1 DEC \/ VLSFO .* \/ TRADER NOTES/);
   assert.equal(capture.fields.eta, '23 nov, 1 dec, 5 jan 2026');
   assert.equal(reviewSavedEnquiryEta({ ...draft, workingText: raw + '\nEdited' }, '1 dec 2026').eta, capture.fields.eta);
-  assert.equal(reviewSavedEnquiryEta({ ...draft, outcome: 'cancelled' }, '1 dec 2026').eta, capture.fields.eta);
+  const closed = reviewSavedEnquiryEta({ ...draft, outcome: 'cancelled' }, '1 dec 2026');
+  assert.equal(closed.eta, capture.fields.eta);
+  assert.equal(closed.preview, draft.reviewed.formattedText);
   assert.equal(reviewSavedEnquiryEta({ ...draft, reviewed: { ...draft.reviewed, eta: '8 dec 2026' } }, '1 dec 2026').eta, '8 dec 2026');
 });
 

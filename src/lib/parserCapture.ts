@@ -25,8 +25,8 @@ export function reviewSavedEnquiryEta(enquiry: Pick<CommercialEnquiry, 'reviewed
     (workingText ?? source.rawText) === source.rawText;
   const eta = recovered ? parsedEta : reviewed.eta;
   const warnings = recovered ? reviewed.warnings.filter(warning => !isDeliveryDateWarning(warning)) : reviewed.warnings;
-  let preview = openDraft && workingText !== undefined ? reviewed.formattedText : null;
-  if (preview && port && eta) {
+  let preview = enquiry.status === 'draft' && workingText !== undefined ? reviewed.formattedText : null;
+  if (openDraft && preview && port && eta) {
     const segments = preview.split(' / ');
     const prefix = normalizeSpcPort(port.portName) + ' ';
     const segment = segments[1];

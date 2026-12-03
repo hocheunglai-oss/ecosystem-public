@@ -142,6 +142,11 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(dialog.locator('.enquiry-review')).toContainText('incomplete');
       await expect(dialog.getByRole('button',{name:'Send to SPC',exact:true})).toBeDisabled();
       await eta.fill('25 OCT 2026');
+      await eta.blur();
+      await expect(eta).toHaveValue('25 OCT');
+      await eta.fill('26 OCT');
+      await eta.blur();
+      await expect(eta).toHaveValue('26 OCT');
       state.failNext=true;
       await dialog.getByRole('textbox',{name:'Remarks',exact:true}).fill('REVIEWED REMARK');
       await expect(dialog.getByRole('alert')).toContainText(/fetch|load|network|saved/i);
@@ -153,6 +158,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await assertCardText(dialog.locator(`[data-commercial-id="${id}"]`),longVessel);
       await dialog.locator(`[data-commercial-id="${id}"]`).scrollIntoViewIfNeeded();await shot('saved-draft');
       assert.equal(state.records.get(id).source.rawText,raw);assert.equal(state.records.get(id).reviewed.remarks,'REVIEWED REMARK');
+      assert.equal(state.records.get(id).reviewed.eta,'26 OCT 2026','Editing the yearless field preserves the explicitly supplied year');
       assert.equal(state.records.get(id).reviewed.buyerId,null);
       assert.ok(state.records.get(id).reviewed.warnings.some(value=>value.includes('CBM')));
       assert.ok(await page.evaluate(id=>!Object.keys(localStorage).some(key=>localStorage.getItem(key)?.includes(id)),id),'No LIVE record persisted locally');
@@ -164,7 +170,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       oldDraft.source.parsed.fields.eta='';
       oldDraft.source.parsed.standardText=oldDraft.source.parsed.standardText.replace('SG 25 OCT','SG [CONFIRM DATES]');
       oldDraft.reviewed.eta=oldDraft.eta='';
-      oldDraft.reviewed.formattedText=oldDraft.reviewed.formattedText.replace('SG 25 OCT','SG [CONFIRM DATES]');
+      oldDraft.reviewed.formattedText=oldDraft.reviewed.formattedText.replace('SG 26 OCT','SG [CONFIRM DATES]');
       oldDraft.reviewed.warnings.push(dateWarning);
       await page.reload({waitUntil:'domcontentloaded'});dialog=await openEnquiry(page);
       await dialog.locator('[data-commercial-id]').getByRole('button',{name:'Open '+longVessel,exact:true}).click();

@@ -35,7 +35,9 @@ import {
   type Enquiry,
 } from "./lib/model";
 import {
+  acknowledgeEnquiryCautions,
   compareEnquiryPreview,
+  enquiryViscosities,
   enquiryVesselName,
   formatEnquiry,
   isDeliveryDateWarning,
@@ -113,6 +115,11 @@ const empty = (): Draft => ({
 });
 const incomingBuyer = (item: IncomingEnquiry) =>
   item.rawText.match(/^Buyer:\s*(.+)$/im)?.[1];
+
+function sentEnquiryText(fields: Omit<Parameters<typeof formatEnquiry>[0], 'buyerName'>) {
+  const text = formatEnquiry({ ...fields, buyerName: '' });
+  return text.includes('[CONFIRM ') ? fields.vessel : text.replace(/\*([^*]+)\*/g, '$1');
+}
 
 function QueueSummary({ vessel, context, status, stamp, unread }: { vessel: string; context?: string; status?: string; stamp?: string; unread?: boolean }) {
   const updated = stamp && date(stamp);
@@ -336,9 +343,9 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       : item.outcome || (singapore && item.queue?.delivery === 'sent' ? '(SENT TO SPC)' : item.queue ? deliveryLabel(item.queue) : item.status);
     const currentDraft = drafts.current.get(key);
     const name = (isDraft && currentDraft?.savedId === item.id ? currentDraft.fields.vessel : '') || item.vessel || 'Enquiry';
-    const context = own ? item.port?.portName : [item.port?.portName, item.ownerName, ...item.products.map(({ grade, quantityText }) =>
-      grade + ' ' + quantityText + (/\b(?:MTS?|metric tonnes?)\b/i.test(quantityText) ? '' : ' MT')), item.eta].filter(Boolean).join(' · ');
-    const summary = <QueueSummary vessel={name} context={context} status={!isDraft || item.outcome ? label : ''} stamp={own ? item.updatedAt : undefined} />;
+    const text = isDraft ? name : sentEnquiryText({ vessel: name, imo: item.imo, portName: item.port?.portName ?? '', eta: item.eta, products: item.products });
+    const summary = <QueueSummary vessel={text} context={own ? (isDraft ? item.port?.portName : undefined) : item.ownerName}
+      status={!isDraft || item.outcome ? label : ''} stamp={own ? item.updatedAt : undefined} />;
     return <article key={item.id} className={'center-incoming-row' + (selection.id === item.id || drafts.current.get(key)?.savedId === item.id ? ' is-selected' : '')} data-commercial-id={item.id}>
       {own ? <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{summary}</button>
         : <div className="center-incoming-open">{summary}</div>}
@@ -391,6 +398,12 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     setEpoch((value) => value + 1);
   }
   function queueRecord(enquiry: Enquiry) {
+    const isDraft = enquiry.status === 'draft';
+    const text = isDraft ? enquiry.vessel : sentEnquiryText({
+      vessel: enquiry.vessel, imo: enquiry.imo, eta: enquiry.eta, products: enquiry.products,
+      portName: state.ports.find(port => port.id === enquiry.portId)?.name ?? '',
+      grade: enquiry.grade, quantity: enquiry.quantity,
+    });
     return (
       <article
         key={enquiry.id}
@@ -402,9 +415,8 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
           aria-label={`Open ${enquiry.vessel}`}
           onClick={() => chooseRecord(enquiry.id)}
         >
-          <QueueSummary vessel={enquiry.vessel} stamp={enquiry.createdAt}
-            context={enquiry.status === 'draft' ? state.companies.find(company => company.id === enquiry.buyerId)?.name
-              : state.ports.find(port => port.id === enquiry.portId)?.name}
+          <QueueSummary vessel={text} stamp={enquiry.createdAt}
+            context={isDraft ? state.companies.find(company => company.id === enquiry.buyerId)?.name : undefined}
             status={enquiry.status === 'postponed' ? 'Postponed' : enquiry.status === 'sent' ? 'Confirmed' : ''} />
         </button>
         {["sent", "postponed"].includes(enquiry.status) && (
@@ -625,8 +637,14 @@ function Composer({
     if (current.raw === current.parsedRaw) return current;
     const { companies, ports } = directories.current;
     const fields = current.raw.trim() ? parseEnquiry(current.raw, companies, ports) : blank();
+    const previous = current.original?.fields;
+    const changedVessel = Boolean(
+      previous?.imo && fields.imo ? fields.imo !== previous.imo
+        : previous?.vessel && fields.vessel && fields.vessel.toUpperCase() !== previous.vessel.toUpperCase(),
+    );
     return {
-      ...current, fields, parsedRaw: current.raw, preview: null, aiRequest: undefined,
+      ...current, fields: { ...fields, remarks: changedVessel ? '' : current.fields.remarks },
+      parsedRaw: current.raw, preview: null, aiRequest: undefined,
       original: captureParserSnapshot(current.raw, fields, companies, ports),
       originalRevision: crypto.randomUUID(), parseOrigin: 'initial',
       rmk: fields.rmk, viscosity: fields.vlsfoMaxRemarks,
@@ -661,10 +679,12 @@ function Composer({
   const currentSnapshot = parserFields(fields, buyer?.name || fields.buyerText, port?.name || unmatchedPort);
   const etaReview = reviewEnquiryEta(fields.eta);
   const reviewWarnings = [...new Set([
-    ...fields.warnings.filter(warning =>
+    ...acknowledgeEnquiryCautions(fields.warnings, rmk, viscosity).filter(warning =>
       (!etaReview.eta || !isDeliveryDateWarning(warning)) &&
       (dataMode !== 'live' || warning !== 'Buyer is not matched. Select an entity or request a new customer.')),
     ...etaReview.warnings,
+    ...(viscosity.length > 1 ? ['Select one VLSFO viscosity.'] : []),
+    ...(viscosity.length === 1 && !parseProductQuantity(fields.vlsfo) ? ['Confirm the VLSFO quantity in MT.'] : []),
     ...(!buyerCreditAvailable && !singapore && !pending && hasContent(draft) ? ['Specify Singapore in the enquiry text.'] : []),
   ])];
   const etaWarning = reviewWarnings.find(isDeliveryDateWarning);
@@ -717,6 +737,8 @@ function Composer({
       !saveBusy &&
       !saveError &&
       !previewMismatch &&
+      viscosity.length <= 1 &&
+      (!viscosity.length || parseProductQuantity(fields.vlsfo)) &&
       (singapore || buyerCreditAvailable && !operation) &&
       (dataMode === 'live' || buyer) &&
       (dataMode === 'live' ? canonicalPort : port) &&
@@ -918,7 +940,7 @@ function Composer({
     const payload: Omit<ParserReportInput, 'requestId'> = { rawText: raw, sourceRevision, parserVersion: PARSER_VERSION,
       parsed: draft.original.fields, corrected: currentSnapshot,
       capture: { original: draft.original, originalRevision: draft.originalRevision, parseOrigin: draft.parseOrigin ?? 'initial',
-        submitted: { fields: currentSnapshot, standardText: formatted, warnings: [...fields.warnings], rmk, viscosity: [...viscosity] } },
+        submitted: { fields: currentSnapshot, standardText: formatted, warnings: reviewWarnings, rmk, viscosity: [...viscosity] } },
       notes: '', dataMode, ...(dataMode === 'test' ? { generation } : {}),
       ...(draft.aiRequest?.raw === raw ? { aiRequestId: draft.aiRequest.id } : {}) };
     setReportPreview({ input: payload, ai: draft.aiRequest?.raw === raw ? draft.aiRequest : undefined });
@@ -1294,7 +1316,7 @@ function Composer({
                 >
                   RMK
                 </button>
-                {["80cst min", "120cst max", "180cst max"].map((term) => (
+                {enquiryViscosities.filter(term => term !== '80cst max' || viscosity.includes(term)).map((term) => (
                   <button
                     key={term}
                     type="button"
@@ -1303,16 +1325,7 @@ function Composer({
                       editDraft((current) => ({
                         ...current,
                         preview: null,
-                        viscosity: current.viscosity.includes(term)
-                          ? current.viscosity.filter((item) => item !== term)
-                          : [
-                              ...current.viscosity.filter(
-                                (item) =>
-                                  !term.includes("max") ||
-                                  !item.includes("max"),
-                              ),
-                              term,
-                            ],
+                        viscosity: current.viscosity.length === 1 && current.viscosity[0] === term ? [] : [term],
                       }))
                     }
                   >

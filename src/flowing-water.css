@@ -142,8 +142,8 @@
 #root .immersive-app[data-design="flowing-water"] .launcher-expansion { position: static; z-index: 4; margin-top: 0; border-radius: 16px; }
 #root .immersive-app[data-design="flowing-water"] .is-open .launcher-expansion { margin-top: 8px; }
 #root .immersive-app[data-design="flowing-water"] .is-open .launcher-menu { padding: 6px 9px; background: var(--flow-menu); border-radius: var(--ui-radius-panel); box-shadow: var(--ui-menu-shadow); }
-#root .immersive-app[data-design="flowing-water"] .launcher-menu > .launcher-menu-row { margin: 0; background: transparent; border: 0; border-radius: var(--ui-radius-control); color: var(--flow-panel-ink); }
-#root .immersive-app[data-design="flowing-water"] .launcher-link { min-height: 46px; padding: 9px 8px; font-size: 13px; border-radius: var(--ui-radius-control); }
+#root .immersive-app[data-design="flowing-water"] .launcher-menu > .launcher-menu-row { --launcher-inline-padding: 8px; margin: 0; background: transparent; border: 0; border-radius: var(--ui-radius-control); color: var(--flow-panel-ink); }
+#root .immersive-app[data-design="flowing-water"] .launcher-link { min-height: 46px; padding: 9px var(--launcher-inline-padding); font-size: 13px; border-radius: var(--ui-radius-control); }
 #root .immersive-app[data-design="flowing-water"] .launcher-menu-row > .launcher-link:hover { background: var(--flow-panel-hover); }
 #root .immersive-app[data-design="flowing-water"] .launcher-toggle.launcher-heading {
   flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px;

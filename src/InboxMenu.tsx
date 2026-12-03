@@ -145,7 +145,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
       >
         <Bell size={18} />
         {unread > 0 && (
-          <span className="inbox-count" aria-label={`${unread} unread`}>
+          <span className="inbox-count notification-count-chip" aria-label={`${unread} unread`}>
             {unread}
           </span>
         )}

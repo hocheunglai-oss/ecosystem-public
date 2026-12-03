@@ -107,14 +107,14 @@ test('conflicting buyer labels and conflicting quantities remain unconfirmed', (
   assert.equal(reversed.vlsfo, '')
 })
 
-test('SPC fields and output preserve operational remarks while excluding commercial prices and margins', () => {
+test('the enquiry starts with manual remarks and formatting excludes commercial prices and margins', () => {
   const parsed = parse(`${samples[0].text}\nPrice: USD 650\nMargin: USD 20\nRemarks: COQ REQUIRED / Price: USD 650 / 30D QUALITY TIME BAR / Margin: USD 20`)
   assert.equal(parsed.price, 0)
   assert.equal(parsed.margin, 0)
-  assert.equal(parsed.remarks, 'COQ REQUIRED / 30D QUALITY TIME BAR')
-  const text = formatEnquiry({ ...parsed, buyerName: companies[0].name, portName: 'Singapore', products: productsFromFields({ hsfo: '1000', vlsfo: '450-500', lsmgo: '100' }), vlsfoMaxRemarks: ['120cst max'], bimco: true })
+  assert.equal(parsed.remarks, '')
+  const text = formatEnquiry({ ...parsed, buyerName: companies[0].name, portName: 'Singapore', products: productsFromFields({ hsfo: '1000', vlsfo: '450-500', lsmgo: '100' }), vlsfoMaxRemarks: ['120cst max'], remarks: 'COQ REQUIRED / Price: USD 650 / 30D QUALITY TIME BAR / Margin: USD 20', bimco: true })
   assert.doesNotMatch(text, /Buyer:|Meridian Shipping/i)
-  assert.equal(text, 'PACIFIC HORIZON (9319466) / SG 15 - 17 OCT / *HSFO 1,000 MT* / VLSFO 450-500 MT / LSMGO 100 MT / *120CST MAX* / *COQ REQUIRED* / *30D QUALITY TIME BAR* / *BIMCO TERMS*')
+  assert.equal(text, 'PACIFIC HORIZON (9319466) / SG 15 - 17 OCT / *HSFO 1,000 MT* / VLSFO *120CST MAX* 450-500 MT / LSMGO 100 MT / *COQ REQUIRED* / *30D QUALITY TIME BAR* / *BIMCO TERMS*')
   assert.doesNotMatch(text, /PRICE|MARGIN|650|USD/i)
   assert.equal(stripCommercialDetails('COQ REQUIRED / Margin: 20 / Price: 650'), 'COQ REQUIRED')
 })
@@ -220,11 +220,11 @@ test('viscosity qualifiers and RMK are not inferred when the raw enquiry does no
 })
 
 test('preview validation keeps explicit RMK and viscosity choices consistent with the recorded fields', () => {
-  const fields = { vessel: 'PACIFIC HORIZON', imo: '9319466', buyerName: companies[0].name, portName: 'Singapore', eta: '15-17 October', hsfo: '1000', vlsfo: '450', rmk: true, vlsfoMaxRemarks: ['80cst min', '120cst max'] }
+  const fields = { vessel: 'PACIFIC HORIZON', imo: '9319466', buyerName: companies[0].name, portName: 'Singapore', eta: '15-17 October', hsfo: '1000', vlsfo: '450', rmk: true, vlsfoMaxRemarks: ['120cst max'] }
   const standard = formatEnquiry(fields)
   const expected = { ...fields, buyerId: 'meridian', portId: 'singapore', products: productsFromFields(fields) }
   assert.equal(compareEnquiryPreview(standard, expected, companies, ports).matches, true)
-  for (const edited of [standard.replace('RMK', 'HSFO RMG380 (3.5%)'), standard.replace('80CST MIN', ''), standard.replace('120CST MAX', '180CST MAX')]) {
+  for (const edited of [standard.replace('RMK', 'HSFO RMG380 (3.5%)'), standard.replace('*120CST MAX* ', ''), standard.replace('120CST MAX', '180CST MAX'), standard + ' / *80CST MIN*']) {
     assert.deepEqual(compareEnquiryPreview(edited, expected, companies, ports), { matches: false, differences: ['Specs'] })
   }
   const noSpecs = { ...fields, rmk: false, vlsfoMaxRemarks: [] }

@@ -25,7 +25,14 @@ function healthChecks(value: Observation, now: number): HealthCheck[] {
     status = 'unknown'; detail = 'BACKUP MONITOR EVIDENCE IS STALE.';
   } else if ((status === 'healthy' || (status === 'degraded' && value.completedAt !== undefined))
     && (value.earliestSnapshotAt === undefined || now - value.earliestSnapshotAt > MAX_AGE)) {
-    status = 'unavailable'; detail = 'BACKUP FRESHNESS CANNOT BE VERIFIED WITHIN 36 HOURS.';
+    if (value.completedAt !== undefined && now - value.completedAt > MAX_AGE) {
+      status = 'unavailable'; detail = 'LAST COPY VERIFICATION WAS MORE THAN 36 HOURS AGO.';
+    } else if (value.earliestSnapshotAt !== undefined && now - value.earliestSnapshotAt >= 2 * DAY) {
+      status = 'unavailable'; detail = 'NO NEWER BACKUP DATE HAS BEEN VERIFIED IN TWO HONG KONG CALENDAR DAYS.';
+    } else {
+      if (status === 'healthy') status = 'unknown';
+      detail += ' SNAPSHOT FRESHNESS WITHIN 36 HOURS IS UNCONFIRMED.';
+    }
   }
   return [['database-backup','DATABASE BACKUP'], ['document-backup','DOCUMENT BACKUP']].map(([key, label]) => ({
     id:key, label, status, checkedAt:new Date(value.observedAt).toISOString(), detail,

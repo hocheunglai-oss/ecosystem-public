@@ -61,7 +61,7 @@ test('device claims project verified fields only and mark unusable exact-date jo
   assert.equal(result.status, 200);
   const { job: delivery } = await result.json();
   assert.deepEqual(Object.keys(delivery), ['id', 'claimToken', 'groupName', 'message']);
-  assert.equal(delivery.message, 'SYNTHETIC TRADER (9319466) / SG 20 OCT / VLSFO 500-600 MT / *120CST MAX* / *COQ REQUIRED*');
+  assert.equal(delivery.message, 'SYNTHETIC TRADER (9319466) / SG 20 OCT / VLSFO *120CST MAX* 500-600 MT / *COQ REQUIRED*');
   assert.doesNotMatch(delivery.message, /ECO-\d|0\.5%/);
   assert.doesNotMatch(delivery.message, /PRIVATE/);
   assert.equal(account.calls.length, 0);

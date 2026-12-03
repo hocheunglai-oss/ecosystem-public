@@ -36,6 +36,16 @@ test('strict reviewed/source schemas permit unresolved buyer but reject fabricat
  for(const quantityText of ['1,000 MT','500/700','500–700','500—700','500 to 700 MTS','500 ~ 700 metric tonnes','100.12345',' 100 MT ','100\tMT','\t100 MT','\n100 MT\n','\u00a0100\u00a0MT\u00a0','\ufeff500\u2009to\u2009700\u3000MT']){const p=payload();p.reviewed.products[0].quantityText=quantityText;assert.equal(commercialMutation(p).reviewed.products[0].quantityText,quantityText);}
  const draft=payload();draft.action='save';draft.reviewed.portId=null as any;draft.reviewed.vessel='';draft.reviewed.products=[];assert.equal(commercialMutation(draft).action,'save');
 });
+test('confirmed enquiries require at most one viscosity and a VLSFO line for that spec', () => {
+  const request = payload();
+  request.reviewed.viscosity = ['80cst min', '180cst max'];
+  assert.throws(() => commercialMutation(request), /Select one VLSFO viscosity/);
+  assert.equal(commercialMutation({ ...request, action: 'save' }).reviewed.viscosity.length, 2);
+  request.reviewed.viscosity = ['180cst max'];
+  assert.deepEqual(commercialMutation(request).reviewed.viscosity, ['180cst max']);
+  request.reviewed.products[0].grade = 'HSFO';
+  assert.throws(() => commercialMutation(request), /Confirm the VLSFO quantity/);
+});
 test('CSRF, body, route and content checks precede database operations',async()=>{
  for(const r of [post(payload(),{origin:'https://other.test'}),post(payload(),{'X-Eco-Request':''}),post(payload(),{'sec-fetch-site':'cross-site'}),post(payload(),{'content-type':'text/plain'}),post({huge:'x'.repeat(131073)}),get('/other'),new Request(url,{method:'DELETE'})]){const f=fixture();assert.ok((await handleCommercialEnquiries(r,config,f.gateway)).status>=400);assert.deepEqual(f.calls,[]);}
  const f=fixture();assert.equal((await handleCommercialEnquiries(post(payload(),{origin:config.deploymentOrigin!}),config,f.gateway)).status,200);

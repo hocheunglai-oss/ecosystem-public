@@ -171,7 +171,7 @@ async function mock(context, options = {}) {
       json: { message: "Unexpected access request" },
     });
   });
-  // Administration uses LIVE data; its Import Activity view also loads the
+  // Administration uses LIVE data; Parser Reports uses its own
   // authenticated parser-report list, even when that list is empty.
   await context.route("**/api/enquiries/test-policy", (route) =>
     route.fulfill({ json: { enabled: false, generation: "" } }),
@@ -467,16 +467,18 @@ for (const [engine, type] of [
           await nav
             .getByRole("button", { name: "Import Activity", exact: true })
             .click();
-          await selectRecord(page
-            .getByRole("button", { name: /Singapore delivery guidance.pdf/ })
-          );
-          await expect(
-            page.getByRole("region", { name: "Parser reports", exact: true }),
-          ).toContainText("NO PARSER REPORTS.");
-          assert.equal(state.parserRequests.length, 1);
+          const importRow = page.getByRole("button", { name: /Singapore delivery guidance.pdf/ });
+          await expect(importRow).toContainText("failed");
+          await importRow.click();
+          await expect(importRow).toHaveAttribute("aria-expanded", "true");
+          await expect(page.getByRole("region", { name: "Parser reports", exact: true })).toHaveCount(0);
+          assert.equal(state.parserRequests.length, 0);
           await shot("imports");
+          const importDetails = page.getByRole("complementary", { name: "Import details" });
+          await expect(importDetails).toContainText("Reopen the original source to retry.");
+          await importDetails.getByText("Technical details", { exact: true }).click();
           await expect(
-            page.getByRole("complementary", { name: "Import details" }),
+            importDetails,
           ).toContainText("Browser-reported");
           await expect(
             page.getByRole("button", { name: "Retry", exact: true }),

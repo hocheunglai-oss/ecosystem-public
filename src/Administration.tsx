@@ -48,7 +48,6 @@ import FeedbackPageSelect from "./FeedbackPageSelect";
 import { Field } from "./ui";
 import { feedbackPages } from "./workspaceNavigation";
 import "./administration.css";
-import ParserReports from "./ParserReports";
 
 const failureMessage = (failure: unknown) =>
   failure instanceof Error
@@ -72,7 +71,7 @@ const pageName = (value: string) =>
   (/^\/?contribute$/.test(value) ? "Ports and countries" : null) ??
   (value || "Not specified");
 
-function StatusLabel({ value }: { value: string }) {
+function StatusLabel({ value, label = human(value) }: { value: string; label?: string }) {
   const tone = ["healthy", "resolved", "closed", "awaiting-review"].includes(
     value,
   )
@@ -90,7 +89,7 @@ function StatusLabel({ value }: { value: string }) {
         : "neutral";
   return (
     <span className="admin-status" data-tone={tone}>
-      {human(value)}
+      {label}
     </span>
   );
 }
@@ -224,6 +223,7 @@ function ListToolbar({
   list,
   statuses,
   label,
+  statusLabel = human,
 }: {
   list: {
     search: string;
@@ -234,6 +234,7 @@ function ListToolbar({
   };
   statuses?: readonly string[];
   label: string;
+  statusLabel?: (status: string) => string;
 }) {
   return (
     <div className="admin-toolbar">
@@ -257,7 +258,7 @@ function ListToolbar({
             <option value="">All statuses</option>
             {statuses.map((status) => (
               <option key={status} value={status}>
-                {human(status)}
+                {statusLabel(status)}
               </option>
             ))}
           </select>
@@ -877,100 +878,82 @@ export function AuditLog() {
   );
 }
 
+function importStatusLabel(status: string) {
+  if (status === "published") return "Imported";
+  if (status === "awaiting-review") return "Needs review";
+  if (status === "awaiting-retry") return "Ready to retry";
+  return human(status);
+}
+
 function ImportActivity() {
   const list = useList<ImportItem>("imports");
-  const [selected, setSelected] = useState<ImportItem | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   return (
     <>
       <div className="admin-heading">
         <h2>Import Activity</h2>
-        <Refresh
-          busy={list.loading}
-          onClick={() => {
-            setSelected(null);
-            list.refresh();
-          }}
-        />
+        <Refresh busy={list.loading} onClick={() => {
+          setExpandedId(null);
+          list.refresh();
+        }} />
       </div>
-      <ListToolbar list={list} statuses={[...importStatuses, "published"]} label="Imports" />
-      <p className="admin-meta">
-        Processing results and server-published imports.
-      </p>
+      <p className="admin-meta">See what was imported and what still needs review.</p>
+      <ListToolbar list={list} statuses={[...importStatuses, "published"]} label="Imports" statusLabel={importStatusLabel} />
       <ErrorNotice error={list.error} />
-      <div className={`admin-results ${selected ? "has-selection" : ""}`}>
-        <div>
-          {list.loading ? (
-            <p role="status">Loading import activity…</p>
-          ) : list.data?.items.length ? (
-            <div className="admin-records">
-              {list.data.items.map((item) => (
+      {list.loading ? (
+        <p role="status">Loading import activity…</p>
+      ) : list.data?.items.length ? (
+        <div className="admin-records">
+          {list.data.items.map((item) => {
+            const expanded = expandedId === item.id;
+            const published = item.provenance === "server-published";
+            return (
+              <article key={item.id} className="admin-import-entry">
                 <button
                   type="button"
                   className="admin-record"
-                  key={item.id}
-                  aria-pressed={selected?.id === item.id}
-                  onClick={() => setSelected(item)}
+                  aria-expanded={expanded}
+                  aria-controls={expanded ? `import-activity-${item.id}` : undefined}
+                  onClick={() => setExpandedId(expanded ? null : item.id)}
                 >
                   <div className="admin-record-top">
                     <strong>{item.sourceName}</strong>
-                    <StatusLabel value={item.status} />
+                    <StatusLabel value={item.status} label={importStatusLabel(item.status)} />
                   </div>
                   <div className="admin-meta">
                     <span>{item.submitterName}</span>
-                    <span>{human(item.kind)}</span>
                     <span>{formatTime(item.updatedAt)} HKT</span>
                   </div>
-                  <div className="admin-meta">
-                    <span>Attempt {item.attempt}</span>
-                    <span>{item.warningCount} warnings</span>
-                  </div>
                 </button>
-              ))}
-            </div>
-          ) : (
-            !list.error && <EmptyState title="No matching imports" />
-          )}
-          <Pagination list={list} />
+                {expanded && (
+                  <aside id={`import-activity-${item.id}`} className="admin-detail" aria-label="Import details">
+                    {published && item.summary && <p>{item.summary}</p>}
+                    {item.status === "awaiting-review" && <p>Open the original source in Information Extractor to review the proposals.</p>}
+                    {["failed", "cancelled", "awaiting-retry"].includes(item.status) && <p>Reopen the original source to retry.</p>}
+                    <details>
+                      <summary>Technical details</summary>
+                      <Facts values={[
+                        ["Evidence", published ? "Server-published" : "Browser-reported"],
+                        ["Source type", item.sourceType],
+                        ["Kind", human(item.kind)],
+                        ["Attempt", item.attempt],
+                        ["Warnings", item.warningCount],
+                        ["Created", `${formatTime(item.createdAt)} HKT`],
+                        ...(item.errorCode ? [["Error", item.errorCode] as [string, ReactNode]] : []),
+                      ]} />
+                      {!published && item.summary && <p>{item.summary}</p>}
+                      <p className="admin-reference">Reference {item.id} · Revision {item.revision}</p>
+                    </details>
+                  </aside>
+                )}
+              </article>
+            );
+          })}
         </div>
-        {selected && (
-          <aside className="admin-detail" aria-label="Import details">
-            <header>
-              <h3>{selected.sourceName}</h3>
-              <button
-                type="button"
-                className="ui-button ui-button--icon"
-                aria-label="Close import details"
-                onClick={() => setSelected(null)}
-              >
-                <X size={16} />
-              </button>
-            </header>
-            <Facts
-              values={[
-                ["Status", <StatusLabel value={selected.status} />],
-                ["Submitted by", selected.submitterName],
-                ["Source type", selected.sourceType],
-                ["Kind", selected.kind],
-                ["Attempt", selected.attempt],
-                ["Warnings", selected.warningCount],
-                ["Created", `${formatTime(selected.createdAt)} HKT`],
-                ["Updated", `${formatTime(selected.updatedAt)} HKT`],
-                ["Evidence", selected.provenance === "server-published" ? "Server-published" : "Browser-reported"],
-                ["Error", selected.errorCode ?? "None recorded"],
-              ]}
-            />
-            {selected.summary && (
-              <p className="admin-description">{selected.summary}</p>
-            )}
-            {["failed", "cancelled", "awaiting-retry"].includes(
-              selected.status,
-            ) && <p>Reopen the original source to retry.</p>}
-            <p className="admin-reference">
-              Reference {selected.id} · Revision {selected.revision}
-            </p>
-          </aside>
-        )}
-      </div>
+      ) : (
+        !list.error && <EmptyState title="No matching imports" />
+      )}
+      <Pagination list={list} />
     </>
   );
 }
@@ -1197,7 +1180,7 @@ export default function Administration() {
         ) : section === "audit" ? (
           <AuditLog />
         ) : section === "imports" ? (
-          <><ImportActivity /><ParserReports /></>
+          <ImportActivity />
         ) : section === "health" ? (
           <SystemHealthPanel />
         ) : (

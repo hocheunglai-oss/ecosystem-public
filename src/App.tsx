@@ -510,7 +510,7 @@ function Workspace() {
                           const count = item.id === 'enquiry' ? unreadCount : item.id === 'credit-request' ? creditCount : 0;
                           return <div key={item.id} className="launcher-menu-row" style={{ "--item": index } as CSSProperties}>
                             <button className="launcher-link" aria-label={item.label} onClick={() => openWorkspace(item.id)}><span>{item.label}</span><ArrowRight size={17}/></button>
-                            {count > 0 && <button className="launcher-count" title={item.id === 'enquiry' ? `${count} unread enquiries` : `${count} credit requests needing attention`} aria-label={item.id === 'enquiry' ? `${count} unread enquiries` : `${count} credit requests needing attention`} onClick={() => openWorkspace(item.id, item.id === 'enquiry' ? { unreadOnly: true } : { attentionOnly: true })}>{count > 99 ? '99+' : count}</button>}
+                            {count > 0 && <button className="launcher-count" title={item.id === 'enquiry' ? `${count} unread enquiries` : `${count} credit requests needing attention`} aria-label={item.id === 'enquiry' ? `${count} unread enquiries` : `${count} credit requests needing attention`} onClick={() => openWorkspace(item.id, item.id === 'enquiry' ? { unreadOnly: true } : { attentionOnly: true })}><span className="notification-count-chip" aria-hidden="true">{count > 99 ? '99+' : count}</span></button>}
                           </div>;
                         })}
                       </div>

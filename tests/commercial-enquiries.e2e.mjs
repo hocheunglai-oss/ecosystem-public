@@ -12,7 +12,7 @@ const other = { ...owner, capabilities: undefined, id:'10000000-0000-4000-8000-0
 const longVessel='ECO QUEUE 2284799DBE84D35460316D6A4FF11566592A800EE9B79056112565ADB6E0B8357780 DRAFT';
 const reviewedVessel=longVessel.replace('DRAFT','CONFIRMED');
 const otherVessel=longVessel.replace('DRAFT','OTHER QUEUED VESSEL');
-const raw = `Sent: 23 October 2026 12:57\nNAME (IMO NO.): SHARED FIXTURE IMO: 9319466\nPORT: SINGAPORE\nETA\n25 OCT 2026\nVLSFO: 450 MT\nRMK 180 CST\nLSMGO: 40 CBM`;
+const raw = `Sent: 23 October 2026 12:57\nNAME (IMO NO.): SHARED FIXTURE IMO: 9319466\nPORT: SINGAPORE\nETA\n25 OCT 2026\nVLSFO: 450 MT\nRMK 180 CST\nLSMGO: 40 CBM\nRemarks: SUPPLY RATE LIMIT 150 CBM / HR; COQ REQUIRED`;
 const receipt = { id:'20000000-0000-4000-8000-000000000001',providerMessageId:'synthetic-provider-id',channel:'whatsapp',owner:owner.id,sender:'Fixture Sender',rawText:raw,receivedAt:'2026-10-20T04:00:00Z',read:true,dismissed:false };
 const generation = '30000000-0000-4000-8000-000000000001';
 const sg = { id:'port-singapore',countryCode:'SG',countryName:'Singapore',portName:'Singapore' };
@@ -118,6 +118,8 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       const rawInput=dialog.getByLabel('Raw enquiry',{exact:true});
       await expect(rawInput).toHaveValue(raw);await expect(rawInput).toBeEditable();
       await expect(dialog.getByLabel('ETA',{exact:true})).toHaveValue('25 OCT');
+      await expect(dialog.getByRole('textbox',{name:'Remarks',exact:true})).toHaveValue('');
+      await expect(dialog.getByRole('button',{name:'COQ REQUIRED',exact:true})).toHaveAttribute('aria-pressed','false');
       // Unsupported CBM keeps source cautions; the trader supplies reviewed MT.
       await dialog.getByLabel('VLSFO',{exact:true}).fill('450');
       // Keep the raw parse fixture stable; this is the trader-reviewed vessel name.
@@ -189,11 +191,25 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await dialog.getByRole('button',{name:'Load latest',exact:true}).click();
       await dialog.getByRole('button',{name:'Discard and load latest',exact:true}).click();
       await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue(reviewedVessel);
+      const firstSpec=dialog.getByRole('button',{name:'80cst min',exact:true});
+      const finalSpec=dialog.getByRole('button',{name:'180cst max',exact:true});
+      const standard=dialog.getByLabel('Standard format',{exact:true});
+      await expect(dialog.locator('.enquiry-review')).toContainText(/180 \/ RMK spotted/i);
+      await firstSpec.click();await expect(firstSpec).toHaveAttribute('aria-pressed','true');
+      await finalSpec.click();await expect(firstSpec).toHaveAttribute('aria-pressed','false');
+      await expect(finalSpec).toHaveAttribute('aria-pressed','true');
+      await expect(standard).toHaveValue(/VLSFO \*180CST MAX\* 450 MT/);
+      await expect(dialog.locator('.enquiry-review')).toContainText(/RMK spotted/i);
+      await expect(dialog.locator('.enquiry-review')).not.toContainText(/180.*spotted/i);
+      await expect(dialog.locator('.enquiry-review')).toContainText('CBM');
+      await expect(dialog.getByRole('button',{name:'Send to SPC',exact:true})).toBeEnabled();
       await dialog.getByRole('button',{name:'Send to SPC',exact:true}).click();
       await expect(dialog.getByRole('button',{name:'Save draft',exact:true})).toHaveCount(0);
       await expect(dialog).toContainText('Awaiting connection');
       await expect(dialog.getByLabel('Vessel',{exact:true})).toBeDisabled();
       assert.equal(state.records.get(id).status,'confirmed');assert.equal(state.records.size,1);
+      assert.deepEqual(state.records.get(id).reviewed.viscosity,['180cst max']);
+      await assertCardText(dialog.locator(`[data-commercial-id="${id}"]`), `${reviewedVessel} (9319466) / SG 25 OCT / VLSFO 450 MT`);
       await expect(dialog.locator(`[data-commercial-id="${id}"] .center-queue-summary`)).toHaveAttribute('title',new RegExp(reviewedVessel));
       await dialog.locator(`[data-commercial-id="${id}"]`).scrollIntoViewIfNeeded();await shot('confirmed');
       const otherId='40000000-0000-4000-8000-000000000002';
@@ -259,7 +275,8 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(newQueue.locator(`[data-commercial-id="${uncertain.id}"] strong`)).toHaveText('SYNTHETIC RETRY');
       const sentCard=sentQueue.locator(`[data-commercial-id="${sentId}"]`);
       await expect(sentCard.locator('.center-queue-status')).toHaveText('(SENT TO SPC)');
-      await expect(sentCard.locator('.center-queue-context')).toHaveText('Singapore');
+      await expect(sentCard).not.toContainText('Singapore');
+      await assertCardText(sentCard, 'SAMPLE ECHO (9319466) / SG 27 OCT / VLSFO 450 MT');
       assert.ok(await newQueue.evaluate(node => node.nextElementSibling?.getAttribute('aria-label') === 'Sent enquiries'));
       const actionBoxes=await sentCard.locator('.center-lifecycle > button').evaluateAll(buttons=>buttons.map(button=>{
         const box=button.getBoundingClientRect(), range=document.createRange();
@@ -270,8 +287,6 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       const sentBounds=await sentCard.boundingBox();
       assert.ok(sentBounds && actionBoxes.every(box=>box.fits && Math.abs(box.y-actionBoxes[0].y)<1) && actionBoxes.at(-1).right<=sentBounds.x+sentBounds.width, `Five sent actions fit on the same row ${JSON.stringify(actionBoxes)}`);
       await sentCard.scrollIntoViewIfNeeded();await shot('new-and-sent');
-      const details=await sentCard.locator('.center-queue-summary > *').evaluateAll(nodes=>nodes.filter(node=>node.clientWidth>1).map(node=>({ ...node.getBoundingClientRect().toJSON(), fits:node.scrollWidth <= node.clientWidth+1 })));
-      assert.ok(details.length>=3 && details.every(detail=>Math.abs(detail.bottom-details[0].bottom)<3 && detail.fits), `Visible enquiry details fit on one line ${JSON.stringify(details)}`);
       state.records.delete(sentId);
       assert.deepEqual(state.writes.at(-1),uncertain,'Retry preserves the exact request body and identities');
       assert.equal(state.records.size,recordCount,'An uncertain manual save cannot create a duplicate');

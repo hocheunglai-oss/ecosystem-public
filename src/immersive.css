@@ -552,10 +552,12 @@ body {
   background: transparent;
   cursor: pointer;
 }
-.inbox-count {
+.inbox-toggle .inbox-count {
   position: absolute;
   right: -3px;
   top: -4px;
+}
+.notification-count-chip {
   min-width: 17px;
   height: 17px;
   padding: 0 4px;

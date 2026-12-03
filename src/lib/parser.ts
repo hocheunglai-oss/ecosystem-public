@@ -1,4 +1,4 @@
-import { isEnquiryBuyerLabel, isEnquiryPortLabel, parseEnquiryWorksheetGuess } from '../vendor/fcuno/lib/enquiryWorksheetParser.ts'
+import { extractEnquiryPort, isEnquiryBuyerLabel, isEnquiryPortLabel, parseEnquiryWorksheetGuess } from '../vendor/fcuno/lib/enquiryWorksheetParser.ts'
 import { normalizeIndexedEnquiryPort, normalizePortKey } from '../vendor/fcuno/lib/enquiryPortIndex.ts'
 import { normalizeSpcPort, parseSpcEnquiryText, spcFuelInputValue } from '../vendor/fcuno/lib/spcEnquiryText.ts'
 import { detectAttentionTerms, detectSpcCautionTerms, formatSpcCautionWarning, normalizeRepeatedMassRanges } from '../vendor/fcuno/lib/enquiryShortener.ts'
@@ -36,7 +36,12 @@ const gradePattern = /\b(VLSFO|VSLFO|LSMFO|LSFO|HSFO|HFO|IFO|RMK|LSMGO|MGO|DMA|D
 const canonicalGrade = (value: string) => /^(?:VLSFO|VSLFO|LSMFO|LSFO)$/i.test(value)
   ? 'VLSFO' : /^(?:HSFO|HFO|IFO|RMK)$/i.test(value) ? 'HSFO' : 'LSMGO'
 const gradesIn = (text: string) => Array.from(text.matchAll(gradePattern), match => canonicalGrade(match[1]))
-const directoryKey = (matches: { id: string }[], key: string) => matches.length === 1 ? `id:${matches[0].id}` : `text:${key}`
+function conflictingEntries(keys: string[], lookup: (key: string) => { id: string }[]) {
+  return new Set(keys.map(key => {
+    const matches = lookup(key)
+    return matches.length === 1 ? `id:${matches[0].id}` : `text:${key}`
+  })).size > 1
+}
 const unsupportedUnitPattern = /(?<![A-Za-z])(?:c\s*\.?\s*b\s*\.?\s*m|m3|m³|k\s*\.?\s*l|kg|kilograms?|lit(?:er|re)s?|bbls?|barrels?|gallons?)(?![A-Za-z0-9])/i
 const flowRatePattern = new RegExp('\\b\\d[\\d,.]*(?:\\s*[-~]\\s*\\d[\\d,.]*)?\\s*(?:' +
   unsupportedUnitPattern.source + '|mts?)\\s*(?:/|\\bper\\b)\\s*(?:h|hrs?|hours?|mins?|minutes?)\\b', 'gi')
@@ -118,6 +123,10 @@ const monthPattern = new RegExp(`\\b${monthToken}\\b`, 'gi')
 const rangeStart = /^(?:[-~]|to\b)\s*/i
 const deliveryRangeWarning = 'Confirm one delivery date or a complete delivery date range.'
 
+function namedEndpoint(day: string, month: string, year?: string) {
+  return { day: Number(day), month: monthNames.indexOf(month.slice(0, 3).toLowerCase()) + 1, year: year ? Number(year) : undefined }
+}
+
 export const isDeliveryDateWarning = (message: string) => /\bdelivery (?:date|window|month|range)\b/i.test(message)
 
 /** Keep date assumptions out of the reusable upstream modules. */
@@ -145,20 +154,24 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
     ? parseSpcEnquiryText(context).eta : fallbackEta
   if (commaDateList.test(context)) return { eta: '', warnings: [deliveryRangeWarning] }
   const warnings: string[] = []
-  const namedMonth = new RegExp(`\\b${monthToken}\\b`, 'i').test(context)
+  const namedMonth = context.search(monthPattern) >= 0
   const explicitMonth = namedMonth || /\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b|\b\d{1,2}[./]\d{1,2}\b|\b\d{1,2}-\d{1,2}-\d{4}\b|\d\s*[月월]/.test(context)
   if ((parsedEta || /\d/.test(context)) && !explicitMonth) warnings.push('The delivery month is missing. Confirm the full delivery dates.')
   // Date punctuation does not establish a sender's day/month convention.
-  const numeric = /(?<![\d./-])(\d{1,2})[./-](\d{1,2})(?:[./-](\d{4}|\d{2}))?(?![\d./])/g
+  const numeric = /(?<![\d./-])(\d{1,2})([./-])(\d{1,2})(?:([./-])(\d{4}|\d{2}))?(?![\d./])/g
   const numericEndpoints: { day: number; month: number; year: number }[] = []
   for (const match of context.matchAll(numeric)) {
-    const first = Number(match[1]), second = Number(match[2])
-    if (match[3]) {
+    const [, a, separator, b, lastSeparator, year] = match
+    const first = Number(a), second = Number(b)
+    // In 12/15-17 the final token is an end day, not the year 2017.
+    if (year?.length === 2 && separator !== lastSeparator) {
+      if (lastSeparator !== '-' || !parsedEta.includes(' - ')) warnings.push(deliveryRangeWarning)
+    } else if (year) {
       const monthFirst = second > 12 && first <= 12
       numericEndpoints.push({ day: monthFirst ? second : first, month: monthFirst ? first : second,
-        year: Number(match[3]) + (match[3].length === 2 ? 2000 : 0) })
+        year: Number(year) + (year.length === 2 ? 2000 : 0) })
     }
-    const after = context.slice((match.index ?? 0) + match[0].length)
+    const after = context.slice(match.index + match[0].length)
     if (new RegExp(`^\\s*(?:of\\s+)?${monthToken}\\b`, 'i').test(after)) continue
     if (new RegExp('\\b' + monthToken + '\\s*$', 'i').test(context.slice(0, match.index))) continue
     if (first !== second && first >= 1 && first <= 12 && second >= 1 && second <= 12) {
@@ -170,20 +183,18 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
     `\\b(?:\\d{1,2}\\s*(?:of\\s+)?${monthToken}|[1-9]\\d{3}[./-]\\d{1,2}[./-]\\d{1,2})(?:\\s*,?\\s*[1-9]\\d{3})?\\s*(?:-|/|\\bto\\b|~)\\s*(?:\\d{1,2}(?:\\s+AGW)?\\s*)?$`, 'im')
   if (incompleteEnd.test(context)) warnings.push('The delivery date range is incomplete. Enter the month at both ends.')
   const named = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${monthToken})(?:\\s*,?\\s*([1-9]\\d{3}))?\\b`, 'gi')
-  const namedEndpoints = Array.from(context.matchAll(named), match => ({
-    day: Number(match[1]), month: monthNames.indexOf(match[2].slice(0, 3).toLowerCase()) + 1, year: match[3] ? Number(match[3]) : undefined,
-  }))
+  const namedEndpoints = Array.from(context.matchAll(named), match => namedEndpoint(match[1], match[2], match[3]))
   const dates = [...namedEndpoints]
   const namedRange = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|/|to|~)\\s*(\\d{1,2})(?:st|nd|rd|th)?\\s*(${monthToken})(?:\\s*,?\\s*([1-9]\\d{3}))?\\b`, 'gi')
   for (const match of context.matchAll(namedRange)) {
-    dates.push({ day: Number(match[1]), month: monthNames.indexOf(match[3].slice(0, 3).toLowerCase()) + 1, year: match[4] ? Number(match[4]) : undefined })
+    dates.push(namedEndpoint(match[1], match[3], match[4]))
     if (Number(match[1]) > Number(match[2])) warnings.push('The delivery date range ends before it starts.')
   }
   const monthFirst = new RegExp(`\\b(${monthToken})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*,?\\s*([1-9]\\d{3}))?\\b`, 'gi')
-  for (const match of context.matchAll(monthFirst)) dates.push({ day: Number(match[2]), month: monthNames.indexOf(match[1].slice(0, 3).toLowerCase()) + 1, year: match[3] ? Number(match[3]) : undefined })
+  for (const match of context.matchAll(monthFirst)) dates.push(namedEndpoint(match[2], match[1], match[3]))
   const monthFirstRange = new RegExp(`\\b(${monthToken})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|/|to|~)\\s*(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*,?\\s*([1-9]\\d{3}))?\\b`, 'gi')
   for (const match of context.matchAll(monthFirstRange)) {
-    dates.push({ day: Number(match[3]), month: monthNames.indexOf(match[1].slice(0, 3).toLowerCase()) + 1, year: match[4] ? Number(match[4]) : undefined })
+    dates.push(namedEndpoint(match[3], match[1], match[4]))
     if (Number(match[2]) > Number(match[3])) warnings.push('The delivery date range ends before it starts.')
   }
   const isoEndpoints = Array.from(context.matchAll(/\b([1-9]\d{3})[./-](\d{1,2})[./-](\d{1,2})\b/g), match =>
@@ -212,8 +223,7 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
     const value = month ? ` (${invalid.day} ${month.toUpperCase()}${invalid.year ? ' ' + invalid.year : ''})` : ''
     warnings.push(`The delivery date${value} is invalid or needs a year. Confirm the full delivery dates.`)
   }
-  if (warnings.length) return { eta: '', warnings: [...new Set(warnings)] }
-  if (!parsedEta) return { eta: '', warnings }
+  if (warnings.length || !parsedEta) return { eta: '', warnings: [...new Set(warnings)] }
   const movements = /^(?:eta|ata) (\d{1,2} [a-z]{3}), (?:etb \d{1,2} [a-z]{3}, )?(?:etd|ets) (\d{1,2} [a-z]{3})$/i.exec(parsedEta)
   let eta = movements ? `${movements[1]} - ${movements[2]}` : parsedEta
   if (years.length > 1) {
@@ -270,14 +280,14 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
   const spc = parseSpcEnquiryText(source)
   const warnings = [...guess.warnings]
   const lines = source.split('\n')
-  const explicitBuyers = [...new Set(lines.flatMap((line, index) => isEnquiryBuyerLabel(line)
-    ? [parseEnquiryWorksheetGuess([line, lines[index + 1] || ''].join('\n'), { detectBuyer: true }).buyer].filter(Boolean) : []).map(cleanKey))]
+  const labelledValues = (label: (line: string) => boolean, read: (text: string) => string) =>
+    lines.flatMap((line, index) => label(line) ? [read(lines.slice(index, index + 2).join('\n'))] : []).filter(Boolean)
+  const explicitBuyers = labelledValues(isEnquiryBuyerLabel, text => parseEnquiryWorksheetGuess(text).buyer).map(cleanKey)
   const buyerKey = cleanKey(guess.buyer)
   const matchBuyer = (key: string) => companies.filter(company => [company.name, ...company.aliases].some(alias => cleanKey(alias) === key))
   // A company name in a signature, vessel name or forwarded address is not buyer evidence.
   const candidates = buyerKey && explicitBuyers.length ? matchBuyer(buyerKey) : []
-  const resolvedBuyerKeys = explicitBuyers.map(key => directoryKey(matchBuyer(key), key))
-  const conflictingBuyer = new Set(resolvedBuyerKeys).size > 1
+  const conflictingBuyer = conflictingEntries(explicitBuyers, matchBuyer)
   const buyer = candidates.length === 1 && !conflictingBuyer ? candidates[0] : undefined
   if (candidates.length > 1 || conflictingBuyer) warnings.push('Several companies match this buyer. Select the legal entity manually.')
   else if (!buyer) warnings.push('Buyer is not matched. Select an entity or request a new customer.')
@@ -286,9 +296,8 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
   const matchPort = (key: string) => ports.filter(port => [port.name, port.code].some(value => canonicalPortKey(value) === key))
   const portKey = canonicalPortKey(guess.port)
   const portMatches = portKey ? matchPort(portKey) : []
-  const explicitPorts = lines.flatMap((line, index) => isEnquiryPortLabel(line)
-    ? [parseEnquiryWorksheetGuess([line, lines[index + 1] || ''].join('\n'), { detectBuyer: false, portNames }).port].filter(Boolean) : [])
-  const conflictingPort = new Set(explicitPorts.map(canonicalPortKey).map(key => directoryKey(matchPort(key), key))).size > 1
+  const explicitPorts = labelledValues(isEnquiryPortLabel, text => extractEnquiryPort(text, { portNames }))
+  const conflictingPort = conflictingEntries(explicitPorts.map(canonicalPortKey), matchPort)
   const port = portMatches.length === 1 && !conflictingPort ? portMatches[0] : undefined
   if (conflictingPort) warnings.push('Several delivery ports are specified. Select the delivery port manually.')
   if (!port) warnings.push(guess.port ? `Port “${guess.port}” needs manual selection.` : 'Select the delivery port.')

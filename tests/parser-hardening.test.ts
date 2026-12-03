@@ -57,6 +57,21 @@ test('impossible leap dates and missing or ambiguous date parts cannot confirm a
   }
 });
 
+test('a compact numeric window never persists its end day as a two-digit year', () => {
+  for (const input of ['12/15-17', '12.15-17', '12/15-12/17']) {
+    assert.deepEqual(reviewEnquiryEta(input), { eta: '15 - 17 dec', display: '15 - 17 DEC', warnings: [] }, input);
+    assert.equal(parse(source.replace('15-17 October', input)).eta, '15 - 17 dec', input);
+  }
+  for (const input of ['15/12-17', '12/10-15', '12-15/26']) {
+    const review = reviewEnquiryEta(input);
+    assert.equal(review.eta, '', input);
+    assert.ok(review.warnings.length, input);
+  }
+  for (const input of ['12/15/26', '15/12/26', '15.12.26', '15/12-2026']) {
+    assert.equal(reviewEnquiryEta(input).eta, '15 dec 2026', input);
+  }
+});
+
 test('explicit years survive parsing while the visible format omits years', () => {
   for (const eta of ['29 February 2028', '2028-02-29', '15-10-2026', '10-15-2026', 'October 15-17 2026', '15-17 October 2026', '31 December 2026 - 2 January 2027', '2026-12-25 - 2027-01-10']) {
     const actual = parse(source.replace('15-17 October', eta));

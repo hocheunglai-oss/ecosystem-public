@@ -27,7 +27,7 @@ test('company names in signatures or vessel names alone are never legal buyer ma
 });
 
 test('repeated conflicting port fields require selection while repeated aliases retain the same port', () => {
-  for (const second of ['Port: Rotterdam', 'Bunkering port: Rotterdam', '港口: Rotterdam']) {
+  for (const second of ['Port: Rotterdam', 'Bunkering port: Rotterdam', '港口: Rotterdam', 'Supply port: Rotterdam', 'Place: Rotterdam']) {
     const actual = parse(source + '\n' + second);
     assert.equal(actual.portId, '', second);
     assert.ok(actual.warnings.some(warning => warning.includes('Several delivery ports')));
@@ -36,12 +36,39 @@ test('repeated conflicting port fields require selection while repeated aliases 
   assert.equal(parse(source.replace('Singapore', 'Singapore or Rotterdam')).portId, '');
 });
 
+test('the shared parser pin recognizes an explicit anchorage but cannot assume a port or confirm an ambiguous short-year ETA', () => {
+  const raw = 'SAMPLE DAWN\nSINGAPORE inner anchorage\n300 mt VLSFO\n30 mt LSMGO\n25th Nov';
+  assert.equal(parse(raw).portId, 'sg');
+  assert.equal(parse(raw.replace('SINGAPORE inner anchorage', 'inner anchorage')).portId, '');
+  const ambiguous = parse(source.replace('15-17 October', '9/12/26'));
+  assert.equal(ambiguous.eta, '');
+  assert.ok(ambiguous.warnings.some(warning => /numeric delivery date is ambiguous/i.test(warning)));
+  assert.equal(parse(source.replace('15-17 October', '19/12/26')).eta, '19 dec 2026');
+  assert.equal(parse(source.replace('15-17 October', '29/02/26')).eta, '');
+  assert.equal(parse(source.replace('15-17 October', '29/02/28')).eta, '29 feb 2028');
+});
+
 test('impossible leap dates and missing or ambiguous date parts cannot confirm an ETA', () => {
   for (const eta of ['25 OCT 2026 - 28', '10-3 DEC', 'DEC 10-3', '29 February 2026', '29 February 2100', '2026-02-29', '29/02/2026', '31-1 April 2026', '31/1 April 2026', 'April 30-31 2026', '31-02-2026', '29 February', '10/11/2026', '10-11-2026', '15th - 17th', '15-17']) {
     const actual = parse(source.replace('15-17 October', eta));
     assert.equal(actual.eta, '', eta);
     assert.notEqual(actual.confidence, 'high', eta);
     assert.ok(actual.warnings.some(warning => /delivery date|delivery month/i.test(warning)), eta);
+  }
+});
+
+test('a compact numeric window never persists its end day as a two-digit year', () => {
+  for (const input of ['12/15-17', '12.15-17', '12/15-12/17']) {
+    assert.deepEqual(reviewEnquiryEta(input), { eta: '15 - 17 dec', display: '15 - 17 DEC', warnings: [] }, input);
+    assert.equal(parse(source.replace('15-17 October', input)).eta, '15 - 17 dec', input);
+  }
+  for (const input of ['15/12-17', '12/10-15', '12-15/26']) {
+    const review = reviewEnquiryEta(input);
+    assert.equal(review.eta, '', input);
+    assert.ok(review.warnings.length, input);
+  }
+  for (const input of ['12/15/26', '15/12/26', '15.12.26', '15/12-2026']) {
+    assert.equal(reviewEnquiryEta(input).eta, '15 dec 2026', input);
   }
 });
 

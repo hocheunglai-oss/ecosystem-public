@@ -23,16 +23,16 @@ function correctionBaseline(item: ParserReportDetail): ParserSnapshot {
   return snapshot.standardText ? snapshot : { ...snapshot, standardText: formatSnapshot(snapshot) };
 }
 
-/** Reconstruct a full version only when the captured specifications agree. */
-function originalAiVersion({ capture, originalAi: ai }: ParserReportDetail) {
+/** Use the AI request's matching capture when available. */
+function originalAiVersion({ capture, originalAi: ai, sourceRevision }: ParserReportDetail) {
   if (!ai?.result) return '';
   const suggestions = ai.result.suggestions.filter(item => isAiParserField(item.field));
   const original = capture?.original, submitted = capture?.submitted;
-  if (!original || !submitted || original.rmk !== submitted.rmk ||
-      original.viscosity.join('/') !== submitted.viscosity.join('/')) {
-    return suggestions.map(({ field, value }) => {
-      return parserFieldLabels[field] + ': ' + (ai.input.current[field] || '—') + ' → ' + value;
-    }).join('\n');
+  const specsAgree = original && submitted && original.rmk === submitted.rmk &&
+    original.viscosity.join('/') === submitted.viscosity.join('/');
+  if (!submitted || (!specsAgree && ai.input.sourceRevision !== sourceRevision)) {
+    return suggestions.map(({ field, value }) =>
+      parserFieldLabels[field] + ': ' + (ai.input.current[field] || '—') + ' → ' + value).join('\n');
   }
   const fields = { ...ai.input.current };
   for (const { field, value } of suggestions) fields[field] = value;

@@ -166,6 +166,11 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
         await region.getByRole('button', { name: /SUBMITTED 1/ }).click();
         await expect(originalAi).toHaveValue('VESSEL: SYNTHETIC 1 → UNAPPLIED AI VESSEL');
         await closeReport.click();
+        // A report filed directly after AI FIX has the same revision as the request.
+        state.reports[0].sourceRevision = state.reports[0].originalAi.input.sourceRevision;
+        await region.getByRole('button', { name: /SUBMITTED 1/ }).click();
+        await expect(originalAi).toHaveValue('UNAPPLIED AI VESSEL / SG 20 OCT / *RMK 200 MT* / VLSFO 500 MT / *COQ REQUIRED*');
+        await closeReport.click();
         await region.getByRole('button', { name: 'REVIEWED REPORTS', exact: true }).click();
         await expect(region.getByRole('region', { name: 'REVIEWED', exact: true })).toContainText('NO PARSER REPORTS.');
         await region.getByRole('button', { name: /SUBMITTED 2/ }).click(); await expect(detail.locator('[aria-label="Original AI result"]')).toContainText('PROVIDER TIMEOUT'); await detail.locator('[aria-label="Original AI result"]').scrollIntoViewIfNeeded(); await shot('failed-original-ai');

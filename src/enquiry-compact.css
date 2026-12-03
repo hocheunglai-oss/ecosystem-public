@@ -15,10 +15,10 @@
 .workspace-window .center-incoming-open { display: block; min-width: 0; padding: 9px; }
 .workspace-window .center-queue-summary { display: flex; align-items: baseline; gap: 5px; min-width: 0; color: var(--ui-muted); }
 .workspace-window .center-queue-summary > strong { color: var(--ui-ink); font-size: var(--ui-text-label); }
-.workspace-window .center-queue-confirmed .center-queue-summary { white-space: nowrap; font-size: var(--ui-text-meta); }
-.workspace-window .center-queue-confirmed .center-queue-summary > :is(strong, span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.workspace-window .center-queue-confirmed .center-queue-summary { flex-wrap: wrap; font-size: var(--ui-text-meta); }
+.workspace-window .center-queue-confirmed .center-queue-summary > :is(strong, span) { min-width: 0; overflow-wrap: anywhere; }
 .workspace-window .center-queue-confirmed .center-queue-summary > :not(:first-child)::before { content: '·'; margin-inline-end: 5px; }
-.workspace-window .center-queue-confirmed .center-queue-summary > .center-queue-status { flex-shrink: 0; }
+.workspace-window .center-queue-confirmed .center-queue-summary > :is(.center-queue-status, time) { flex-shrink: 0; }
 .workspace-window .center-queue-confirmed .center-queue-context { max-inline-size: 42%; }
 .workspace-window .center-queue-confirmed button .center-queue-context { flex-shrink: 0; }
 #root .workspace-window .center-queue-new .center-incoming-row { background: var(--ui-raised); border-inline-start: 3px solid var(--ui-focus); }
@@ -66,7 +66,6 @@
 @media(max-width:430px) {
   .workspace-window .center-queue-confirmed .center-queue-summary { gap: 3px; }
   .workspace-window .center-queue-confirmed .center-queue-summary > :not(:first-child)::before { margin-inline-end: 2px; }
-  .workspace-window .center-queue-confirmed .center-queue-summary > time { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media(max-width:360px) {
   .workspace-window .center-incoming { margin-inline: -8px; }

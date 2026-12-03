@@ -125,11 +125,12 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No page overflow');await shot('enquiry');
       await dialog.getByRole('combobox',{name:'Buyer',exact:true}).fill('ASTER');await dialog.getByRole('option',{name:'ASTER OCEAN NAVIGATION PTE LTD',exact:true}).click();await dialog.getByRole('button',{name:'Confirm',exact:true}).click();await expect(page.getByRole('status')).toHaveText('Enquiry confirmed.');assert.deepEqual(state.imports,[],'Test confirmation must not attempt a shared import write');
       await page.getByRole('button',{name:'Close workspace',exact:true}).click();
-      await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Administration',exact:true}).click();
-      await page.getByRole('navigation',{name:'Administration',exact:true}).getByRole('button',{name:'Import Activity',exact:true}).click();
+      await page.getByRole('button',{name:'Settings',exact:true}).click();
+      await page.getByRole('navigation',{name:'Settings',exact:true}).getByRole('button',{name:'Parser Reports',exact:true}).click();
       const reports=page.getByRole('region',{name:'Parser reports',exact:true});await expect(reports.getByRole('button',{name:/MANUAL VESSEL/}).first()).toBeVisible();await reports.getByRole('button',{name:/MANUAL VESSEL/}).first().click();
       const detail=page.getByRole('complementary',{name:'Parser report details',exact:true});await expect(detail).toContainText(raw);await detail.locator('.parser-source').first().scrollIntoViewIfNeeded();await shot('reports');await detail.locator('.parser-report-diff section').nth(1).scrollIntoViewIfNeeded();await shot('report-values');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No report page overflow');
+      await page.getByRole('dialog',{name:'PARSER REPORT',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
       await page.getByRole('button',{name:'Close workspace',exact:true}).click();await page.getByRole('button',{name:'Sign out',exact:true}).click();await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'AI FIX',exact:true})).toHaveCount(0);await expect(page.getByRole('region',{name:'Parser reports',exact:true})).toHaveCount(0);await shot('signed-out');assert.deepEqual(errors,[]);
       results.push({engine,width,theme,passed:true,checks:['source cautions retained after AI apply','manual protection reset on new raw','report blocked until AI settled','manual fields','validated apply','explicit apply','stale field result','stale source result','report lineage','admin report review']});console.log(`PASS ${engine} ${width} ${theme}`);
     }catch(error){await shot('failure').catch(()=>{});throw error;}finally{await context.close();}

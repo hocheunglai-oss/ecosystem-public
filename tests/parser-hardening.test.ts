@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseEnquiry, formatEnquiry, formatEnquiryEta, retainEnquiryEtaYears, reviewEnquiryEta, compareEnquiryPreview, enquirySourceWarnings } from '../src/lib/parser';
+import { acknowledgeEnquiryCautions, parseEnquiry, formatEnquiry, formatEnquiryEta, retainEnquiryEtaYears, reviewEnquiryEta, compareEnquiryPreview, enquirySourceWarnings } from '../src/lib/parser';
 import { captureParserSnapshot, reviewSavedEnquiryEta } from '../src/lib/parserCapture';
 const companies = [{ id: 'alpha', name: 'Alpha Shipping Ltd', aliases: ['ALPHA SHIPPING'] }, { id: 'beta', name: 'Beta Shipping Ltd', aliases: ['BETA'] }];
 const ports = [{ id: 'sg', name: 'Singapore', code: 'SGSIN' }, { id: 'rotterdam', name: 'Rotterdam', code: 'NLRTM' }];
@@ -191,13 +191,19 @@ test('RMK and viscosity source cautions remain visible without inventing product
   assert.deepEqual(enquirySourceWarnings(source), []);
 });
 
-test('explicit RMK and viscosity selections retain source cautions and MT quantities', () => {
+test('conflicting viscosities stay unselected and selecting a spec clears only its caution', () => {
   const actual = parse(source.replace('VLSFO: 450 MT', 'RMK380: 300 MT\nVLSFO: 450 MT 120 CST MAX / 180 CST MAX'));
   assert.equal(actual.rmk, true);
   assert.equal(actual.hsfo, '300');
   assert.equal(actual.vlsfo, '450');
-  assert.deepEqual(actual.vlsfoMaxRemarks, ['120cst max', '180cst max']);
+  assert.deepEqual(actual.vlsfoMaxRemarks, []);
   assert.ok(actual.warnings.some(warning => /^WARNING: 120 \/ 180 \/ RMK spotted/.test(warning)));
+  const original = enquirySourceWarnings('120 / 180 / RMK / CBM', true);
+  assert.match(acknowledgeEnquiryCautions(original, false, ['180cst max'])[0], /^WARNING: 120 \/ RMK spotted/);
+  const reviewed = acknowledgeEnquiryCautions(original, true, ['120cst max']);
+  assert.match(reviewed[0], /^WARNING: 180 spotted/);
+  assert.equal(reviewed[1], original[1]);
+  assert.deepEqual(acknowledgeEnquiryCautions(enquirySourceWarnings('180'), false, ['180cst max']), []);
 });
 
 test('CBM cautions survive unit-only lines and compact quantities without silent MT conversion', () => {

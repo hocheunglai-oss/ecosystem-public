@@ -13,12 +13,14 @@
 .main-search-results small { grid-column: 2; color: var(--ui-muted); font-size: 10px; overflow-wrap: anywhere; }
 .main-search-type { grid-row: span 2; color: var(--ui-muted); font-size: 9px; padding-top: 2px; }
 .main-search-results > p { font-size: 12px; padding: 10px 12px; margin: 0; }
-.launcher-menu > .launcher-menu-row { display: flex; width: 100%; align-items: stretch; border: 1px solid #ffffff35; border-radius: 2px; background: #183b50ed; color: #fff; opacity: 0; transform: translateY(-8px); transition: opacity .25s, transform .25s, background .2s; }
+.launcher-menu > .launcher-menu-row { --launcher-inline-padding: 18px; --launcher-count-target: 32px; display: grid; width: 100%; align-items: stretch; border: 1px solid #ffffff35; border-radius: 2px; background: #183b50ed; color: #fff; opacity: 0; transform: translateY(-8px); transition: opacity .25s, transform .25s, background .2s; }
 .launcher-menu > .launcher-menu-row:first-child { margin-top: 6px; }
 .is-open .launcher-menu > .launcher-menu-row { opacity: 1; transform: none; transition-delay: calc(var(--item) * 35ms); }
-.launcher-menu-row > .launcher-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 1; min-width: 0; min-height: 48px; padding: 14px 18px; text-align: left; background: transparent; color: inherit; border: 0; font-size: .87rem; }
+.launcher-menu-row > .launcher-link { grid-area: 1 / 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: 48px; padding: 14px var(--launcher-inline-padding); text-align: left; background: transparent; color: inherit; border: 0; font-size: .87rem; }
 .launcher-menu-row > .launcher-link > svg { flex-shrink: 0; opacity: .75; }
-.launcher-menu-row > button:hover { background: #31566de6; }
-.launcher-menu-row > .launcher-count { align-self: center; flex-shrink: 0; margin-right: 10px; min-width: 26px; height: 26px; padding: 0 5px; color: #ddf7ad; background: #172e3e; border: 1px solid #b8df8780; border-radius: 4px; font-size: 11px; font-weight: 700; }
+.launcher-menu-row > .launcher-link:hover { background: #31566de6; }
+.launcher-menu-row:has(> .launcher-count) > .launcher-link > span { padding-inline-end: var(--launcher-count-target); overflow-wrap: anywhere; }
+.launcher-menu-row > .launcher-count { grid-area: 1 / 1; place-self: center end; z-index: 1; display: grid; place-items: center; margin-inline-end: calc(var(--launcher-inline-padding) + 21px); inline-size: var(--launcher-count-target); block-size: var(--launcher-count-target); padding: 0; border: 0; border-radius: var(--ui-radius-control); background: transparent; }
 .enquiry-unread-filter { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 12px; font-size: 11px; }
-@media (pointer: coarse) { .main-search-field { min-height: 46px; } .main-search-field input { font-size: 16px; } .main-search-results > button { min-height: 56px; } .launcher-menu-row > .launcher-count { min-width: 44px; min-height: 44px; margin-right: 3px; } }
+@media (pointer: coarse) { .main-search-field { min-height: 46px; } .main-search-field input { font-size: 16px; } .main-search-results > button { min-height: 56px; } .launcher-menu > .launcher-menu-row { --launcher-count-target: 44px; } }
+:root[data-interface="mobile"] .launcher-menu > .launcher-menu-row { --launcher-count-target: 44px; }

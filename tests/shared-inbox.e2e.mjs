@@ -167,6 +167,20 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await expect(page.locator('.inbox-count')).toHaveText('53'); await expect(inbox).not.toContainText('(demo)'); await expect(inbox).not.toContainText('LEGACY PRIVATE MESSAGE');
       await shot('stage-one-notifications');
       await inbox.getByRole('button', { name: 'Close notifications', exact: true }).click();
+      const workspaceNav = page.getByRole('navigation', { name: 'Workspace navigation' });
+      const trading = workspaceNav.getByRole('button', { name: 'Trading', exact: true });
+      await trading.click();
+      const count = workspaceNav.getByRole('button', { name: '53 unread enquiries', exact: true });
+      await expect(count.locator('.notification-count-chip')).toHaveCSS('background-color', await page.locator('.inbox-count').evaluate(el => getComputedStyle(el).backgroundColor));
+      const [badge, enquiryArrow, fixtureArrow] = await Promise.all([
+        count.boundingBox(),
+        workspaceNav.getByRole('button', { name: 'Enquiries', exact: true }).locator('svg').boundingBox(),
+        workspaceNav.getByRole('button', { name: 'Fixtures', exact: true }).locator('svg').boundingBox(),
+      ]);
+      assert.ok(badge && enquiryArrow && fixtureArrow && badge.x + badge.width <= enquiryArrow.x && Math.abs(enquiryArrow.x - fixtureArrow.x) < 1, 'Unread badge sits left of the aligned arrows');
+      if (width <= 390) assert.ok(badge.height >= 43.99 && badge.width >= 43.99, `Unread button has a 44px touch target: ${badge.width}×${badge.height}`);
+      await shot('launcher-notification');
+      await trading.click();
       const banner = page.getByRole('complementary', { name: 'New enquiry', exact: true });
       await expect(banner).toContainText('FIXTURE 53');
       const accountCard = page.getByRole('complementary', { name: 'Your dashboard', exact: true });

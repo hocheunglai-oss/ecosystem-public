@@ -86,6 +86,23 @@ const buyerLabelPattern = /^\s*(?:\d+\s*[).:-]\s*)?(?:buyer|client|for\s+account
 const portLabelPattern = /^\s*(?:[-•*=]\s*\.?\s*)?(?:\d+\s*[).:-]\s*)?(?:port|position|location|demand\s+port|at\s*[:：]|bunker(?:ing)?\s*(?:port|location|place)|refuell?ing\s*(?:port|location|place)|port\s+of\s+(?:call|delivery|supply)|delivery\s+(?:port|place|location)|place\s+of\s+(?:supply|delivery)|loading\s+port|discharging\s+port|加油港口|港口|地点|地點)/i
 export const specialEnquiryRemarks = ['COQ REQUIRED', '30D QUALITY TIME BAR', 'BIMCO TERMS'] as const
 export const enquiryViscosities = ['80cst min', '80cst max', '120cst max', '180cst max'] as const
+const viscosityPattern = /\b(80|120|180)\s*cst\s*(min|max)\b/gi
+
+function explicitViscosities(text: string) {
+  const found = Array.from(text.matchAll(viscosityPattern), match => `${match[1]}cst ${match[2].toLowerCase()}`)
+  return enquiryViscosities.filter(term => found.includes(term))
+}
+
+export function acknowledgeEnquiryCautions(warnings: string[], rmk: boolean, viscosity: readonly string[]) {
+  const selected = viscosity.length === 1 ? viscosity[0].split('cst')[0] : undefined
+  return warnings.flatMap(warning => {
+    const terms = /^WARNING: ((?:80|120|180|RMK)(?: \/ (?:80|120|180|RMK))*) spotted\./.exec(warning)?.[1].split(' / ')
+    if (!terms || warning !== formatSpcCautionWarning(terms)) return [warning]
+    const remaining = terms.filter(term => term !== selected && !(term === 'RMK' && rmk))
+    return remaining.length ? [formatSpcCautionWarning(remaining)] : []
+  })
+}
+
 const monthNames = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const monthToken = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
 
@@ -288,6 +305,7 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
     .replace(/\b(\d[\d,.]*)\s*(?:MTS?|metric\s+tonnes?)\b\s*(?:-|~|to|\/)\s*(?=\d[\d,.]*\s*(?:MTS?|metric\s+tonnes?)\b)/gi, '$1-')
     // ISO identifiers/editions are specifications and cannot supply a fuel amount.
     .replace(/\bISO\s*8217(?:\s*[:\-]?\s*(?:19|20)\d{2})?\b/gi, ' ')
+    .replace(viscosityPattern, ' ')
     .replace(flowRatePattern, ' ')
   const spcQuantities = quantitySource === source ? spc : parseSpcEnquiryText(quantitySource)
   const quantitySegments = quantitySource.split(/\n|\s+\/\s+/)
@@ -326,18 +344,10 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
   const schedule = reviewedEta(source, spc.eta)
   warnings.push(...schedule.warnings)
   if (!schedule.eta && !schedule.warnings.length) warnings.push('Add the delivery window.')
-  const explicitRemarks = Array.from(source.matchAll(/^\s*(?:remarks?|notes?)\s*[:=]\s*(.+)$/gim), match => match[1])
-  for (const term of specialEnquiryRemarks) {
-    if (source.toUpperCase().includes(term) && !explicitRemarks.join(' / ').toUpperCase().includes(term)) explicitRemarks.push(term)
-  }
-  const remarks = stripCommercialDetails(explicitRemarks.join(' / '))
-  const rmk = quantityLines.some(line => /\brmk(?:\s*\d{2,3})?\b/i.test(line) &&
+  const rmk = Boolean(fields.hsfo) && quantityLines.some(line => /\brmk(?:\s*\d{2,3})?\b/i.test(line) &&
     (/^\s*(?:(?:product|grade)\s*[:=]\s*)?rmk(?:\s*\d{2,3})?\s*(?:[:=]|\d|$)/i.test(line) ||
       Boolean(parseProductQuantity(spcFuelInputValue(parseSpcEnquiryText(line).hsfo, 'hsfo')))))
-  const vlsfoMaxRemarks = ['80cst min', '120cst max', '180cst max'].filter(remark => {
-    const [viscosity, bound] = remark.split(' ')
-    return new RegExp(`\\b${viscosity.replace('cst', '\\s*cst')}\\s*${bound}\\b`, 'i').test(source)
-  })
+  const viscosity = explicitViscosities(source)
   const complete = Boolean(guess.vesselName && guess.imo && buyer && port && products.length && schedule.eta)
   return {
     vessel: guess.vesselName,
@@ -347,9 +357,9 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
     portId: port?.id || '',
     eta: schedule.eta,
     ...fields,
-    remarks,
+    remarks: '',
     rmk,
-    vlsfoMaxRemarks,
+    vlsfoMaxRemarks: fields.vlsfo && viscosity.length === 1 ? viscosity : [],
     products,
     grade,
     quantity,
@@ -380,7 +390,7 @@ export function compareEnquiryPreview(
   }).sort().join('|')
   if (quantities(actual.products) !== quantities(expected.products)) differences.push('Products')
   if ((expected.rmk !== undefined && actual.rmk !== expected.rmk) ||
-    (expected.vlsfoMaxRemarks !== undefined && [...actual.vlsfoMaxRemarks].sort().join('|') !== [...expected.vlsfoMaxRemarks].sort().join('|'))) differences.push('Specs')
+    (expected.vlsfoMaxRemarks !== undefined && explicitViscosities(previewText).join('|') !== expected.vlsfoMaxRemarks.join('|'))) differences.push('Specs')
   if (expected.eta !== undefined) {
     const expectedDate = reviewEnquiryEta(expected.eta).eta
     const expectedYears = expectedDate.match(yearPattern) ?? []
@@ -413,22 +423,24 @@ export function formatEnquiry(fields: ProductFields & {
   const imo = stripCommercialDetails(fields.imo)
   const port = stripCommercialDetails(fields.portName)
   const eta = formatEnquiryEta(fields.eta)
+  const viscosity = fields.vlsfoMaxRemarks?.length === 1
+    ? enquiryViscosities.find(option => option === fields.vlsfoMaxRemarks![0]) : undefined
   const fuel = fuelKeys.flatMap(key => {
     const value = quantities[key]
     if (!value) return []
     const grade = key === 'hsfo' && fields.rmk ? 'RMK' : key.toUpperCase()
     const amount = value.split('-').map(bound => Number(bound).toLocaleString('en-US', { maximumFractionDigits: 20 })).join('-')
-    const label = grade + ' ' + amount + ' MT'
+    const spec = key === 'vlsfo' && viscosity ? ' *' + viscosity.toUpperCase() + '*' : ''
+    const label = grade + spec + ' ' + amount + ' MT'
     return [key === 'hsfo' ? '*' + label + '*' : label]
   })
-  const viscosity = enquiryViscosities.filter(option => fields.vlsfoMaxRemarks?.includes(option))
-  const remarks = stripCommercialDetails(fields.remarks || '').split(/\s+\/\s+|\n/).filter(Boolean).filter(term => !viscosity.some(option => option === term.trim().toLowerCase())).map(term => term.toUpperCase())
+  const remarks = stripCommercialDetails(fields.remarks || '').split(/\s+\/\s+|\n/).filter(Boolean)
+    .filter(term => !quantities.vlsfo || term.trim().toLowerCase() !== viscosity).map(term => term.toUpperCase())
   if (fields.bimco && !remarks.includes('BIMCO TERMS')) remarks.push('BIMCO TERMS')
   const segments = [
     imo ? vessel + ' (' + imo + ')' : vessel,
     (port ? normalizeSpcPort(port) : '[CONFIRM PORT]') + ' ' + (eta || '[CONFIRM DATES]'),
     ...(fuel.length ? fuel : ['[CONFIRM QUANTITY]']),
-    ...viscosity.map(term => '*' + term.toUpperCase() + '*'),
     ...remarks.map(term => specialEnquiryRemarks.some(option => option === term) ? '*' + term + '*' : term),
   ]
   return segments.join(' / ')

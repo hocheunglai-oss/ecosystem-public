@@ -16,6 +16,8 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 function outgoingText(job: Delivery): string {
+  if (job.viscosity.length > 1 || job.viscosity.length && !job.products.some(product => product.grade === 'VLSFO'))
+    throw new ApiError(422, 'Review the VLSFO viscosity.');
   // Limit the device to the reviewed operational fields. The private source,
   // buyer and free-form notes stay private, including when the format is edited.
   const message = formatEnquiry({ vessel: job.vessel.replace(/\s+/g, ' '), imo: job.imo, eta: job.eta.replace(/\s+/g, ' '),

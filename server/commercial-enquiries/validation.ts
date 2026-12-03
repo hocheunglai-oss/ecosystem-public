@@ -1,11 +1,10 @@
 import { buyerLostReasons, type BuyerLostReason, type CommercialEnquiryDecision, type CommercialEnquiryMutation, type CommercialEnquiryQuery, type CommercialProduct } from '../../shared/commercialEnquiries.ts';
-import { reviewEnquiryEta } from '../../src/lib/parser.ts';
+import { enquiryViscosities, reviewEnquiryEta } from '../../src/lib/parser.ts';
 import { parseProductQuantity } from '../../shared/productQuantity.ts';
 import { supplierPortById } from '../../shared/supplierPorts.ts';
 import { snapshot } from '../parser/validation.ts';
 import { ApiError } from '../auth/validation.ts';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const viscosity = ['80cst min', '80cst max', '120cst max', '180cst max'];
 function fail(): never { throw new ApiError(400, 'Invalid enquiry request.'); }
 function object(value: unknown, keys: string[]): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== keys.length || Object.keys(value).some(key => !keys.includes(key))) return fail();
@@ -24,7 +23,7 @@ export function commercialMutation(value: unknown): CommercialEnquiryMutation {
   const source = object(v.source, ['rawText','parsed','parserVersion','inboxId']);
   const r = object(v.reviewed, ['vessel','imo','eta','portId','buyerText','buyerId','products','remarks','rmk','viscosity','formattedText','warnings']);
   if (r.portId !== null && !supplierPortById(text(r.portId, 100, 1))) return fail();
-  if (r.buyerId !== null || typeof r.rmk !== 'boolean' || !Array.isArray(r.viscosity) || r.viscosity.length > 4 || new Set(r.viscosity).size !== r.viscosity.length || r.viscosity.some(item => !viscosity.includes(item))) return fail();
+  if (r.buyerId !== null || typeof r.rmk !== 'boolean' || !Array.isArray(r.viscosity) || r.viscosity.length > enquiryViscosities.length || new Set(r.viscosity).size !== r.viscosity.length || r.viscosity.some(item => !enquiryViscosities.includes(item))) return fail();
   if (!Array.isArray(r.products) || r.products.length > 3) return fail();
   const products = r.products.map(item => {
     const p = object(item, ['grade','quantityText']);
@@ -36,6 +35,8 @@ export function commercialMutation(value: unknown): CommercialEnquiryMutation {
     buyerText:r.buyerText === null ? null : text(r.buyerText,500),products,remarks:text(r.remarks,3000),rmk:r.rmk,
     viscosity:r.viscosity as string[],formattedText:text(r.formattedText,20000),warnings:warnings(r.warnings)};
   if (v.action !== 'save') {
+    if (reviewed.viscosity.length > 1) throw new ApiError(400, 'Select one VLSFO viscosity.');
+    if (reviewed.viscosity.length && !products.some(product => product.grade === 'VLSFO')) throw new ApiError(400, 'Confirm the VLSFO quantity in MT.');
     if (!reviewEnquiryEta(reviewed.eta).eta) throw new ApiError(400, 'Check the delivery dates.');
     if (!reviewed.portId || !reviewed.vessel.trim() || !reviewed.eta.trim() || !reviewed.formattedText.trim() || !products.length || (reviewed.imo && !/^[0-9]{7}$/.test(reviewed.imo))) return fail();
     for (const p of products) {

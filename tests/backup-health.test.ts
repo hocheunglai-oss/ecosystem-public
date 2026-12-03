@@ -181,7 +181,7 @@ test('ten-minute cache coalesces calls but freshness uses the current time', asy
   assert.equal(f.paths.length,4);assert.deepEqual(states(first),['healthy','healthy']);
   first[0].status='unavailable';assert.equal(second[0].status,'healthy');
   time+=120_000;
-  assert.deepEqual(states(await observer(true)),['unavailable','unavailable']);
+  assert.deepEqual(states(await observer(true)),['unknown','unknown']);
   assert.equal(f.paths.length,4,'Cached evidence must still expire at 36 hours');
   time=initial+600_000;await observer(true);assert.equal(f.paths.length,8);
 });
@@ -192,11 +192,12 @@ test('late same-Hong-Kong-night retries cannot extend the snapshot freshness bou
   const checkedAt=Date.UTC(2026,9,21,4,1); // 36 hours and one minute after that HK date began.
   const results=await Promise.all([early,retry].map(f=>createBackupHealthObserver({fetchImpl:f.fetchImpl,now:()=>checkedAt})(true)));
   for(const result of results) {
-    assert.deepEqual(states(result),['unavailable','unavailable']);
+    assert.deepEqual(states(result),['unknown','unknown']);
+    assert.match(result[0].detail,/SNAPSHOT FRESHNESS WITHIN 36 HOURS IS UNCONFIRMED/);
     assert.equal(result[0].metrics?.backupDate,'2026-10-20');
   }
   assert.notEqual(results[0][0].metrics?.copyVerifiedAt,results[1][0].metrics?.copyVerifiedAt);
-  // Even a successful late retry cannot stay healthy through a second missed night.
+  // Recent copy verification leaves the snapshot age unknown. Once verification also ages out, the check is unavailable.
   assert.deepEqual(states(await createBackupHealthObserver({fetchImpl:retry.fetchImpl,now:()=>Date.UTC(2026,9,21,20)})(true)),['unavailable','unavailable']);
 });
 

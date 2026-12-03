@@ -1,7 +1,7 @@
-import { parseEnquiryWorksheetGuess } from '../vendor/fcuno/lib/enquiryWorksheetParser.ts'
+import { isEnquiryBuyerLabel, isEnquiryPortLabel, parseEnquiryWorksheetGuess } from '../vendor/fcuno/lib/enquiryWorksheetParser.ts'
 import { normalizeIndexedEnquiryPort, normalizePortKey } from '../vendor/fcuno/lib/enquiryPortIndex.ts'
 import { normalizeSpcPort, parseSpcEnquiryText, spcFuelInputValue } from '../vendor/fcuno/lib/spcEnquiryText.ts'
-import { detectAttentionTerms, detectSpcCautionTerms, formatSpcCautionWarning } from '../vendor/fcuno/lib/enquiryShortener.ts'
+import { detectAttentionTerms, detectSpcCautionTerms, formatSpcCautionWarning, normalizeRepeatedMassRanges } from '../vendor/fcuno/lib/enquiryShortener.ts'
 import { parseProductQuantity } from '../../shared/productQuantity.ts'
 import type { EnquiryProduct } from './model.ts'
 
@@ -35,6 +35,8 @@ const cleanKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '
 const gradePattern = /\b(VLSFO|VSLFO|LSMFO|LSFO|HSFO|HFO|IFO|RMK|LSMGO|MGO|DMA|DMB|MDO|LSGO)\b/gi
 const canonicalGrade = (value: string) => /^(?:VLSFO|VSLFO|LSMFO|LSFO)$/i.test(value)
   ? 'VLSFO' : /^(?:HSFO|HFO|IFO|RMK)$/i.test(value) ? 'HSFO' : 'LSMGO'
+const gradesIn = (text: string) => Array.from(text.matchAll(gradePattern), match => canonicalGrade(match[1]))
+const directoryKey = (matches: { id: string }[], key: string) => matches.length === 1 ? `id:${matches[0].id}` : `text:${key}`
 const unsupportedUnitPattern = /(?<![A-Za-z])(?:c\s*\.?\s*b\s*\.?\s*m|m3|m³|k\s*\.?\s*l|kg|kilograms?|lit(?:er|re)s?|bbls?|barrels?|gallons?)(?![A-Za-z0-9])/i
 const flowRatePattern = new RegExp('\\b\\d[\\d,.]*(?:\\s*[-~]\\s*\\d[\\d,.]*)?\\s*(?:' +
   unsupportedUnitPattern.source + '|mts?)\\s*(?:/|\\bper\\b)\\s*(?:h|hrs?|hours?|mins?|minutes?)\\b', 'gi')
@@ -82,8 +84,6 @@ export function stripCommercialDetails(value: string): string {
     .filter(Boolean).join('\n')
 }
 
-const buyerLabelPattern = /^\s*(?:\d+\s*[).:-]\s*)?(?:buyer|client|for\s+account(?:\s+of)?|account(?:\s+name)?|for\s+a\/?c(?:\s+of)?|a\/?c|acct|for\s+acct(?:\s+of)?)\b/i
-const portLabelPattern = /^\s*(?:[-•*=]\s*\.?\s*)?(?:\d+\s*[).:-]\s*)?(?:port|position|location|demand\s+port|at\s*[:：]|bunker(?:ing)?\s*(?:port|location|place)|refuell?ing\s*(?:port|location|place)|port\s+of\s+(?:call|delivery|supply)|delivery\s+(?:port|place|location)|place\s+of\s+(?:supply|delivery)|loading\s+port|discharging\s+port|加油港口|港口|地点|地點)/i
 export const specialEnquiryRemarks = ['COQ REQUIRED', '30D QUALITY TIME BAR', 'BIMCO TERMS'] as const
 export const enquiryViscosities = ['80cst min', '80cst max', '120cst max', '180cst max'] as const
 const viscosityPattern = /\b(80|120|180)\s*cst\s*(min|max)\b/gi
@@ -149,15 +149,20 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
   const explicitMonth = namedMonth || /\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b|\b\d{1,2}[./]\d{1,2}\b|\b\d{1,2}-\d{1,2}-\d{4}\b|\d\s*[月월]/.test(context)
   if ((parsedEta || /\d/.test(context)) && !explicitMonth) warnings.push('The delivery month is missing. Confirm the full delivery dates.')
   // Date punctuation does not establish a sender's day/month convention.
-  const numeric = /(?<![\d./-])(\d{1,2})[./-](\d{1,2})(?:[./-](\d{4}))?(?![\d./])/g
+  const numeric = /(?<![\d./-])(\d{1,2})[./-](\d{1,2})(?:[./-](\d{4}|\d{2}))?(?![\d./])/g
+  const numericEndpoints: { day: number; month: number; year: number }[] = []
   for (const match of context.matchAll(numeric)) {
+    const first = Number(match[1]), second = Number(match[2])
+    if (match[3]) {
+      const monthFirst = second > 12 && first <= 12
+      numericEndpoints.push({ day: monthFirst ? second : first, month: monthFirst ? first : second,
+        year: Number(match[3]) + (match[3].length === 2 ? 2000 : 0) })
+    }
     const after = context.slice((match.index ?? 0) + match[0].length)
     if (new RegExp(`^\\s*(?:of\\s+)?${monthToken}\\b`, 'i').test(after)) continue
     if (new RegExp('\\b' + monthToken + '\\s*$', 'i').test(context.slice(0, match.index))) continue
-    const first = Number(match[1]), second = Number(match[2])
     if (first !== second && first >= 1 && first <= 12 && second >= 1 && second <= 12) {
       warnings.push('The numeric delivery date is ambiguous. Use a month name and confirm the dates.')
-      break
     }
   }
   // A full starting date with a bare end day can conceal a missing month or year.
@@ -183,14 +188,10 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
   }
   const isoEndpoints = Array.from(context.matchAll(/\b([1-9]\d{3})[./-](\d{1,2})[./-](\d{1,2})\b/g), match =>
     ({ year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) }))
-  dates.push(...isoEndpoints)
-  for (const match of context.matchAll(/(?<![\d./-])(\d{1,2})[./-](\d{1,2})[./-]([1-9]\d{3})\b/g)) {
-    const first = Number(match[1]), second = Number(match[2])
-    dates.push({ day: first > 12 || second <= 12 ? first : second, month: first > 12 || second <= 12 ? second : first, year: Number(match[3]) })
-  }
+  dates.push(...isoEndpoints, ...numericEndpoints)
   for (const match of context.matchAll(/(?:([1-9]\d{3})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/g)) dates.push({ year: match[1] ? Number(match[1]) : undefined, month: Number(match[2]), day: Number(match[3]) })
   const years = [...new Set(dates.flatMap(date => date.year ? [date.year] : []))]
-  const endpoints = namedEndpoints.length ? namedEndpoints : isoEndpoints
+  const endpoints = namedEndpoints.length ? namedEndpoints : isoEndpoints.length ? isoEndpoints : numericEndpoints
   if (endpoints.length === 2 && !/\bor\b/i.test(context)) {
     const [first, last] = endpoints
     if (first.year && last.year && Date.UTC(last.year, last.month - 1, last.day) < Date.UTC(first.year, first.month - 1, first.day)) {
@@ -264,45 +265,39 @@ export function enquiryVesselName(raw: string) {
 /** Uses the FCUNO/SPC parsers locally; it never sends enquiries or fetches credit. */
 export function parseEnquiry(raw: string, companies: ParserCompany[], ports: ParserPort[]): ParsedEnquiry {
   const source = String(raw || '').replace(/[–—−]/g, '-').replace(/\r\n?/g, '\n').replace(/\*([^*\n]+)\*/g, '$1')
-  const guess = parseEnquiryWorksheetGuess(source, { detectBuyer: true, portNames: ports.map(port => port.name) })
+  const portNames = ports.map(port => port.name)
+  const guess = parseEnquiryWorksheetGuess(source, { detectBuyer: true, portNames })
   const spc = parseSpcEnquiryText(source)
   const warnings = [...guess.warnings]
   const lines = source.split('\n')
-  const explicitBuyers = [...new Set(lines.flatMap((line, index) => buyerLabelPattern.test(line)
+  const explicitBuyers = [...new Set(lines.flatMap((line, index) => isEnquiryBuyerLabel(line)
     ? [parseEnquiryWorksheetGuess([line, lines[index + 1] || ''].join('\n'), { detectBuyer: true }).buyer].filter(Boolean) : []).map(cleanKey))]
   const buyerKey = cleanKey(guess.buyer)
   const matchBuyer = (key: string) => companies.filter(company => [company.name, ...company.aliases].some(alias => cleanKey(alias) === key))
   // A company name in a signature, vessel name or forwarded address is not buyer evidence.
   const candidates = buyerKey && explicitBuyers.length ? matchBuyer(buyerKey) : []
-  const resolvedBuyerKeys = explicitBuyers.map(key => { const matches = matchBuyer(key); return matches.length === 1 ? `id:${matches[0].id}` : `text:${key}` })
+  const resolvedBuyerKeys = explicitBuyers.map(key => directoryKey(matchBuyer(key), key))
   const conflictingBuyer = new Set(resolvedBuyerKeys).size > 1
   const buyer = candidates.length === 1 && !conflictingBuyer ? candidates[0] : undefined
   if (candidates.length > 1 || conflictingBuyer) warnings.push('Several companies match this buyer. Select the legal entity manually.')
   else if (!buyer) warnings.push('Buyer is not matched. Select an entity or request a new customer.')
 
-  const canonicalPortKey = (value: string) => normalizeIndexedEnquiryPort(value, {
-    portNames: ports.map(port => port.name), includeShortAliases: true,
-  }) || normalizePortKey(value)
+  const canonicalPortKey = (value: string) => normalizeIndexedEnquiryPort(value, { portNames, includeShortAliases: true }) || normalizePortKey(value)
+  const matchPort = (key: string) => ports.filter(port => [port.name, port.code].some(value => canonicalPortKey(value) === key))
   const portKey = canonicalPortKey(guess.port)
-  const portMatches = portKey ? ports.filter(port => [port.name, port.code].some(value => canonicalPortKey(value) === portKey)) : []
-  const explicitPorts = lines.flatMap((line, index) => portLabelPattern.test(line)
-    ? [parseEnquiryWorksheetGuess([line, lines[index + 1] || ''].join('\n'), { detectBuyer: false, portNames: ports.map(item => item.name) }).port].filter(Boolean) : [])
-  const conflictingPort = new Set(explicitPorts.map(value => {
-    const key = canonicalPortKey(value)
-    const matches = ports.filter(item => [item.name, item.code].some(alias => canonicalPortKey(alias) === key))
-    return matches.length === 1 ? `id:${matches[0].id}` : `text:${key}`
-  })).size > 1
+  const portMatches = portKey ? matchPort(portKey) : []
+  const explicitPorts = lines.flatMap((line, index) => isEnquiryPortLabel(line)
+    ? [parseEnquiryWorksheetGuess([line, lines[index + 1] || ''].join('\n'), { detectBuyer: false, portNames }).port].filter(Boolean) : [])
+  const conflictingPort = new Set(explicitPorts.map(canonicalPortKey).map(key => directoryKey(matchPort(key), key))).size > 1
   const port = portMatches.length === 1 && !conflictingPort ? portMatches[0] : undefined
   if (conflictingPort) warnings.push('Several delivery ports are specified. Select the delivery port manually.')
   if (!port) warnings.push(guess.port ? `Port “${guess.port}” needs manual selection.` : 'Select the delivery port.')
 
   const fields = { hsfo: '', vlsfo: '', lsmgo: '' }
-  const mentionedGrades = [...new Set(Array.from(source.matchAll(gradePattern), match => canonicalGrade(match[1])))]
-  const quantitySource = source
+  const mentionedGrades = [...new Set(gradesIn(source))]
+  const quantitySource = normalizeRepeatedMassRanges(source
     .replace(/(\d[\d,.]*)\s+\/\s+(?=\d)/g, (match, value: string, index: number) =>
-      (new RegExp(`${monthToken}\\s*$`, 'i').test(source.slice(0, index)) || /\b\d{4}[./-]\d{1,2}[./-]$/.test(source.slice(0, index))) ? match : `${value}-`)
-    // The SPC core expects a shared unit after both endpoints of a mass range.
-    .replace(/\b(\d[\d,.]*)\s*(?:MTS?|metric\s+tonnes?)\b\s*(?:-|~|to|\/)\s*(?=\d[\d,.]*\s*(?:MTS?|metric\s+tonnes?)\b)/gi, '$1-')
+      (new RegExp(`${monthToken}\\s*$`, 'i').test(source.slice(0, index)) || /\b\d{4}[./-]\d{1,2}[./-]$/.test(source.slice(0, index))) ? match : `${value}-`))
     // ISO identifiers/editions are specifications and cannot supply a fuel amount.
     .replace(/\bISO\s*8217(?:\s*[:\-]?\s*(?:19|20)\d{2})?\b/gi, ' ')
     .replace(viscosityPattern, ' ')
@@ -315,7 +310,7 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
 
   for (const key of fuelKeys) {
     const grade = key.toUpperCase()
-    const related = quantityLines.filter(line => Array.from(line.matchAll(gradePattern), match => canonicalGrade(match[1])).includes(grade as EnquiryProduct['grade']))
+    const related = quantityLines.filter(line => gradesIn(line).includes(grade as EnquiryProduct['grade']))
     // SPC normalizes units and signs, so validate original quantities before accepting its result.
     const negative = related.some(line => Array.from(line.matchAll(/-\s*\d[\d,.]*/g)).some(match => {
       const prefix = line.slice(0, match.index).trim()

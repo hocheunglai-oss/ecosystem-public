@@ -27,13 +27,25 @@ test('company names in signatures or vessel names alone are never legal buyer ma
 });
 
 test('repeated conflicting port fields require selection while repeated aliases retain the same port', () => {
-  for (const second of ['Port: Rotterdam', 'Bunkering port: Rotterdam', '港口: Rotterdam']) {
+  for (const second of ['Port: Rotterdam', 'Bunkering port: Rotterdam', '港口: Rotterdam', 'Supply port: Rotterdam', 'Place: Rotterdam']) {
     const actual = parse(source + '\n' + second);
     assert.equal(actual.portId, '', second);
     assert.ok(actual.warnings.some(warning => warning.includes('Several delivery ports')));
   }
   for (const alias of ['SG', 'Singapore', 'SGSIN']) assert.equal(parse(source + '\nPort: ' + alias).portId, 'sg', alias);
   assert.equal(parse(source.replace('Singapore', 'Singapore or Rotterdam')).portId, '');
+});
+
+test('the shared parser pin recognizes an explicit anchorage but cannot assume a port or confirm an ambiguous short-year ETA', () => {
+  const raw = 'SAMPLE DAWN\nSINGAPORE inner anchorage\n300 mt VLSFO\n30 mt LSMGO\n25th Nov';
+  assert.equal(parse(raw).portId, 'sg');
+  assert.equal(parse(raw.replace('SINGAPORE inner anchorage', 'inner anchorage')).portId, '');
+  const ambiguous = parse(source.replace('15-17 October', '9/12/26'));
+  assert.equal(ambiguous.eta, '');
+  assert.ok(ambiguous.warnings.some(warning => /numeric delivery date is ambiguous/i.test(warning)));
+  assert.equal(parse(source.replace('15-17 October', '19/12/26')).eta, '19 dec 2026');
+  assert.equal(parse(source.replace('15-17 October', '29/02/26')).eta, '');
+  assert.equal(parse(source.replace('15-17 October', '29/02/28')).eta, '29 feb 2028');
 });
 
 test('impossible leap dates and missing or ambiguous date parts cannot confirm an ETA', () => {

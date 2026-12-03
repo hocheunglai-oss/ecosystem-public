@@ -3,9 +3,8 @@ import { ReleaseNotice, useBuyerCreditAvailable } from './ReleaseGate';
 import { ECO_2_RELEASE_NOTICE } from '../shared/ecoRelease';
 import { CreditUsage } from "./CreditUsage";
 import { parserApi } from './lib/parserApi';
-import { isAiParserField, PARSER_VERSION, parserFieldKeys, type ParserField, type ParserSuggestion, type ParserSnapshot, type ParserReportInput } from '../shared/parserService';
+import { PARSER_VERSION, parserFieldKeys, type ParserField, type ParserSuggestion, type ParserSnapshot, type ParserReportInput } from '../shared/parserService';
 import ParserFixPanel from './ParserFixPanel';
-import ParserReportPreview, { type CapturedAiAttempt } from './ParserReportPreview';
 import { captureParserSnapshot, parserFields, reviewSavedEnquiryEta } from './lib/parserCapture';
 import { useAccess } from './auth';
 import { useTestWorkspace } from './TestWorkspace';
@@ -76,7 +75,9 @@ type Draft = {
   original?: ParserSnapshot;
   originalRevision?: string;
   parseOrigin?: 'initial' | 'reparsed';
-  aiRequest?: CapturedAiAttempt;
+  manualFields?: ParserField[];
+  aiRequest?: { id: string; raw: string };
+  reportedEvidence?: string;
   shared?: CommercialEnquiry;
   pendingSave?: PendingEnquiryWrite;
   editVersion?: number;
@@ -235,17 +236,29 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     if (shared) {
       const workingText = shared.workingText ?? shared.source.rawText;
       const fields = parseEnquiry(workingText, [], state.ports);
-      const reparsed = captureParserSnapshot(workingText, fields, [], state.ports);
+      const captured = shared.source.parsed;
+      const originalCapture = workingText === shared.source.rawText ? captured : null;
+      const original = originalCapture ?? captureParserSnapshot(workingText, fields, [], state.ports);
       const { eta, warnings, preview } = reviewSavedEnquiryEta(shared, fields.eta);
       Object.assign(fields, { vessel: shared.reviewed.vessel, imo: shared.reviewed.imo, buyerId: '',
         buyerText: shared.reviewed.buyerText ?? '', portId: shared.reviewed.portId ?? '', eta,
         hsfo: '', vlsfo: '', lsmgo: '', remarks: shared.reviewed.remarks, warnings });
       for (const product of shared.reviewed.products) fields[product.grade.toLowerCase() as 'hsfo' | 'vlsfo' | 'lsmgo'] = product.quantityText;
+      const savedPort = state.ports.find(item => item.id === fields.portId);
+      const savedFields = parserFields({ ...fields, eta: shared.reviewed.eta }, fields.buyerText, savedPort?.name ?? original.fields.portText);
+      // An edited source can still have fields from its original automatic parse.
+      // Protect values that differ from both the receipt and working-text parses.
+      const fieldValue = (value: string) => value.trim().toUpperCase();
+      const manualFields = parserFieldKeys.filter(field => {
+        const savedValue = fieldValue(savedFields[field]);
+        return savedValue !== fieldValue(original.fields[field]) &&
+          (!captured || savedValue !== fieldValue(captured.fields[field]));
+      });
       return { ...empty(), raw: workingText, parsedRaw: workingText, fields,
         savedId: shared.id, shared, rmk: shared.reviewed.rmk,
         preview,
-        viscosity: shared.reviewed.viscosity, original: reparsed,
-        originalRevision: crypto.randomUUID(), parseOrigin: 'reparsed' };
+        viscosity: shared.reviewed.viscosity, original, manualFields,
+        originalRevision: crypto.randomUUID(), parseOrigin: originalCapture ? 'initial' : 'reparsed' };
     }
     if (!saved && !incoming) return empty();
     const raw = saved?.rawText || incoming?.rawText || "";
@@ -277,6 +290,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
         ] = String(saved.quantity);
       }
     }
+    const restoredFields = saved ? parserFields(fields, fields.buyerText, state.ports.find(place => place.id === fields.portId)?.name ?? original.fields.portText) : null;
     return {
       ...empty(),
       raw,
@@ -287,6 +301,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       parseOrigin: saved ? 'reparsed' : 'initial',
       fields,
       savedId: saved?.id || "",
+      manualFields: restoredFields ? parserFieldKeys.filter(field => restoredFields[field] !== original.fields[field]) : [],
       preview: saved?.products?.length
         ? stripCommercialDetails(saved.formattedText)
         : null,
@@ -592,7 +607,6 @@ function Composer({
   const { state, actor, run, notify } = useDemo();
   const { preview } = useAccess();
   const { dataMode, generation } = useTestWorkspace();
-  const manualFields = useRef(new Set<ParserField>(initial.savedId ? parserFieldKeys : []));
   const revision = useRef({ value: "", id: crypto.randomUUID() });
   const buyerCreditAvailable = useBuyerCreditAvailable();
   const { markLinked } = useInbox();
@@ -616,12 +630,11 @@ function Composer({
   const saveEpoch = useRef(0);
   const saveController = useRef<AbortController | null>(null);
   useEffect(() => () => { saveEpoch.current++; saveController.current?.abort(); }, []);
-  const reportRequest = useRef<{ body: string; id: string } | null>(null);
+  const reportRequest = useRef<{ body: string; id: string; pending: boolean } | null>(null);
   const [reportBusy, setReportBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
-  const [reportPreview, setReportPreview] = useState<{ input: Omit<ParserReportInput, 'requestId'>; ai?: CapturedAiAttempt } | null>(null);
   const reportEpoch = useRef(0);
-  useEffect(() => { reportEpoch.current++; setReportPreview(null); setReportBusy(false); return () => { reportEpoch.current++; }; }, [actor.id, dataMode, generation, preview]);
+  useEffect(() => () => { reportEpoch.current++; }, []);
   const directories = useRef({
     companies: state.companies,
     ports: state.ports,
@@ -644,7 +657,7 @@ function Composer({
     );
     return {
       ...current, fields: { ...fields, remarks: changedVessel ? '' : current.fields.remarks },
-      parsedRaw: current.raw, preview: null, aiRequest: undefined,
+      parsedRaw: current.raw, preview: null, aiRequest: undefined, manualFields: [], reportedEvidence: undefined,
       original: captureParserSnapshot(current.raw, fields, companies, ports),
       originalRevision: crypto.randomUUID(), parseOrigin: 'initial',
       rmk: fields.rmk, viscosity: fields.vlsfoMaxRemarks,
@@ -676,13 +689,14 @@ function Composer({
   const editable = !sending && !finalWrite && Boolean(acceptsDraft || acceptsAmendment);
   const canonicalPort = port ? supplierPortForLocation(port) : undefined;
   const singapore = dataMode === 'live' && canonicalPort?.countryCode === 'SG';
-  const currentSnapshot = parserFields(fields, buyer?.name || fields.buyerText, port?.name || unmatchedPort);
+  const currentSnapshot = parserFields(fields, buyer?.name || fields.buyerText, port?.name || (buyerCreditAvailable ? unmatchedPort : ''));
   const etaReview = reviewEnquiryEta(fields.eta);
   const reviewWarnings = [...new Set([
     ...acknowledgeEnquiryCautions(fields.warnings, rmk, viscosity).filter(warning =>
       (!etaReview.eta || !isDeliveryDateWarning(warning)) &&
       (dataMode !== 'live' || warning !== 'Buyer is not matched. Select an entity or request a new customer.')),
     ...etaReview.warnings,
+    ...(!fields.imo.trim() && !pending && hasContent(draft) ? ['IMO is missing.'] : []),
     ...(viscosity.length > 1 ? ['Select one VLSFO viscosity.'] : []),
     ...(viscosity.length === 1 && !parseProductQuantity(fields.vlsfo) ? ['Confirm the VLSFO quantity in MT.'] : []),
     ...(!buyerCreditAvailable && !singapore && !pending && hasContent(draft) ? ['Specify Singapore in the enquiry text.'] : []),
@@ -712,6 +726,8 @@ function Composer({
   }
   const generated = standard(draft);
   const formatted = draft.preview ?? generated;
+  const reportEvidence = JSON.stringify([fingerprint, draft.originalRevision, draft.aiRequest?.id]);
+  const reported = draft.reportedEvidence === reportEvidence;
   const previewMismatch =
     editable &&
     draft.preview !== null &&
@@ -753,12 +769,17 @@ function Composer({
     value: ParsedEnquiry[K],
   ) {
     const protectedKey = key === 'buyerId' ? 'buyerText' : key === 'portId' ? 'portText' : key;
-    if (parserFieldKeys.includes(protectedKey as ParserField)) manualFields.current.add(protectedKey as ParserField);
-    editDraft((current) => ({
-      ...current,
-      fields: { ...current.fields, [key]: value },
-      preview: null,
-    }));
+    editDraft(current => {
+      const parsed = reparse(current);
+      return {
+        ...parsed,
+        fields: { ...parsed.fields, [key]: value },
+        manualFields: parserFieldKeys.includes(protectedKey as ParserField)
+          ? [...new Set([...(parsed.manualFields ?? []), protectedKey as ParserField])]
+          : parsed.manualFields,
+        preview: null,
+      };
+    });
   }
   function toggleRemark(term: string) {
     const parts = fields.remarks.split(/\s*\/\s*|\n/).filter(Boolean);
@@ -884,9 +905,8 @@ function Composer({
   });
 
   function clear() {
-    manualFields.current.clear();
     editDraft(current => ({ ...current, raw: '', parsedRaw: '', fields: blank(), preview: null, rmk: false, viscosity: [],
-      aiRequest: undefined, original: undefined, originalRevision: undefined }));
+      aiRequest: undefined, original: undefined, originalRevision: undefined, manualFields: [], reportedEvidence: undefined }));
   }
 
   async function cancelDraft() {
@@ -912,9 +932,20 @@ function Composer({
       notify("Copy unavailable.", true);
     }
   }
+  function canApplySuggestion(item: ParserSuggestion) {
+    if (draft.manualFields?.includes(item.field)) return false;
+    if (buyerCreditAvailable) return true;
+    if (item.field === 'buyerText') return false;
+    if (item.field !== 'portText') return true;
+    const proposed = parseEnquiry('PORT: ' + item.value, [], state.ports).portId;
+    const location = state.ports.find(item => item.id === proposed);
+    return Boolean(location && supplierPortForLocation(location)?.countryCode === 'SG' &&
+      parseEnquiry(raw, [], state.ports).portId === proposed);
+  }
+
   function applySuggestions(items: ParserSuggestion[], warnings: string[], requestId: string) {
     if (!editable || pending) return;
-    const allowed = items.filter(({ field }) => isAiParserField(field) && !manualFields.current.has(field) && (buyerCreditAvailable || (field !== 'buyerText' && field !== 'portText')));
+    const allowed = items.filter(canApplySuggestion);
     const proposed = { ...currentSnapshot };
     for (const item of allowed) proposed[item.field] = item.value;
     const text = [`Vessel: ${proposed.vessel}`, `IMO: ${proposed.imo}`, `Buyer: ${proposed.buyerText}`, `Port: ${proposed.portText}`, `ETA: ${proposed.eta}`,
@@ -932,36 +963,36 @@ function Composer({
     // AI changes to structured fields do not resolve cautions present in the original message.
     const sourceCautions = (draft.original?.warnings ?? fields.warnings).filter(warning => /^WARNING:/i.test(warning.trim()));
     next.warnings = [...new Set([...sourceCautions, ...checked.warnings, ...warnings])];
-    editDraft(current => ({ ...current, fields: next, preview: null, aiRequest: { ...current.aiRequest, id: requestId, raw, state: 'complete' } }));
+    editDraft(current => ({ ...current, fields: next, preview: null, aiRequest: { id: requestId, raw } }));
     notify('Selected suggestions applied.');
   }
-  function report() {
-    if (reportBusy || aiBusy || preview || pending || !draft.original || !draft.originalRevision || dataMode === 'test' && !generation) return;
+  async function report() {
+    if (reported || reportRequest.current?.pending || aiBusy || preview || pending ||
+      !raw.trim() || !draft.original || !draft.originalRevision || dataMode === 'test' && !generation) return;
     const payload: Omit<ParserReportInput, 'requestId'> = { rawText: raw, sourceRevision, parserVersion: PARSER_VERSION,
       parsed: draft.original.fields, corrected: currentSnapshot,
       capture: { original: draft.original, originalRevision: draft.originalRevision, parseOrigin: draft.parseOrigin ?? 'initial',
         submitted: { fields: currentSnapshot, standardText: formatted, warnings: reviewWarnings, rmk, viscosity: [...viscosity] } },
       notes: '', dataMode, ...(dataMode === 'test' ? { generation } : {}),
       ...(draft.aiRequest?.raw === raw ? { aiRequestId: draft.aiRequest.id } : {}) };
-    setReportPreview({ input: payload, ai: draft.aiRequest?.raw === raw ? draft.aiRequest : undefined });
-  }
-  async function submitReport(notes: string) {
-    if (!reportPreview || reportBusy || aiBusy || preview) return;
-    const payload = { ...reportPreview.input, notes };
     const run = reportEpoch.current;
     const body = JSON.stringify(payload);
-    if (reportRequest.current?.body !== body) reportRequest.current = { body, id: crypto.randomUUID() };
+    if (reportRequest.current?.body !== body) reportRequest.current = { body, id: crypto.randomUUID(), pending: false };
+    const request = reportRequest.current;
+    request.pending = true;
     setReportBusy(true);
     try {
-      await parserApi.report({ ...payload, requestId: reportRequest.current.id });
-      if (run === reportEpoch.current) { setReportPreview(null); notify('Parser report submitted.'); }
+      const receipt = await parserApi.report({ ...payload, requestId: request.id });
+      if (typeof receipt?.id !== 'string' || !receipt.id || !Number.isFinite(Date.parse(receipt.createdAt))) {
+        throw new Error('Parser report could not be confirmed. Try again.');
+      }
+      if (run === reportEpoch.current) setDraft(current => ({ ...current, reportedEvidence: reportEvidence }));
     } catch (error) { if (run === reportEpoch.current) notify(error instanceof Error ? error.message : 'Parser report could not be submitted.', true); }
-    finally { if (run === reportEpoch.current) setReportBusy(false); }
+    finally { request.pending = false; if (run === reportEpoch.current) setReportBusy(false); }
   }
 
   return (
     <>
-      {reportPreview && <ParserReportPreview report={reportPreview.input} ai={reportPreview.ai} busy={reportBusy || aiBusy} onClose={() => setReportPreview(null)} onSubmit={notes => void submitReport(notes)} />}
       <section
         role="tabpanel"
         id="center-panel-Enquiry"
@@ -988,8 +1019,7 @@ function Composer({
               maxLength={20000}
               onChange={(event) => {
                 const value = event.target.value;
-                manualFields.current.clear();
-                editDraft(current => ({ ...current, raw: value, preview: null }));
+                editDraft(current => ({ ...current, raw: value, preview: null, manualFields: [] }));
               }}
             />
             <div className="center-format-heading">
@@ -1013,8 +1043,7 @@ function Composer({
               readOnly={!editable}
               disabled={pending}
               onChange={(event) => {
-                manualFields.current = new Set(parserFieldKeys);
-                editDraft(current => ({ ...current, preview: event.target.value }));
+                editDraft(current => ({ ...current, preview: event.target.value, manualFields: [...parserFieldKeys] }));
               }}
             />
             {previewMismatch && (
@@ -1025,15 +1054,15 @@ function Composer({
             )}
             <div className="center-command-bar">
               <ParserFixPanel rawText={raw} current={currentSnapshot} sourceRevision={sourceRevision}
-                manual={buyerCreditAvailable ? manualFields.current : new Set([...manualFields.current, 'buyerText', 'portText'])}
+                canApply={canApplySuggestion}
                 disabled={!editable || pending} onApply={applySuggestions} onBusyChange={setAiBusy}
                 onReceipt={attempt => setDraft(current => current.raw === attempt.raw ? { ...current, aiRequest: attempt } : current)} />
               <button
                 className="button secondary"
-                disabled={!raw || pending || reportBusy || aiBusy || Boolean(preview)} onClick={() => void report()}
+                disabled={!raw.trim() || pending || reportBusy || reported || aiBusy || Boolean(preview)} onClick={() => void report()}
               >
                 <Flag size={15} />
-                Report
+                {reported ? 'REPORTED' : reportBusy ? 'REPORTING…' : 'REPORT'}
               </button>
               <button
                 className="button primary"
@@ -1274,7 +1303,7 @@ function Composer({
                       const validated = reviewEnquiryEta(eta).eta;
                       if (validated || !value.trim()) etaBeforeEditing.current = validated;
                       setEditingEta(value);
-                      update("eta", eta);
+                      update("eta", validated ? validated.toUpperCase() : eta);
                     }}
                     onBlur={() => setEditingEta(null)}
                   />

@@ -1,5 +1,4 @@
 import KnowledgeUpdateButton from "./KnowledgeUpdateButton";
-import { importAttempt, startImportAttempt, recordImportAttempt } from './lib/importActivity';
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, ClipboardPaste, Plus, X } from "lucide-react";
 import { useDemo } from "./store";
@@ -37,7 +36,7 @@ export default function KnowledgeExtractor({
   embedded?: boolean;
   onSaved: (key: string) => void;
 }) {
-  const { state, runKnowledge, toast, notify } = useDemo();
+  const { state, runKnowledge, toast } = useDemo();
   const mobile = useMobileInterface();
   const [text, setText] = useState("");
   const [source, setSource] = useState("");
@@ -63,8 +62,6 @@ export default function KnowledgeExtractor({
     const controller = new AbortController();
     request.current = controller;
     const base = structuredClone(state);
-    const attempt = importAttempt('text', 'Knowledge extraction', 'legacy-spc-extraction');
-    void startImportAttempt(attempt).catch(() => notify('Import activity could not be started.', true));
     setBusy(true);
     setError("");
     setSignIn(false);
@@ -81,13 +78,7 @@ export default function KnowledgeExtractor({
         },
         controller.signal,
       );
-      if (controller.signal.aborted) {
-        void recordImportAttempt(attempt, { status: 'cancelled', warningCount: 0, errorCode: 'EXTRACTION_CANCELLED' }).catch(() => {});
-        return;
-      }
-      void recordImportAttempt(attempt, { status: 'awaiting-review', warningCount: result.warnings.length + result.proposals.filter(p => p.warning).length,
-        summary: `${result.proposals.length} proposals returned by the legacy SPC extraction service; awaiting user review.` })
-        .catch(() => notify('Extraction completed. Import activity could not be recorded.', true));
+      if (controller.signal.aborted) return;
       setSnapshot(base);
       batchId.current = crypto.randomUUID();
       setWarnings(result.warnings);
@@ -99,10 +90,6 @@ export default function KnowledgeExtractor({
         })),
       );
     } catch (cause) {
-      void recordImportAttempt(attempt, { status: controller.signal.aborted && controller.signal.reason !== 'timeout' ? 'cancelled' : 'failed', warningCount: 0,
-        errorCode: controller.signal.aborted ? 'EXTRACTION_CANCELLED_OR_TIMEOUT' : cause instanceof KnowledgeExtractionError && cause.status === 401 ? 'LEGACY_SPC_SIGN_IN_REQUIRED' : 'EXTRACTION_FAILED',
-        summary: 'Legacy SPC extraction did not return a usable result. Reopen the source to retry.' })
-        .catch(() => notify('Import activity could not be recorded.', true));
       if (controller.signal.aborted && controller.signal.reason !== "timeout")
         return;
       setSignIn(

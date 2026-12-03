@@ -62,14 +62,6 @@ const health = {
       latencyMs: 36,
     },
     {
-      id: "imports",
-      label: "Import processing",
-      status: "degraded",
-      detail: "One import needs attention.",
-      checkedAt: now,
-      metrics: { pending_imports: 0, failed_imports: 1 },
-    },
-    {
       id: "backup",
       label: "Database backup",
       status: "unknown",
@@ -160,7 +152,7 @@ async function mock(context, options = {}) {
     if (path === "users")
       return route.fulfill({
         json: {
-          users: [user],
+          users: [{ ...user, id: "10000000-0000-4000-8000-000000000002", displayName: "A FORMER USER", email: "former@example.test", isAdmin: false, isActive: false }, user],
           offices: [{ id: "HONG KONG", name: "HONG KONG" }],
         },
       });
@@ -268,33 +260,6 @@ async function mock(context, options = {}) {
               ],
         nextCursor: null,
       });
-    if (path === "imports")
-      return reply({
-        items:
-          state.mode === "empty"
-            ? []
-            : [
-                {
-                  id: "40000000-0000-4000-8000-000000000001",
-                  kind: "document",
-                  sourceName: "Singapore delivery guidance.pdf",
-                  sourceType: "application/pdf",
-                  status: "failed",
-                  provenance: "client-reported",
-                  submitterId: user.id,
-                  submitterName: user.displayName,
-                  createdAt: now,
-                  updatedAt: now,
-                  attempt: 2,
-                  revision: 3,
-                  warningCount: 1,
-                  errorCode: "SOURCE_UNREADABLE",
-                  summary:
-                    "Source could not be read. Select the original document again.",
-                },
-              ],
-        nextCursor: null,
-      });
     if (path === "system-health") return reply({ ...health, checks: [...health.checks, emailHealth(state.emailHealth)] });
     if (path === "system-information") return reply(info);
     return reply({ message: "Unexpected request" }, 404);
@@ -394,14 +359,22 @@ for (const [engine, type] of [
           await page
             .getByRole("button", { name: "Settings", exact: true })
             .click();
-          await page
-            .getByRole("button", { name: "Administration", exact: true })
-            .click();
-          const nav = page.getByRole("navigation", {
-            name: "Administration",
-            exact: true,
-          });
-          await expect(nav).toBeVisible();
+          const settings = page.getByRole("navigation", { name: "Settings", exact: true });
+          const users = settings.getByRole("button", { name: "User Management", exact: true });
+          assert.equal(await users.evaluate(button => button.nextElementSibling.textContent), "Feedback");
+          await users.click();
+          const directory = page.locator(".users-access-list");
+          await expect(directory.getByRole("button").first()).toContainText(user.displayName);
+          await expect(directory.getByRole("button").last()).toContainText("A FORMER USER");
+          await expect(directory.getByRole("separator", { name: "Inactive users" })).toBeVisible();
+          await page.getByRole("searchbox", { name: "Search users" }).fill("former");
+          await expect(directory.getByRole("button")).toHaveCount(1);
+          await expect(directory.getByRole("button")).toContainText("A FORMER USER");
+          await expect(directory.getByRole("separator")).toHaveCount(0);
+          await page.getByRole("searchbox", { name: "Search users" }).clear();
+          await shot("inactive-users");
+          await settings.getByRole("button", { name: "Feedback", exact: true }).click();
+          await expect(page.getByRole("heading", { name: "Feedback", exact: true })).toBeVisible();
           await expect(
             page.getByRole("button", {
               name: /Delivery window needs clarification/,
@@ -458,31 +431,15 @@ for (const [engine, type] of [
             .getByRole("button", { name: "Previous", exact: true })
             .click();
           await expect(page.getByText(/Page 1 ·/)).toBeVisible();
-          await nav
-            .getByRole("button", { name: "Audit Log", exact: true })
-            .click();
+          await settings.getByRole("button", { name: "Administration", exact: true }).click();
+          const nav = page.getByRole("navigation", { name: "Administration", exact: true });
+          await expect(nav.getByRole("button", { name: "Audit Log", exact: true })).toHaveAttribute("aria-current", "page");
           await selectRecord(page.getByRole("button", { name: /feedback.triaged/ }));
           await shot("audit");
           await expect(page.locator(".admin-code")).toContainText("resolved");
-          await nav
-            .getByRole("button", { name: "Import Activity", exact: true })
-            .click();
-          const importRow = page.getByRole("button", { name: /Singapore delivery guidance.pdf/ });
-          await expect(importRow).toContainText("failed");
-          await importRow.click();
-          await expect(importRow).toHaveAttribute("aria-expanded", "true");
-          await expect(page.getByRole("region", { name: "Parser reports", exact: true })).toHaveCount(0);
+          await expect(nav.getByRole("button", { name: /Import Activity|Feedback/ })).toHaveCount(0);
+          assert.equal(state.requests.some(request => request.path.startsWith("imports")), false);
           assert.equal(state.parserRequests.length, 0);
-          await shot("imports");
-          const importDetails = page.getByRole("complementary", { name: "Import details" });
-          await expect(importDetails).toContainText("Reopen the original source to retry.");
-          await importDetails.getByText("Technical details", { exact: true }).click();
-          await expect(
-            importDetails,
-          ).toContainText("Browser-reported");
-          await expect(
-            page.getByRole("button", { name: "Retry", exact: true }),
-          ).toHaveCount(0);
           await nav
             .getByRole("button", { name: "System Health", exact: true })
             .click();

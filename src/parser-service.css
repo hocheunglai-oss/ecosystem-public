@@ -11,11 +11,13 @@
 .parser-report-queue > .ui-button { margin-top: 12px; }
 .parser-report-queue .admin-record > .admin-meta { display: block; margin-top: 3px; }
 .parser-reports > .parser-report-queue { margin-top: 12px; }
-.parser-report-detail.admin-detail { position: static; border: 0; min-width: 0; }
+.parser-report-detail { display: grid; gap: 12px; width: 100%; max-width: var(--ui-editor-width); min-width: 0; margin-inline: auto; overflow-wrap: anywhere; }
+.parser-report-detail > .field, .parser-report-detail textarea { min-width: 0; width: 100%; }
+.parser-report-detail textarea { resize: vertical; }
+.parser-report-detail .admin-actions { flex-wrap: wrap; }
+.parser-report-evidence[open] > :not(summary) { margin-block: 10px; }
+.parser-review-fields { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
 @media(max-width: 650px) { .parser-report-queues { grid-template-columns: minmax(0, 1fr); } }
 .parser-source { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow: auto; padding: 10px; border: 1px solid var(--line); }
-.parser-report-diff section { display: grid; grid-template-columns: minmax(70px, .6fr) repeat(2, minmax(0, 1fr)); gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.parser-mobile-label { display: none; }
-@media(max-width: 600px) { .parser-report-diff section { grid-template-columns: minmax(0, 1fr); } .parser-report-diff .parser-diff-header { display: none; } .parser-mobile-label { display: block; color: var(--muted); font-size: 11px; font-weight: 600; } }
 .center-command-bar > .parser-ai { display: contents; }
 .center-command-bar .parser-ai-review, .center-command-bar .parser-ai > p { grid-column: 1 / -1; min-width: 0; order: 2; }

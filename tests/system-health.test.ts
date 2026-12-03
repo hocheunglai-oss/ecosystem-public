@@ -6,7 +6,7 @@ import type { DatabaseHealthEvidence, MonitorEvidenceRecord, OperationalEvidence
 
 const now = Date.UTC(2026, 9, 14, 12);
 function database(overrides: Partial<DatabaseHealthEvidence> = {}): DatabaseHealthEvidence {
-  return { observedAt: new Date(now).toISOString(), migrationHead: '20261014095316', pendingImports: 0, failedImports: 0, oldestPendingImportAt: null, ...overrides };
+  return { observedAt: new Date(now).toISOString(), migrationHead: '20261014095316', ...overrides };
 }
 function monitor(overrides: Partial<MonitorEvidenceRecord> = {}): MonitorEvidenceRecord {
   return { checkRun: '12345001', kind: 'external-availability', source: 'github-actions', observedAt: new Date(now).toISOString(), status: 'healthy', latencyMs: 74, ...overrides };
@@ -36,15 +36,16 @@ test('concurrent requests coalesce, cached results cannot be mutated and expiry 
   assert.equal(calls, 2);
 });
 
-test('mismatch, failed or stalled imports degrade health while a timeout is unavailable', async () => {
+test('migration mismatch degrades health while a database timeout is unavailable', async () => {
   const collect = createHealthCollector({ now: () => now, bundledHead: '20261014095316' });
-  const result = await collect(async () => database({ migrationHead: '20261013000000', pendingImports: 1, oldestPendingImportAt: new Date(now - 6 * 60_000).toISOString() }));
+  const retiredImportTelemetry = { pendingImports: 1, failedImports: 1, oldestPendingImportAt: new Date(now - 6 * 60_000).toISOString() };
+  const result = await collect(async () => ({ ...database({ migrationHead: '20261013000000' }), ...retiredImportTelemetry }));
   assert.equal(result.status, 'degraded');
   assert.equal(result.checks.find(check => check.id === 'migrations')?.status, 'degraded');
-  assert.equal(result.checks.find(check => check.id === 'imports')?.status, 'degraded');
+  assert.equal(result.checks.some(check => check.id === 'imports'), false);
   const failed = await createHealthCollector({ now: () => now, timeoutMs: 5 })(() => new Promise(() => {}));
   assert.equal(failed.status, 'unavailable');
-  assert.equal(failed.checks.find(check => check.id === 'imports')?.status, 'unknown');
+  assert.equal(failed.checks.find(check => check.id === 'migrations')?.status, 'unknown');
 });
 
 test('stale, future, duplicated or indefinite evidence cannot remain healthy', () => {

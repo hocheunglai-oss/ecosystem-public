@@ -111,6 +111,7 @@ test('a delivery range split across lines retains or flags its end date', () => 
 test('yearless editing keeps known years for the same delivery months', () => {
   for (const [before, typed, expected] of [
     ['15 oct 2026', '16 OCT', '16 OCT 2026'],
+    ['15 dec 2026', '9DEC', '9DEC 2026'],
     ['15 oct 2026', '15 OCT ', '15 OCT 2026'],
     ['15 - 17 oct 2026', '16 - 17 OCT', '16 - 17 OCT 2026'],
     ['28 feb 2028', '29 FEB', '29 FEB 2028'],
@@ -120,6 +121,30 @@ test('yearless editing keeps known years for the same delivery months', () => {
     ['15 oct 2026', '', ''],
   ]) assert.equal(retainEnquiryEtaYears(typed, before), expected, typed);
   assert.equal(formatEnquiryEta(retainEnquiryEtaYears('29 FEB', '28 feb 2028')), '29 FEB');
+});
+
+test('compact typed dates use the same formatting and validation as spaced dates', () => {
+  for (const [input, display] of [['9DEC', '9 DEC'], ['13-15DEC', '13 - 15 DEC'], ['25DEC-10JAN', '25 DEC - 10 JAN']]) {
+    assert.equal(formatEnquiryEta(input), display);
+    assert.equal(formatEnquiryEta(parse(source.replace('15-17 October', input)).eta), display);
+  }
+  for (const input of ['9/12/26', '31FEB', '15-13DEC', '9DEC,10DEC', '9DEC-14']) {
+    assert.equal(reviewEnquiryEta(input).eta, '', input);
+    assert.ok(reviewEnquiryEta(input).warnings.length, input);
+  }
+});
+
+test('explicit supplier email headings supply the vessel and bunkering point', () => {
+  const raw = 'NAME OF VESSEL\t: SYNTHETIC SKY HANA\nBUNKERING POINT  : SINGAPORE\nETA : AROUND 11–13TH DEC\nBUNKER GRADE & SUPPLY QUANTITY : MGO 40.00MT / VLSFO 90.00MT';
+  const result = parse(raw);
+  assert.equal(result.vessel, 'SYNTHETIC SKY HANA');
+  assert.equal(result.portId, 'sg');
+  assert.equal(formatEnquiryEta(result.eta), '11 - 13 DEC');
+  assert.equal(result.vlsfo, '90');
+  assert.equal(result.lsmgo, '40');
+  const conflicted = parse(raw + '\nBUNKERING POINT: ROTTERDAM');
+  assert.equal(conflicted.portId, '');
+  assert.ok(conflicted.warnings.some(warning => warning.startsWith('Several delivery ports')));
 });
 
 test('Date Spread wins over forwarded headers and a list of dates never becomes one ETA', () => {

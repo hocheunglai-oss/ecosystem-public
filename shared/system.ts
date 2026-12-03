@@ -17,10 +17,6 @@ export interface SystemInformation extends SystemBuildInformation {
 export interface DatabaseHealthEvidence {
   observedAt: string;
   migrationHead: string | null;
-  pendingImports: number;
-  failedImports: number;
-  /** Only queued/processing work, never a draft legitimately waiting for human review. */
-  oldestPendingImportAt: string | null;
 }
 export interface HealthCheck {
   id: string; label: string; status: HealthStatus; detail: string;

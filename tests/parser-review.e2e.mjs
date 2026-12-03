@@ -13,8 +13,8 @@ const user = { capabilities: { appearancePreview: true, testWorkspace: true }, i
 const generation = '30000000-0000-4000-8000-000000000001';
 const now = '2026-10-16T10:00:00.000Z';
 const results = [];
-const fields = { vessel: 'SYNTHETIC ALPHA', imo: '', buyerText: 'SYNTHETIC BUYER', portText: 'SINGAPORE', eta: '20 OCT 2026', hsfo: '', vlsfo: '500', lsmgo: '', remarks: 'COQ REQUIRED' };
-const raw = 'VESSEL: SYNTHETIC ALPHA\nBUYER: SYNTHETIC BUYER\nPORT: SINGAPORE\nETA: 20 OCT 2026\nVLSFO: 500 MT\nCOQ REQUIRED';
+const fields = { vessel: 'SYNTHETIC ALPHA', imo: '', buyerText: 'SYNTHETIC BUYER', portText: 'SINGAPORE', eta: '20 OCT 2026', hsfo: '200', vlsfo: '500', lsmgo: '', remarks: 'COQ REQUIRED' };
+const raw = 'VESSEL: SYNTHETIC ALPHA\nBUYER: SYNTHETIC BUYER\nPORT: SINGAPORE\nETA: 20 OCT 2026\nRMK: 200 MT\nVLSFO: 180CST MAX 500 MT\nCOQ REQUIRED';
 
 async function openReports(page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -38,7 +38,7 @@ async function nonParserRoute(route, state) {
 function makeReport(index = 1, kind = 'complete') {
   const id = `40000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
   const parsed = { ...fields, vessel: `SYNTHETIC ${index}` }, corrected = { ...parsed, vessel: `SUBMITTED ${index}` };
-  const snapshot = fields => ({ fields, standardText: `VESSEL: ${fields.vessel}\nPORT: SINGAPORE\nVLSFO: 500 MT`, warnings: [], rmk: false, viscosity: [] });
+  const snapshot = fields => ({ fields, standardText: `VESSEL: ${fields.vessel}\nPORT: SINGAPORE\nRMK: 200 MT\nVLSFO: 180CST MAX 500 MT`, warnings: [], rmk: true, viscosity: ['180cst max'] });
   const result = { requestId: '60000000-0000-4000-8000-000000000001', sourceRevision: '70000000-0000-4000-8000-000000000001', sourceHash: 'a'.repeat(64), parserVersion: 'eco-fcuno-2026-10-15-v2', model: 'synthetic-ui-model', suggestions: [{ field: 'vessel', value: 'UNAPPLIED AI VESSEL', evidence: 'SYNTHETIC ALPHA' }], warnings: ['VERIFY VESSEL AGAINST THE SOURCE.'] };
   return { id, requestId: id, createdAt: now, createdBy: user.id, dataMode: 'test', generation, rawText: raw, parsed, corrected, notes: 'SYNTHETIC REPORT NOTE', sourceRevision: '70000000-0000-4000-8000-000000000002', sourceHash: 'a'.repeat(64), parserVersion: result.parserVersion, buildFingerprint: kind === 'legacy' ? null : 'b'.repeat(64), ...(kind === 'legacy' ? {} : { capture: { original: snapshot(parsed), submitted: snapshot(corrected), originalRevision: '70000000-0000-4000-8000-000000000001', parseOrigin: index === 3 ? 'reparsed' : 'initial' } }), originalAi: kind === 'legacy' ? null : { requestId: result.requestId, state: kind, input: { requestId: result.requestId, rawText: raw, sourceRevision: result.sourceRevision, parserVersion: result.parserVersion, current: parsed, dataMode: 'test', generation }, result: kind === 'complete' ? result : null, errorCode: kind === 'failed' ? 'PROVIDER_TIMEOUT' : null }, workflow: { revision: 1, stage: 'pending_user', expected: null, notes: '', aiReview: null, replay: null }, history: [] };
 }
@@ -113,11 +113,11 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
         const parserOutput = detail.getByRole('textbox', { name: 'PARSER OUTPUT', exact: true });
         const correct = detail.getByRole('textbox', { name: 'CORRECT VERSION', exact: true });
         const originalAi = detail.getByRole('textbox', { name: 'AI FIX', exact: true });
-        const corrected = 'REVIEWED ALPHA / SG 21 OCT / VLSFO 500 MT / *COQ REQUIRED*';
+        const corrected = 'REVIEWED ALPHA / SG 21 OCT / *RMK 200 MT* / VLSFO *180CST MAX* 500 MT / *COQ REQUIRED*';
         await expect(rawValue).toHaveValue(raw);
         await expect(parserOutput).toHaveValue(/SYNTHETIC 1/);
         await expect(correct).toHaveValue(/SUBMITTED 1/);
-        await expect(originalAi).toHaveValue(/UNAPPLIED AI VESSEL.*SG 20 OCT.*VLSFO 500 MT/);
+        await expect(originalAi).toHaveValue('UNAPPLIED AI VESSEL / SG 20 OCT / *RMK 200 MT* / VLSFO *180CST MAX* 500 MT / *COQ REQUIRED*');
         await expect(detail.getByLabel('Reviewed VESSEL', { exact: true })).toBeHidden();
         await shot('review-dialog');
         await correct.fill(corrected);
@@ -135,6 +135,7 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
         await expect(detail.getByText('UNSAVED CHANGES', { exact: true })).toBeVisible();
         await detail.getByRole('button', { name: 'DISCARD CHANGES', exact: true }).click();
         await expect(correct).toHaveValue(/SUBMITTED 1/);
+        await correct.fill(corrected.replace('21 OCT', 'OCT'));
         await correct.fill(corrected);
         await detail.getByText('REPORT DETAILS', { exact: true }).click();
         await expect(detail.getByLabel('Reviewed VESSEL', { exact: true })).toHaveValue('REVIEWED ALPHA');
@@ -148,7 +149,10 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
         assert.equal(state.reports[0].workflow.expected.standardText, corrected);
         assert.equal(state.reports[0].workflow.expected.fields.eta, '21 oct 2026');
         assert.equal(state.reports[0].workflow.expected.fields.remarks, 'COQ REQUIRED');
-        assert.equal(state.reports[0].workflow.expected.fields.buyerText, 'SYNTHETIC BUYER'); await expect(detail.getByRole('button', { name: 'COMPLETE AI REVIEW', exact: true })).toBeDisabled();
+        assert.equal(state.reports[0].workflow.expected.fields.buyerText, 'SYNTHETIC BUYER');
+        assert.equal(state.reports[0].workflow.expected.rmk, true);
+        assert.deepEqual(state.reports[0].workflow.expected.viscosity, ['180cst max']);
+        await expect(detail.getByRole('button', { name: 'COMPLETE AI REVIEW', exact: true })).toBeDisabled();
         state.aiFailure = true; await detail.getByRole('button', { name: 'AI FIX', exact: true }).click(); await expect(detail.getByRole('alert')).toContainText('AI REVIEW UNAVAILABLE'); await expect(detail.getByRole('button', { name: 'COMPLETE AI REVIEW', exact: true })).toBeDisabled();
         await detail.getByRole('button', { name: 'AI FIX', exact: true }).click(); await expect(detail.getByRole('region', { name: 'AI review result' })).toContainText('VESSEL PREFIX'); assert.notEqual(state.aiRequests[0].requestId, state.aiRequests[1].requestId, 'Definitive provider failure allows a fresh attempt'); await detail.getByRole('region', { name: 'AI review result' }).scrollIntoViewIfNeeded(); await shot('ai-review');
         await detail.getByRole('button', { name: 'COMPLETE AI REVIEW', exact: true }).click(); await expect(detail.getByRole('button', { name: 'EXPORT REVIEWED CASE', exact: true })).toBeEnabled();
@@ -157,12 +161,17 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
         await detail.getByRole('button', { name: 'REOPEN REVIEW', exact: true }).click(); await expect(correct).toBeEditable(); await expect(correct).toHaveValue(corrected); await expect(detail.getByRole('region', { name: 'AI review result' })).toHaveCount(0); await expect(detail.getByRole('region', { name: 'Current parser replay' })).toHaveCount(0); assert.equal(state.reports[0].workflow.stage, 'pending_user');
         assert.equal(JSON.stringify({ rawText: state.reports[0].rawText, parsed: state.reports[0].parsed, corrected: state.reports[0].corrected, capture: state.reports[0].capture, originalAi: state.reports[0].originalAi }), immutable, 'Review never replaces original/submitted evidence');
         await closeReport.click();
+        // A legacy request whose two captures disagree has no reliable spec context.
+        state.reports[0].capture.submitted.viscosity = [];
+        await region.getByRole('button', { name: /SUBMITTED 1/ }).click();
+        await expect(originalAi).toHaveValue('VESSEL: SYNTHETIC 1 → UNAPPLIED AI VESSEL');
+        await closeReport.click();
         await region.getByRole('button', { name: 'REVIEWED REPORTS', exact: true }).click();
         await expect(region.getByRole('region', { name: 'REVIEWED', exact: true })).toContainText('NO PARSER REPORTS.');
         await region.getByRole('button', { name: /SUBMITTED 2/ }).click(); await expect(detail.locator('[aria-label="Original AI result"]')).toContainText('PROVIDER TIMEOUT'); await detail.locator('[aria-label="Original AI result"]').scrollIntoViewIfNeeded(); await shot('failed-original-ai');
         await closeReport.click(); await region.getByRole('button', { name: 'SHOW MORE', exact: true }).click(); assert.ok(state.queries.some(query => query.cursor === 'synthetic-next-cursor')); await region.getByRole('button', { name: /SUBMITTED 3/ }).click(); await expect(detail.locator('[aria-label="Original AI result"]')).toContainText('AI FIX PENDING'); await detail.getByText('REPORT DETAILS', { exact: true }).click(); await expect(detail).toContainText('CAPTURED REPARSE'); await closeReport.click(); await region.getByRole('button', { name: /SUBMITTED 4/ }).click(); await detail.getByText('REPORT DETAILS', { exact: true }).click(); await expect(detail).toContainText('LEGACY REPORT'); await expect(detail.getByRole('textbox', { name: 'AI FIX', exact: true })).toHaveCount(0); await rawValue.scrollIntoViewIfNeeded(); await shot('legacy'); await noOverflow();
         await closeReport.click(); state.delayDetail = true; await region.getByRole('button', { name: /SUBMITTED 4/ }).click(); await expect.poll(() => Boolean(state.pending)).toBe(true); state.user = { ...user, capabilities: undefined, id: '10000000-0000-4000-8000-000000000002', email: 'trader@example.test', isAdmin: false }; await invalidateFixtureAuthority(page, { user: state.user, preview: state.preview }); await expect(region).toHaveCount(0); await state.pending().catch(() => {}); state.pending = null; await expect(page.getByRole('complementary', { name: 'Parser report details', exact: true })).toHaveCount(0);
-        assert.deepEqual(errors, []); results.push({ engine, width, theme, passed: true, checks: ['original parse/AI/submitted evidence', 'human correction', 'unsaved navigation guard', 'revision conflict', 'successful AI prerequisite', 'replay mismatch', 'private export', 'reopen preserves expected/history', 'editable cautions', 'reparse provenance', 'failed/pending/legacy AI', 'pagination', 'account-switch stale response'] }); console.log(`PASS ${engine} ${width} ${theme}`);
+        assert.deepEqual(errors, []); results.push({ engine, width, theme, passed: true, checks: ['original parse/AI/submitted evidence', 'human correction with a retained ETA year', 'proven AI specification context', 'unsaved navigation guard', 'revision conflict', 'successful AI prerequisite', 'replay mismatch', 'private export', 'reopen preserves expected/history', 'editable cautions', 'reparse provenance', 'failed/pending/legacy AI', 'pagination', 'account-switch stale response'] }); console.log(`PASS ${engine} ${width} ${theme}`);
       } catch (error) { await shot('failure').catch(() => {}); throw error; } finally { await context.close(); }
     }
     if (!process.env.ECO_TEST_WIDTH) for (const role of ['trader', 'preview', 'signed-out']) for (const theme of ['light', 'dark']) {

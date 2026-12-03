@@ -23,21 +23,27 @@ function correctionBaseline(item: ParserReportDetail): ParserSnapshot {
   return snapshot.standardText ? snapshot : { ...snapshot, standardText: formatSnapshot(snapshot) };
 }
 
-/** Reconstruct the proposal from the saved input and validated edits. */
-function originalAiVersion(ai: ParserReportDetail['originalAi']) {
+/** Reconstruct a full version only when the captured specifications agree. */
+function originalAiVersion({ capture, originalAi: ai }: ParserReportDetail) {
   if (!ai?.result) return '';
-  const fields = { ...ai.input.current };
-  for (const suggestion of ai.result.suggestions) {
-    if (isAiParserField(suggestion.field)) fields[suggestion.field] = suggestion.value;
+  const suggestions = ai.result.suggestions.filter(item => isAiParserField(item.field));
+  const original = capture?.original, submitted = capture?.submitted;
+  if (!original || !submitted || original.rmk !== submitted.rmk ||
+      original.viscosity.join('/') !== submitted.viscosity.join('/')) {
+    return suggestions.map(({ field, value }) => {
+      return parserFieldLabels[field] + ': ' + (ai.input.current[field] || '—') + ' → ' + value;
+    }).join('\n');
   }
-  return formatSnapshot({ fields, rmk: false, viscosity: [] });
+  const fields = { ...ai.input.current };
+  for (const { field, value } of suggestions) fields[field] = value;
+  return formatSnapshot({ fields, rmk: submitted.rmk, viscosity: submitted.viscosity });
 }
 
-function editCorrectVersion(snapshot: ParserSnapshot, standardText: string): ParserSnapshot {
+function editCorrectVersion(snapshot: ParserSnapshot, standardText: string, etaReference: string): ParserSnapshot {
   const parsed = rawParserSnapshot(standardText);
   const { fields } = parsed;
   fields.buyerText ||= snapshot.fields.buyerText;
-  fields.eta = reviewEnquiryEta(retainEnquiryEtaYears(fields.eta, snapshot.fields.eta)).eta;
+  fields.eta = reviewEnquiryEta(retainEnquiryEtaYears(fields.eta, etaReference)).eta;
   const sections = standardText.trim().split(/\s+\/\s+/);
   fields.remarks = sections.length >= 3
     ? sections.slice(parsed.standardText.split(' / ').length).join(' / ').replace(/\*([^*]+)\*/g, '$1')
@@ -77,6 +83,7 @@ export default function ParserReports() {
   const [busy, setBusy] = useState(''), [error, setError] = useState(''), [notice, setNotice] = useState(''), [conflict, setConflict] = useState(false);
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   const epoch = useRef(0), controller = useRef<AbortController | null>(null), operation = useRef<{ key: string; id: string } | null>(null);
+  const lastValidEta = useRef('');
   const baseline = selected && correctionBaseline(selected);
   const dirty = selected?.workflow.stage === 'pending_user' && (JSON.stringify(expected) !== JSON.stringify(baseline) || notes !== selected.workflow.notes);
   function begin(label: string) {
@@ -84,7 +91,9 @@ export default function ParserReports() {
     return { current, signal: controller.current.signal };
   }
   function accept(item: ParserReportDetail) {
-    setSelected(item); setExpected(correctionBaseline(item)); setNotes(item.workflow.notes); setDiscard(null); operation.current = null;
+    const snapshot = correctionBaseline(item);
+    lastValidEta.current = reviewEnquiryEta(snapshot.fields.eta).eta;
+    setSelected(item); setExpected(snapshot); setNotes(item.workflow.notes); setDiscard(null); operation.current = null;
   }
   function navigate(action: () => void) { if (busy) return; if (dirty) setDiscard(() => action); else action(); }
   async function load(queues: readonly Queue[], cursor?: string) {
@@ -165,7 +174,7 @@ export default function ParserReports() {
   }, [dirty]);
   if (!allowed || visibleScope !== scopeKey) return null;
   const original = selected?.capture?.original;
-  const aiVersion = selected && originalAiVersion(selected.originalAi);
+  const aiVersion = selected && originalAiVersion(selected);
   const stage = selected?.workflow.stage;
   const isReviewing = stage === 'pending_user';
   const canEdit = isReviewing && !busy;
@@ -211,7 +220,12 @@ export default function ParserReports() {
           selected.originalAi && <p className="admin-meta" aria-label="Original AI result">{selected.originalAi.errorCode?.replaceAll('_', ' ') ??
             (selected.originalAi.state === 'pending' ? 'AI FIX PENDING' : 'NO APPLICABLE AI FIX')}</p>}
         <label className="field">CORRECT VERSION<textarea rows={3} value={expected.standardText} maxLength={20000} readOnly={!canEdit}
-          onChange={event => setExpected(editCorrectVersion(expected, event.target.value))} /></label>
+          onFocus={() => { lastValidEta.current = reviewEnquiryEta(expected.fields.eta).eta || lastValidEta.current; }}
+          onChange={event => {
+            const correction = editCorrectVersion(expected, event.target.value, lastValidEta.current);
+            if (correction.fields.eta) lastValidEta.current = correction.fields.eta;
+            setExpected(correction);
+          }} /></label>
         <label className="field">NOTE<input value={notes} maxLength={2000} readOnly={!canEdit} onChange={event => setNotes(event.target.value)} /></label>
         <details className="parser-report-evidence">
           <summary>REPORT DETAILS</summary>

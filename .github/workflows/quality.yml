@@ -167,6 +167,7 @@ jobs:
               tests/shared-suppliers.e2e.mjs
               tests/supplier-retirement.e2e.mjs
               tests/eco-supplier-spc-view.e2e.mjs
+              tests/eco-spc-speed-board.e2e.mjs
               tests/supplier-pic-isolation.e2e.mjs
             artifacts: |
               output/shared-suppliers-ui
@@ -185,7 +186,6 @@ jobs:
               tests/whatsapp-intake.e2e.mjs
               tests/commercial-enquiries.e2e.mjs
               tests/eco-whatsapp-dispatcher.e2e.mjs
-              tests/eco-spc-speed-board.e2e.mjs
               tests/stage-one-roles.e2e.mjs
               tests/fixture-history.e2e.mjs
               tests/privacy-page.e2e.mjs

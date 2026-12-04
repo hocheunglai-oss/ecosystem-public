@@ -1,4 +1,4 @@
-import { batch, failure, key, open, supportsBoard, uuid, validItem } from './model.js';
+import { batch, key, open, supportsBoard, uuid, validItem } from './model.js';
 
 const panel = chrome.runtime.getURL('panel.html');
 const waOrigin = 'https://web.whatsapp.com/';
@@ -92,7 +92,8 @@ async function trade(tabId, input) {
   }
   async function insert(text, check, values) {
     await nativeInput();
-    if (!(await page(check, values))) fail('WHATSAPP INPUT CHANGED');
+    if (!(await page(check, values)))
+      fail(check === 'focus-search' ? 'CLEAR THE WHATSAPP SEARCH AND TRY AGAIN' : 'CHECK THE WHATSAPP DRAFT');
     await chrome.debugger.sendCommand({ tabId: id }, 'Input.insertText', { text });
   }
   async function click(check, values) {
@@ -195,14 +196,28 @@ async function trade(tabId, input) {
     }
     const recent = (await chrome.storage.session.get(memoKey))[memoKey] || {};
     if (!reply && recent[fingerprint] > Date.now()) fail('CHECK WHATSAPP FOR THE PREVIOUS SEND');
-    if (!(await page('empty', values))) fail('FINISH THE EXISTING WHATSAPP DRAFT');
-    await insert(message, 'focus-empty', values);
-    if (!(await page('matches', { ...values, message }))) fail('CHECK THE WHATSAPP DRAFT');
+    const draft = { ...values, message };
+    if (await page('empty', values)) {
+      await insert(message, 'focus-empty', values);
+      if (!(await page('matches', draft))) fail('CHECK THE WHATSAPP DRAFT');
+    } else if (reply || !(await page('matches', draft))) {
+      fail('FINISH THE EXISTING WHATSAPP DRAFT');
+    }
     if (reply) return { ok: true };
+    // The native Send control can appear after WhatsApp accepts the draft.
+    let ready = false;
+    for (let i = 0; i < 16; i++) {
+      if (await page('send-point', draft)) {
+        ready = true;
+        break;
+      }
+      await delay(120);
+    }
+    if (!ready) fail('SEND BUTTON UNAVAILABLE. CHECK THE WHATSAPP DRAFT.');
     await currentRows(input.account, input.refs);
     await active(id);
     await holdSend(memoKey, fingerprint, 30_000);
-    if (!(await click('send-point', { ...values, message }))) fail('CHECK WHATSAPP BEFORE SENDING AGAIN');
+    if (!(await click('send-point', draft))) fail('SEND BUTTON UNAVAILABLE. CHECK THE WHATSAPP DRAFT.');
     for (let i = 0; i < 20; i++) {
       if (await page('sent', { ...values, message })) {
         await holdSend(memoKey, fingerprint, 2_500);
@@ -241,14 +256,12 @@ chrome.runtime.onMessage.addListener((input, sender, respond) => {
         names: input.names,
       });
     if (input.action === 'trade' && ['send', 'reply', 'open'].includes(input.kind)) return trade(id, input);
-    if (input.action === 'notify' && ['new', 'failure', 'version'].includes(input.kind)) {
+    if (input.action === 'notify' && ['new', 'version'].includes(input.kind)) {
       // Desktop notifications contain no business records or chat names.
       const title = {
         new: 'NEW SPC ENQUIRY',
-        failure: 'CHECK ENQUIRY DELIVERY',
         version: 'SPEED BOARD UPDATE REQUIRED',
       }[input.kind];
-      if (input.kind === 'failure' && !Object.hasOwn(failure, input.delivery)) return;
       if (!/^[0-9a-z:-]{1,140}$/i.test(input.notificationId)) return;
       await chrome.notifications.create(input.notificationId, {
         type: 'basic',

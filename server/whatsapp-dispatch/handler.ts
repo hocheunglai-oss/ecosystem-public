@@ -68,7 +68,7 @@ export async function handleWhatsAppDispatch(request: Request, config: AuthConfi
       return respond({ job: { id: job.id, claimToken: job.claimToken, groupName: job.groupName, message: outgoingText(job) } });
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 422)) throw error;
-      await run({ p_token_hash: args.p_token_hash, p_action: 'review', p_enquiry: job.id, p_claim: job.claimToken });
+      await run({ p_token_hash: args.p_token_hash, p_action: 'failed-before-send', p_enquiry: job.id, p_claim: job.claimToken });
       return respond({ job: null });
     }
   } catch (error) {

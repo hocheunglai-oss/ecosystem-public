@@ -10,7 +10,16 @@ export type ParserFields = Record<ParserField, string>;
 export const parserFieldLabels: Record<ParserField, string> = { vessel: 'VESSEL', imo: 'IMO', buyerText: 'BUYER', portText: 'PORT', eta: 'ETA', hsfo: 'HSFO', vlsfo: 'VLSFO', lsmgo: 'LSMGO', remarks: 'REMARKS' };
 export type ParserScope = { dataMode: 'live' | 'test'; generation?: string };
 export interface ParserFixInput extends ParserScope { requestId: string; rawText: string; sourceRevision: string; parserVersion: string; current: ParserFields }
-export interface ParserSuggestion { field: ParserField; value: string; evidence: string }
+export interface ParserSuggestion { field: ParserField; value: string; evidence: string; vessel?: string; sourceUrl?: string }
+export const imoSourceDomains = ['imo.org', 'vesselfinder.com', 'marinetraffic.com', 'equasis.org', 'classnk.or.jp', 'krs.co.kr'];
+export function publicImoSource(value?: string): string {
+  if (!value || value.length > 500) return '';
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+      imoSourceDomains.some(domain => url.hostname === domain || url.hostname.endsWith('.' + domain)) ? url.href : '';
+  } catch { return ''; }
+}
 export interface ParserFixResult { requestId: string; sourceHash: string; sourceRevision: string; parserVersion: string; model: string; suggestions: ParserSuggestion[]; warnings: string[] }
 export interface ParserSnapshot { fields: ParserFields; standardText: string; warnings: string[]; rmk: boolean; viscosity: string[] }
 export interface ParserCapture { original: ParserSnapshot; submitted: ParserSnapshot; originalRevision: string; parseOrigin: 'initial' | 'reparsed'; clientBuildFingerprint?: string }

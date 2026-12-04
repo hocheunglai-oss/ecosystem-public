@@ -1,9 +1,9 @@
-import { deliveryLabel } from '../shared/commercialEnquiries';
+import { deliveryLabel, hasEnquiryImo } from '../shared/commercialEnquiries';
 import { ReleaseNotice, useBuyerCreditAvailable } from './ReleaseGate';
 import { ECO_2_RELEASE_NOTICE } from '../shared/ecoRelease';
 import { CreditUsage } from "./CreditUsage";
 import { parserApi } from './lib/parserApi';
-import { PARSER_VERSION, parserFieldKeys, type ParserField, type ParserSuggestion, type ParserSnapshot, type ParserReportInput } from '../shared/parserService';
+import { PARSER_VERSION, parserFieldKeys, publicImoSource, type ParserField, type ParserSuggestion, type ParserSnapshot, type ParserReportInput } from '../shared/parserService';
 import ParserFixPanel from './ParserFixPanel';
 import { captureParserSnapshot, parserFields, reviewSavedEnquiryEta } from './lib/parserCapture';
 import { useAccess } from './auth';
@@ -79,6 +79,7 @@ type Draft = {
   parseOrigin?: 'initial' | 'reparsed';
   manualFields?: ParserField[];
   aiRequest?: { id: string; raw: string };
+  imoSuggestion?: ParserSuggestion;
   reportedEvidence?: string;
   shared?: CommercialEnquiry;
   pendingSave?: PendingEnquiryWrite;
@@ -359,8 +360,11 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const canAssign = canManage && singapore && open && !sending && (!fixture || fixture.status === 'pending');
     const canCancelStem = canManage && singapore && open && fixture && !fixture.confirmed && (fixture.status === 'pending' || fixture.status === 'cancelled');
     const canDecide = canManage && !fixture && !sending && (item.status === 'draft' || singapore);
-    const canAmend = canDecide && singapore && item.queue?.delivery !== 'manual_review';
-    const canRetry = canDecide && open && item.queue?.delivery === 'failed_before_send';
+    const needsDeliveryReview = item.queue?.delivery === 'manual_review';
+    const canAmend = canDecide && singapore && !needsDeliveryReview;
+    const canRetry = canDecide && open && item.queue?.delivery === 'failed_before_send'
+      && hasEnquiryImo(item.imo) && Boolean(item.vessel.trim() && reviewEnquiryEta(item.eta).eta && item.products.length)
+      && item.products.every(product => Boolean(parseProductQuantity(product.quantityText)));
     const isDraft = item.status === 'draft';
     const label = fixture ? fixture.status + ' · ' + fixture.supplierTrader
       : item.outcome || (singapore && item.queue?.delivery === 'sent' ? '(SENT TO SPC)' : item.queue ? deliveryLabel(item.queue) : item.status);
@@ -375,6 +379,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
         : <div className="center-incoming-open">{summary}</div>}
       {(canAssign || canCancelStem || canDecide) && <div className="center-lifecycle" aria-label={name + ' actions'}>
         {canRetry && <button type="button" disabled={retrying} onClick={() => void retryDelivery(item)}>RETRY</button>}
+        {canDecide && open && needsDeliveryReview && <button type="button" onClick={() => void openDecision(item, 'confirm-not-sent')}>REVIEW DELIVERY</button>}
         {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>AMEND</button>}
         {canAssign && <button type="button" onClick={() => setHandoff({ ...item, fixture })}>{fixture ? 'EDIT' : 'STEM'}</button>}
         {canDecide && singapore && open && <>
@@ -666,8 +671,12 @@ function Composer({
   directories.current = { companies: state.companies, ports: state.ports };
   const { raw, fields, savedId, rmk, viscosity } = draft;
   const referenceDay = draft.referenceDay ?? reportingDate.format(new Date());
-  const imoLookupQuery = [fields.vessel.trim(), /^\d{7}$/.test(fields.imo.trim()) ? `IMO ${fields.imo.trim()}` : 'vessel IMO'].join(' ').trim();
-  const hasImoLookup = Boolean(fields.vessel.trim() || /^\d{7}$/.test(fields.imo.trim()));
+  const validImo = hasEnquiryImo(fields.imo);
+  const imoSuggestion = draft.imoSuggestion;
+  const imoSource = publicImoSource(imoSuggestion?.sourceUrl);
+  const lookupImo = validImo ? fields.imo.trim() : imoSuggestion?.value;
+  const imoLookupQuery = [fields.vessel.trim(), lookupImo ? `IMO ${lookupImo}` : 'vessel IMO'].join(' ').trim();
+  const hasImoLookup = Boolean(fields.vessel.trim() || lookupImo);
   useEffect(() => {
     onChange(draft);
   }, [draft, onChange]);
@@ -683,7 +692,7 @@ function Composer({
     );
     return {
       ...current, fields: { ...fields, remarks: changedVessel ? '' : current.fields.remarks },
-      parsedRaw: current.raw, referenceDay: day, preview: null, aiRequest: undefined, manualFields: [], reportedEvidence: undefined,
+      parsedRaw: current.raw, referenceDay: day, preview: null, aiRequest: undefined, imoSuggestion: undefined, manualFields: [], reportedEvidence: undefined,
       original: captureParserSnapshot(current.raw, fields, companies, ports),
       originalRevision: crypto.randomUUID(), parseOrigin: 'initial',
       rmk: fields.rmk, viscosity: fields.vlsfoMaxRemarks,
@@ -722,7 +731,8 @@ function Composer({
       (!etaReview.eta || !isDeliveryDateWarning(warning)) &&
       (dataMode !== 'live' || warning !== 'Buyer is not matched. Select an entity or request a new customer.')),
     ...etaReview.warnings,
-    ...(!fields.imo.trim() && !pending && hasContent(draft) ? ['IMO is missing.'] : []),
+    ...(!validImo && !imoSuggestion && !pending && hasContent(draft)
+      ? [fields.imo.trim() ? 'Enter a seven-digit IMO.' : 'IMO is missing.'] : []),
     ...(viscosity.length > 1 ? ['Select one VLSFO viscosity.'] : []),
     ...(viscosity.length === 1 && !parseProductQuantity(fields.vlsfo) ? ['Confirm the VLSFO quantity in MT.'] : []),
     ...(!buyerCreditAvailable && !singapore && !pending && hasContent(draft) ? ['Specify Singapore in the enquiry text.'] : []),
@@ -785,9 +795,10 @@ function Composer({
       (dataMode === 'live' || buyer) &&
       (dataMode === 'live' ? canonicalPort : port) &&
       fields.vessel.trim() &&
+      validImo &&
       etaReview.eta &&
       products.length &&
-      products.every((product) => parseProductQuantity(product.quantityText)) &&
+      products.every((product) => (parseProductQuantity(product.quantityText)?.max ?? Infinity) <= 1_000_000) &&
       stripCommercialDetails(formatted).trim(),
   );
   function update<K extends keyof ParsedEnquiry>(
@@ -800,6 +811,7 @@ function Composer({
       return {
         ...parsed,
         fields: { ...parsed.fields, [key]: value },
+        imoSuggestion: key === 'vessel' || key === 'imo' ? undefined : parsed.imoSuggestion,
         manualFields: parserFieldKeys.includes(protectedKey as ParserField)
           ? [...new Set([...(parsed.manualFields ?? []), protectedKey as ParserField])]
           : parsed.manualFields,
@@ -932,7 +944,7 @@ function Composer({
 
   function clear() {
     editDraft(current => ({ ...current, raw: '', parsedRaw: '', fields: blank(), preview: null, rmk: false, viscosity: [],
-      aiRequest: undefined, original: undefined, originalRevision: undefined, manualFields: [], reportedEvidence: undefined }));
+      aiRequest: undefined, imoSuggestion: undefined, original: undefined, originalRevision: undefined, manualFields: [], reportedEvidence: undefined }));
   }
 
   async function cancelDraft() {
@@ -960,6 +972,7 @@ function Composer({
   }
   function canApplySuggestion(item: ParserSuggestion) {
     if (draft.manualFields?.includes(item.field)) return false;
+    if (item.field === 'imo') return !validImo && hasEnquiryImo(item.value);
     const proposed = item.field === 'portText' ? parseEnquiry('PORT: ' + item.value, [], state.ports).portId : undefined;
     if (proposed && proposed === fields.portId) return false;
     if (buyerCreditAvailable) return true;
@@ -972,7 +985,8 @@ function Composer({
 
   function applySuggestions(items: ParserSuggestion[], warnings: string[], requestId: string) {
     if (!editable || pending) return;
-    const allowed = items.filter(canApplySuggestion);
+    const allowed = items.filter(item => item.field !== 'imo' && canApplySuggestion(item));
+    const proposedImo = items.find(item => item.field === 'imo' && canApplySuggestion(item));
     const proposed = { ...currentSnapshot };
     for (const item of allowed) proposed[item.field] = item.value;
     const text = [`Vessel: ${proposed.vessel}`, `IMO: ${proposed.imo}`, `Buyer: ${proposed.buyerText}`, `Port: ${proposed.portText}`, `ETA: ${proposed.eta}`,
@@ -986,12 +1000,14 @@ function Composer({
       else { const value = checked[item.field]; if (!value && proposed[item.field]) continue; next[item.field] = value; }
       applied++;
     }
-    if (!applied) { notify('No applicable changes.'); return; }
+    const imoSuggestion = proposedImo && next.vessel && (!proposedImo.vessel ||
+      proposedImo.vessel.trim().toUpperCase() === next.vessel.trim().toUpperCase()) ? proposedImo : undefined;
+    if (!applied && !imoSuggestion) { notify('No applicable changes.'); return; }
     // AI changes to structured fields do not resolve cautions present in the original message.
     const sourceCautions = (draft.original?.warnings ?? fields.warnings).filter(warning => /^WARNING:/i.test(warning.trim()));
     next.warnings = [...new Set([...sourceCautions, ...checked.warnings, ...warnings])];
-    editDraft(current => ({ ...current, fields: next, preview: null, aiRequest: { id: requestId, raw } }));
-    notify('AI FIX applied.');
+    editDraft(current => ({ ...current, fields: next, preview: null, imoSuggestion, aiRequest: { id: requestId, raw } }));
+    if (applied) notify('AI FIX applied.');
   }
   async function report() {
     if (reported || reportRequest.current?.pending || aiBusy || preview || pending ||
@@ -1295,11 +1311,18 @@ function Composer({
                     <input
                       value={fields.imo}
                       inputMode="numeric"
+                      aria-invalid={editable && Boolean(fields.imo.trim()) && !validImo}
                       onChange={(event) => update("imo", event.target.value)}
                     />
                   </Field>
                   {hasImoLookup && !pending ? <a className="button secondary" href={`https://www.google.com/search?q=${encodeURIComponent(imoLookupQuery)}`} target="_blank" rel="noopener noreferrer">CHECK IMO<ArrowUpRight size={15} aria-hidden="true" /></a> : <button className="button secondary" type="button" disabled>CHECK IMO<ArrowUpRight size={15} aria-hidden="true" /></button>}
                 </div>
+                {imoSuggestion && editable && <div className="enquiry-imo-review" role="status">
+                  <span>PLEASE DOUBLE-CHECK IMO {imoSuggestion.value}.</span>
+                  {imoSource && <a href={imoSource} target="_blank" rel="noopener noreferrer">SOURCE<ArrowUpRight size={14} aria-hidden="true" /></a>}
+                  <button type="button" className="ui-button ui-button--secondary" disabled={pending || aiBusy}
+                    onClick={() => update('imo', imoSuggestion.value)}>CONFIRM IMO</button>
+                </div>}
                 <Field label="Port">
                   {!buyerCreditAvailable ? <input className="enquiry-release-field" value={port?.name || unmatchedPort} disabled /> : <>
                   <SearchableSelect

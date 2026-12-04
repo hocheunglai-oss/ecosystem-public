@@ -154,7 +154,11 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       state.fail=false;
 
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No page overflow');await shot('enquiry');
-      await dialog.getByRole('combobox',{name:'Buyer',exact:true}).fill('ASTER');await dialog.getByRole('option',{name:'ASTER OCEAN NAVIGATION PTE LTD',exact:true}).click();await dialog.getByRole('button',{name:'Confirm',exact:true}).click();await expect(page.getByRole('status')).toHaveText('Enquiry confirmed.');assert.deepEqual(state.imports,[],'Test confirmation must not attempt a shared import write');
+      await dialog.getByRole('combobox',{name:'Buyer',exact:true}).fill('ASTER');await dialog.getByRole('option',{name:'ASTER OCEAN NAVIGATION PTE LTD',exact:true}).click();
+      const confirm = dialog.getByRole('button',{name:'Confirm',exact:true});
+      await expect(confirm).toBeDisabled();
+      await dialog.getByLabel('IMO',{exact:true}).fill('9319466');
+      await confirm.click();await expect(page.getByRole('status')).toHaveText('Enquiry confirmed.');assert.deepEqual(state.imports,[],'Test confirmation must not attempt a shared import write');
       await page.getByRole('button',{name:'Close workspace',exact:true}).click();
       await page.getByRole('button',{name:'Settings',exact:true}).click();
       await page.getByRole('navigation',{name:'Settings',exact:true}).getByRole('button',{name:'Parser Reports',exact:true}).click();

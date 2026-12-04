@@ -10,6 +10,7 @@ export const buyerLostReasons = [
 ] as const;
 export type BuyerLostReason = typeof buyerLostReasons[number];
 export interface CommercialProduct { grade: 'HSFO' | 'VLSFO' | 'LSMGO'; quantityText: string }
+export const hasEnquiryImo = (value: string) => /^[0-9]{7}$/.test(value.trim());
 /** Immutable, client-reported parsing evidence; an inbox link is independently verified. */
 export interface CommercialSource { rawText: string; parsed: ParserSnapshot | null; parserVersion: string | null; inboxId: string | null }
 export interface CommercialReviewed {
@@ -46,7 +47,7 @@ export interface CommercialEnquiryMutation {
   workingText?: string;
 }
 export type CommercialEnquiryDecision = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> &
-  ({ action: 'cancel' | 'postpone' } | { action: 'lost'; lostReason: BuyerLostReason });
+  ({ action: 'cancel' | 'postpone' | 'confirm-not-sent' } | { action: 'lost'; lostReason: BuyerLostReason });
 export type CommercialDeliveryRetry = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> & { action: 'retry-delivery' };
 export interface CommercialEnquiryMutationResult { requestId: string; item: CommercialEnquiry }
 export type CommercialEnquiryQuery = { dataMode: 'live'; id: string } | { dataMode: 'live'; inboxId: string } | { dataMode: 'live'; scope: CommercialEnquiryScope; limit: number; cursor?: string };

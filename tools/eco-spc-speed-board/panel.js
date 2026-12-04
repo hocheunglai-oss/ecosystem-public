@@ -79,7 +79,10 @@ async function refresh() {
       const tabs = await chrome.tabs.query({ url: 'https://eco.fcuno.com/*' });
       const [tab] = tabs.sort((first, second) => (second.lastAccessed ?? 0) - (first.lastAccessed ?? 0));
       if (!tab?.id) return state('OPEN ECO');
-      const response = await chrome.tabs.sendMessage(tab.id, { action: 'feed' });
+      // Chrome injects the bridge on navigation. A tab already open when the
+      // extension was loaded or updated may have no receiver.
+      const response = await chrome.tabs.sendMessage(tab.id, { action: 'feed' }).catch(() => null);
+      if (!response) return state('REOPEN ECO TO CONNECT');
       if (response.status === 401) return state('SIGN IN TO ECO');
       if (response.status === 403) return state('SPC TRADER OR ADMIN ACCESS REQUIRED');
       if (response.status === 409) return state('OPEN THE LIVE ECO WORKSPACE');
@@ -321,5 +324,9 @@ byId('use-template').addEventListener('change', event => { preferences.useTempla
 byId('opening').addEventListener('input', event => { preferences.opening = event.currentTarget.value; savePreferences(); });
 document.querySelectorAll('[data-add]').forEach(control => control.addEventListener('click', () => void addChat(control.dataset.add)));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
+chrome.tabs.onUpdated.addListener((_id, change, tab) => {
+  if (change.status === 'complete' && tab.url?.startsWith('https://eco.fcuno.com/')) void refresh();
+});
+chrome.tabs.onActivated.addListener(() => { if (!document.hidden) void refresh(); });
 setInterval(() => { if (!document.hidden) void refresh(); }, 8000);
 void refresh();

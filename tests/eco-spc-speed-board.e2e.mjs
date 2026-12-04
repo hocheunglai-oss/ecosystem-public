@@ -60,6 +60,17 @@ for (const [width, colorScheme] of [[320, 'dark'], [440, 'light']]) {
     });
     const update = () => panel.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(panel.getByRole('list', { name: 'Singapore enquiries' })).toContainText('SYNTHETIC SHIP');
+    await panel.evaluate(() => {
+      window.testSendMessage = chrome.tabs.sendMessage.bind(chrome.tabs);
+      chrome.tabs.sendMessage = (id, message) => message.action === 'feed'
+        ? Promise.reject(new Error('Receiving end does not exist.')) : window.testSendMessage(id, message);
+    });
+    await update();
+    await expect(panel.locator('#connection')).toHaveText('REOPEN ECO TO CONNECT');
+    await expect(panel.getByText('SYNTHETIC SHIP', { exact: false })).toHaveCount(0);
+    await panel.evaluate(() => { chrome.tabs.sendMessage = window.testSendMessage; });
+    await eco.reload();
+    await expect(panel.getByRole('list', { name: 'Singapore enquiries' })).toContainText('SYNTHETIC SHIP');
     await panel.getByText('OPENING TEMPLATE').click();
     await panel.getByRole('textbox', { name: 'Opening template' }).fill('Please quote');
     await panel.getByRole('checkbox', { name: 'INCLUDE TEMPLATE' }).check();

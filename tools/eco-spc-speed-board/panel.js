@@ -6,6 +6,7 @@ import {
   key,
   open,
   pending,
+  supportsBoard,
   uuid,
   validItem,
   verifiedQuote,
@@ -132,7 +133,11 @@ async function feed(query = {}) {
   const response = await call({ action: 'feed', query });
   if (response?.status !== 200) throw Error(statusMessage[response?.status] || 'ENQUIRIES UNAVAILABLE');
   const data = response.data;
-  if (data?.version !== 2) throw Error('SPEED BOARD UPDATE REQUIRED');
+  if (
+    data?.version !== 2 ||
+    !supportsBoard(chrome.runtime.getManifest().version, data.minimumExtensionVersion)
+  )
+    throw Error('SPEED BOARD UPDATE REQUIRED');
   if (!uuid.test(data.account) || !key.test(data.token)) throw Error('ENQUIRIES UNAVAILABLE');
   return data;
 }

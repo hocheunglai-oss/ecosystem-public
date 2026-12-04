@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 // The board runs this module directly in Chrome.
-import { amendment, batch, duplicates, pending, verifiedQuote } from '../tools/eco-spc-speed-board/model.js';
+import {
+  amendment,
+  batch,
+  duplicates,
+  pending,
+  supportsBoard,
+  verifiedQuote,
+} from '../tools/eco-spc-speed-board/model.js';
 
 const normal = {
   id: 'a',
@@ -76,4 +83,11 @@ test('Brent requires an attributed, fresh, delayed ICE quote and a valid series'
     { updatedAt: new Date(now - 3600001).toISOString() },
   ])
     assert.equal(verifiedQuote({ crude: { ...q, ...change } }, now), null);
+});
+
+test('a newer required Chrome build stops the board even on the same feed version', () => {
+  assert.ok(supportsBoard('1.12.0', '1.2.0'));
+  assert.ok(supportsBoard('1.1', '1.1.0'));
+  assert.equal(supportsBoard('1.0.12', '1.1.0'), false);
+  assert.equal(supportsBoard('1.1.0', 'invalid'), false);
 });

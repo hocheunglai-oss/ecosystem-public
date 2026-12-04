@@ -481,3 +481,13 @@ li {
 .record[data-selected='true'] {
   border-inline-start: 3px solid var(--select-border);
 }
+
+.lists ul[data-drop='end']:has(.empty)::after {
+  display: none;
+}
+.lists ul[data-drop='end']:has(.empty)::before {
+  content: '';
+  display: block;
+  height: 3px;
+  background: var(--select-border);
+}

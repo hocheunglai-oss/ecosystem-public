@@ -113,7 +113,7 @@ for (const [width, colorScheme] of [
       assert.equal(headers['x-eco-data-mode'], 'live');
       assert.match(headers.cookie, /eco-test-session=synthetic/);
       if (role !== 200) return r.fulfill({ status: role, json: {} });
-      let data = { version: 2, account, token };
+      let data = { version: 2, minimumExtensionVersion: '1.1.0', account, token };
       if (q.has('reply')) data.group = routeName;
       else if (q.has('ids')) {
         reads.details++;

@@ -125,6 +125,16 @@ export function batch(items, ack, opening) {
   return [opening.trim(), ...bodies].filter(Boolean).join('\n\n');
 }
 
+export function supportsBoard(installed, required) {
+  if (![installed, required].every((v) => /^\d+(?:\.\d+){1,3}$/.test(v))) return false;
+  const a = installed.split('.').map(Number),
+    b = required.split('.').map(Number);
+  for (let i = 0; i < 4; i++) {
+    const difference = (a[i] || 0) - (b[i] || 0);
+    if (difference) return difference > 0;
+  }
+  return true;
+}
 export function validItem(i) {
   return (
     uuid.test(i?.id) &&

@@ -1,4 +1,4 @@
-import { batch, failure, key, open, uuid, validItem } from './model.js';
+import { batch, failure, key, open, supportsBoard, uuid, validItem } from './model.js';
 
 const panel = chrome.runtime.getURL('panel.html');
 const waOrigin = 'https://web.whatsapp.com/';
@@ -39,6 +39,7 @@ async function currentRows(account, refs) {
       response.status !== 200 ||
       response.data?.account !== account ||
       response.data.version !== 2 ||
+      !supportsBoard(chrome.runtime.getManifest().version, response.data.minimumExtensionVersion) ||
       !Array.isArray(response.data.items) ||
       !response.data.items.every(validItem)
     )

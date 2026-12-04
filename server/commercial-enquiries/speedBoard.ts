@@ -50,6 +50,7 @@ export async function readSupplierBoard(url: URL, account: string, gateway: Admi
   const result = await gateway.authenticatedRpc<BoardResult>(rpc, args);
   return {
     version: 2,
+    minimumExtensionVersion: '1.1.0',
     account,
     token: result.token,
     index: result.index,

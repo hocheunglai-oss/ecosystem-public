@@ -45,7 +45,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
    for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261204064906');
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261204081500');
   });
   await t.test('own draft survives new sessions; admin cannot read private details; queue is a strict projection',async()=>{
    await seed();const input=payload();const saved=await mutate(1,input);assert.equal(saved.item.status,'draft');assert.equal(saved.item.revision,1);assert.equal(saved.item.source.rawText,input.source.rawText);assert.equal(saved.item.reference,'ECO-00000001');
@@ -614,6 +614,24 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
       reviewed:{...initial.reviewed,eta:'21 OCT',remarks:'COQ REQUIRED / PRIVATE NOTE'}})).item;
     assert.equal(amended.confirmedAt,initial.confirmedAt);
     assert.equal(amended.queue.delivery,'queued');
+    const board = async (args='') => JSON.parse(await as(2,'select public.eco_read_supplier_board('+args+')'));
+    const first = await board();
+    const boardAmend = first.items.find(item=>item.id===amended.id);
+    assert.equal(boardAmend.event,'amend');
+    assert.equal(boardAmend.eventRevision,amended.revision);
+    assert.equal(boardAmend.message.eta,'21 OCT');
+    assert.equal(boardAmend.previous.eta,initial.reviewed.eta);
+    assert.equal(boardAmend.canReply,true);
+    assert.doesNotMatch(JSON.stringify(first),/PRIVATE|group_name|groupName|previousReview|Fixture Changed/);
+    assert.deepEqual(await board(lit(first.token)),{token:first.token});
+    const index = await board(lit('0'.repeat(32)));
+    assert.ok(index.index.some(([id,k])=>id===amended.id && k===boardAmend.key));
+    assert.equal(index.items,undefined);
+    assert.deepEqual((await board('p_ids=>array['+lit(amended.id)+'::uuid]')).items,[boardAmend]);
+    assert.equal((await board('p_reply=>'+lit(amended.id)+',p_revision=>0')).group,null);
+    const replyRoute=await board('p_reply=>'+lit(amended.id)+',p_revision=>'+amended.revision);
+    assert.ok(replyRoute.group && Object.keys(replyRoute).length===1);
+    await assert.rejects(as(1,'select public.eco_read_supplier_board()'),/denied/);
     const amendment=(await op('claim')).job;
     assert.equal(amendment.event,'amend');
     assert.deepEqual(amendment.specialTerms,['COQ REQUIRED']);
@@ -684,6 +702,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     await assert.rejects(as(1,'select public.eco_get_spc_speed_board()'),/denied/i);
     await as(0,"select public.eco_set_preview('spc-trader','sg')");
     await assert.rejects(as(0,'select public.eco_get_spc_speed_board()'),/denied/i);
+    await assert.rejects(as(0,'select public.eco_read_supplier_board()'),/denied/i);
   });
 
  }finally{if(started)await exec(join(bin,'pg_ctl'),['-D',data,'-m','immediate','-w','stop'],{env}).catch(()=>{});await rm(root,{recursive:true,force:true});}

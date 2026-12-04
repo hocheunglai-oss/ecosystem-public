@@ -1,12 +1,10 @@
 body.eco-spc-dock-open {
   --eco-spc-dock-width: min(720px, 100vw, max(520px, 50vw));
 }
-
 :root body.eco-spc-dock-open #app {
   width: calc(100% - var(--eco-spc-dock-width)) !important;
   max-width: calc(100% - var(--eco-spc-dock-width)) !important;
 }
-
 #eco-spc-dock {
   position: fixed;
   inset: 0 0 0 auto;
@@ -15,4 +13,22 @@ body.eco-spc-dock-open {
   max-width: 100vw;
   height: 100dvh;
   border: 0;
+}
+#eco-spc-open {
+  position: fixed;
+  top: 8px;
+  right: 5px;
+  z-index: 2147483001;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid GrayText;
+  color: ButtonText;
+  background: ButtonFace;
+  cursor: pointer;
+  font-size: 22px;
+}
+#eco-spc-dock[hidden],
+#eco-spc-open[hidden] {
+  display: none !important;
 }

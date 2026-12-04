@@ -1,5 +1,224 @@
-chrome.action.onClicked.addListener(tab => {
-  if (tab.id && tab.url?.startsWith('https://web.whatsapp.com/')) {
-    void chrome.tabs.sendMessage(tab.id, { action: 'toggle-board' }).catch(() => {});
+import { batch, failure, key, open, uuid, validItem } from './model.js';
+
+const panel = chrome.runtime.getURL('panel.html');
+const waOrigin = 'https://web.whatsapp.com/';
+const ecoOrigin = 'https://eco.fcuno.com/';
+const running = new Set();
+const sending = new Set();
+const tabMessage = (tabId, input) => chrome.tabs.sendMessage(tabId, input, { frameId: 0 });
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const fail = (message) => {
+  throw new Error(message);
+};
+
+async function read(query = {}) {
+  const tabs = await chrome.tabs.query({ url: ecoOrigin + '*' });
+  const tab = tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
+  if (!tab?.id) return { status: 404 };
+  return await tabMessage(tab.id, { action: 'board-read', query }).catch(() => ({ status: 428 }));
+}
+
+async function currentRows(account, refs) {
+  if (
+    !uuid.test(account) ||
+    !Array.isArray(refs) ||
+    !refs.length ||
+    refs.length > 250 ||
+    refs.some((r) => !uuid.test(r?.id) || !key.test(r.key))
+  )
+    fail('SELECT THE ENQUIRY AGAIN');
+  const found = new Map();
+  for (let offset = 0; offset < refs.length; offset += 50) {
+    const response = await read({
+      ids: refs
+        .slice(offset, offset + 50)
+        .map((r) => r.id)
+        .join(','),
+    });
+    if (
+      response.status !== 200 ||
+      response.data?.account !== account ||
+      response.data.version !== 2 ||
+      !Array.isArray(response.data.items) ||
+      !response.data.items.every(validItem)
+    )
+      fail('CHECK YOUR LIVE ECO SESSION');
+    for (const item of response.data.items) found.set(item.id, item);
   }
+  return refs.map((ref) => {
+    const item = found.get(ref.id);
+    if (!item || item.key !== ref.key) fail('ENQUIRY CHANGED. SELECT AGAIN.');
+    return item;
+  });
+}
+
+async function active(id) {
+  const tab = await chrome.tabs.get(id);
+  const win = await chrome.windows.get(tab.windowId);
+  if (!tab.active || !tab.url?.startsWith(waOrigin) || !win.focused) fail('RETURN TO THIS WHATSAPP TAB');
+}
+
+async function trade(tabId, input) {
+  const id = tabId;
+  if (running.has(id)) fail('FINISH THE CURRENT WHATSAPP ACTION');
+  running.add(id);
+  let native = false,
+    ownSearch = '',
+    deliveryLock;
+  const page = (step, values = {}) => tabMessage(id, { action: 'board-chat', step, ...values });
+  async function insert(text, check, values) {
+    if (!native) {
+      try {
+        await chrome.debugger.attach({ tabId: id }, '1.3');
+        native = true;
+      } catch {
+        fail('WHATSAPP INPUT IS BUSY. TRY AGAIN.');
+      }
+    }
+    await active(id);
+    if (!(await page(check, values))) fail('WHATSAPP INPUT CHANGED');
+    await chrome.debugger.sendCommand({ tabId: id }, 'Input.insertText', { text });
+  }
+  try {
+    await active(id);
+    if (input.kind === 'open') {
+      const response = await read({ token: '00000000000000000000000000000000' });
+      if (response.status !== 200 || response.data?.account !== input.account)
+        fail('CHECK YOUR LIVE ECO SESSION');
+    }
+    const rows = input.kind === 'open' ? [] : await currentRows(input.account, input.refs);
+    let name = input.name;
+    if (input.kind === 'reply') {
+      if (rows.length !== 1 || !rows[0].canReply || !rows[0].text) fail('BUYER TRADER GROUP UNAVAILABLE');
+      const reply = await read({ reply: rows[0].id, revision: String(rows[0].revision) });
+      if (reply.status !== 200 || reply.data?.account !== input.account || !reply.data.group)
+        fail('BUYER TRADER GROUP UNAVAILABLE');
+      name = reply.data.group;
+    } else if (input.kind === 'send' && !name) {
+      name = input.current;
+    }
+    if (typeof name !== 'string' || !name.trim() || name.length > 256) fail('OPEN A WHATSAPP CHAT');
+    const values = { name, expectedKind: input.kind === 'reply' ? 'group' : input.expectedKind };
+    let match = await page('locate', values);
+    if (input.current && match !== 'open') fail('CURRENT CHAT CHANGED');
+    if (match === 'search') {
+      await insert(name, 'focus-search', values);
+      ownSearch = name;
+      // Wait for WhatsApp search results, including duplicates and virtual rows.
+      let previous = '',
+        stable = 0;
+      for (let i = 0; i < 25; i++) {
+        await delay(140);
+        const result = await page('search-result', values);
+        stable = result === previous ? stable + 1 : 0;
+        previous = result;
+        if (stable >= 3 && result === 'one') break;
+        if (stable >= 3 && result === 'many') fail('MORE THAN ONE CHAT HAS THIS NAME');
+      }
+      match = await page('locate', { ...values, searched: true });
+    }
+    if (match !== 'open' && match !== 'opening') fail('EXACT WHATSAPP CHAT UNAVAILABLE');
+    for (let i = 0; i < 20 && !(await page('is-open', values)); i++) await delay(120);
+    if (!(await page('is-open', values))) fail('EXACT WHATSAPP CHAT UNAVAILABLE');
+    if (ownSearch) {
+      await page('clear-search', { name: ownSearch });
+      ownSearch = '';
+    }
+    if (input.kind === 'open') return { ok: true };
+    const reply = input.kind === 'reply';
+    const ownerRows = await currentRows(input.account, input.refs);
+    if (!reply && ownerRows.some((item) => !open(item))) fail('ENQUIRY IS CLOSED');
+    if (reply) {
+      const route = await read({ reply: rows[0].id, revision: String(rows[0].revision) });
+      if (route.status !== 200 || route.data?.account !== input.account || route.data.group !== name)
+        fail('BUYER TRADER GROUP CHANGED');
+    }
+    const prefsKey = 'eco-spc-speed-board:' + input.account;
+    const prefs = (await chrome.storage.local.get(prefsKey))[prefsKey] || {};
+    const message = reply
+      ? '*' + rows[0].text.replaceAll('*', '') + '*\n'
+      : batch(ownerRows, prefs.ack || {}, prefs.useTemplate ? prefs.opening || '' : '');
+    if (!message || message.length > 60000) fail('SELECT ENQUIRIES AGAIN');
+    const memoKey = 'board-send:' + input.account;
+    const fingerprint = [
+      ...new Uint8Array(
+        await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name + '\n' + message)),
+      ),
+    ].join('.');
+    if (!reply) {
+      const lock = input.account + ':' + fingerprint;
+      if (sending.has(lock)) fail('ENQUIRY IS ALREADY BEING SENT');
+      sending.add(lock);
+      deliveryLock = lock;
+    }
+    const recent = (await chrome.storage.session.get(memoKey))[memoKey] || {};
+    if (!reply && Date.now() - (recent[fingerprint] || 0) < 60000)
+      fail('CHECK WHATSAPP FOR THE PREVIOUS SEND');
+    if (!(await page('empty', values))) fail('FINISH THE EXISTING WHATSAPP DRAFT');
+    await insert(message, 'focus-empty', values);
+    if (!(await page('matches', { ...values, message }))) fail('CHECK THE WHATSAPP DRAFT');
+    if (reply) return { ok: true };
+    await currentRows(input.account, input.refs);
+    await active(id);
+    const pruned = Object.fromEntries(
+      Object.entries(recent).filter(([, stamp]) => Date.now() - stamp < 60000),
+    );
+    await chrome.storage.session.set({ [memoKey]: { ...pruned, [fingerprint]: Date.now() } });
+    if (!(await page('send', { ...values, message }))) fail('CHECK WHATSAPP BEFORE SENDING AGAIN');
+    for (let i = 0; i < 20; i++) {
+      if (await page('sent', { ...values, message })) return { ok: true };
+      await delay(150);
+    }
+    fail('CHECK WHATSAPP FOR DELIVERY');
+  } finally {
+    if (ownSearch) await page('clear-search', { name: ownSearch }).catch(() => {});
+    if (native) await chrome.debugger.detach({ tabId: id }).catch(() => {});
+    if (deliveryLock) sending.delete(deliveryLock);
+    running.delete(id);
+  }
+}
+
+chrome.action.onClicked.addListener((tab) => {
+  if (tab.id && tab.url?.startsWith(waOrigin))
+    void tabMessage(tab.id, { action: 'toggle-board' }).catch(() => {});
+});
+chrome.runtime.onMessage.addListener((input, sender, respond) => {
+  if (
+    sender.id !== chrome.runtime.id ||
+    sender.url !== panel ||
+    !sender.tab?.url?.startsWith(waOrigin) ||
+    !sender.tab.id
+  )
+    return;
+  const id = sender.tab.id;
+  async function handle() {
+    if (input.action === 'feed') return read(input.query);
+    if (input.action === 'inspect')
+      return tabMessage(id, {
+        action: 'board-chat',
+        step: input.names ? 'unread' : 'current',
+        names: input.names,
+      });
+    if (input.action === 'trade' && ['send', 'reply', 'open'].includes(input.kind)) return trade(id, input);
+    if (input.action === 'notify' && ['new', 'failure', 'version'].includes(input.kind)) {
+      // Desktop notifications contain no business records or chat names.
+      const title = {
+        new: 'NEW SPC ENQUIRY',
+        failure: 'CHECK ENQUIRY DELIVERY',
+        version: 'SPEED BOARD UPDATE REQUIRED',
+      }[input.kind];
+      if (input.kind === 'failure' && !Object.hasOwn(failure, input.delivery)) return;
+      if (!/^[0-9a-z:-]{1,140}$/i.test(input.notificationId)) return;
+      await chrome.notifications.create(input.notificationId, {
+        type: 'basic',
+        iconUrl: 'spc-sidebar-logo.png',
+        title: 'ECO SPC SPEED BOARD',
+        message: title,
+      });
+    }
+  }
+  handle()
+    .then((value) => respond(value ?? null))
+    .catch((error) => respond({ error: error.message || 'WHATSAPP UNAVAILABLE' }));
+  return true;
 });

@@ -25,6 +25,30 @@ test('Singapore queue requires admin or SPC, never manager/CREDIT membership; ow
  for(const actor of [user,{...user,isManager:true}]){const f=fixture(actor);assert.equal((await handleCommercialEnquiries(get('?scope=singapore'),config,f.gateway)).status,403);assert.deepEqual(f.calls,[]);assert.equal((await handleCommercialEnquiries(post(payload()),config,f.gateway)).status,200);}
  for(const actor of [{...user,isAdmin:true},{...user,isSpcTrader:true}]){const f=fixture(actor);assert.equal((await handleCommercialEnquiries(get('?scope=singapore'),config,f.gateway)).status,200);}
 });
+test('the speed board requires a real SPC role and presents only standard trade fields', async () => {
+  for (const [actor, mode, status] of [[null, 'live', 401], [user, 'live', 403], [{ ...user, isManager: true }, 'live', 403],
+    [{ ...user, isSpcTrader: true }, 'test', 403]] as const) {
+    const f = fixture(actor);
+    assert.equal((await handleCommercialEnquiries(get('?board=1', { 'X-Eco-Data-Mode': mode }), config, f.gateway)).status, status);
+    assert.deepEqual(f.calls, []);
+  }
+  const actor = { ...user, isSpcTrader: true };
+  const row = { id: randomUUID(), revision: 1, buyerTrader: 'Synthetic Trader', vessel: 'SYNTHETIC SHIP', imo: '',
+    eta: '20 OCT', products: [{ grade: 'HSFO', quantityText: '100-200' }], rmk: false, viscosity: [], specialTerms: ['COQ REQUIRED'],
+    updatedAt: '2026-10-14T10:00:00Z', event: 'created', delivery: 'sent', status: 'open', raw: 'PRIVATE SOURCE', group: 'PRIVATE GROUP' };
+  const f = fixture(actor);
+  f.gateway.authenticatedRpc = async <T>(name: string) => {
+    assert.equal(name, 'eco_get_spc_speed_board');
+    return { items: [row] } as T;
+  };
+  const response = await handleCommercialEnquiries(get('?board=1'), config, f.gateway);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+  const summary = await response.json();
+  assert.equal(summary.account, actor.id);
+  assert.equal(summary.items[0].text, 'SYNTHETIC SHIP / SG 20 OCT / *HSFO 100-200 MT* / *COQ REQUIRED*');
+  assert.doesNotMatch(JSON.stringify(summary), /PRIVATE|reference/);
+});
 test('unambiguous query forwards owned detail and receipt lookup without caller ownership',()=>{
  const id=randomUUID();assert.deepEqual(commercialQuery(new URL(url+'?inboxId='+id)),{dataMode:'live',inboxId:id});assert.deepEqual(commercialQuery(new URL(url+'?id='+id)),{dataMode:'live',id});
  for(const q of ['?owner='+id,'?id='+id+'&scope=mine','?inboxId='+id+'&id='+id,'?limit=0','?limit=51','?limit=01','?scope=all','?limit=1&limit=2','?cursor='])assert.throws(()=>commercialQuery(new URL(url+q)));

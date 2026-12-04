@@ -40,8 +40,8 @@ const browser = await chromium.launch({ headless: true });
 try {
   for (const [label, options, expected, extra] of [
     ['exact group and fresh acknowledgement', {}, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
-    ['same-name duplicate', { duplicate: true }, ['heartbeat','claim','review'], { sends: 0 }],
-    ['existing draft', { draft: 'Existing draft' }, ['heartbeat','claim','review'], { sends: 0, draft: 'Existing draft' }],
+    ['same-name duplicate', { duplicate: true }, ['heartbeat','claim','failed-before-send'], { sends: 0 }],
+    ['existing draft', { draft: 'Existing draft' }, ['heartbeat','claim','failed-before-send'], { sends: 0, draft: 'Existing draft' }],
     ['pending receipt stays uncertain', { pending: true }, ['heartbeat','claim','reserve','review'], { sends: 1 }],
   ]) {
     const context = await browser.newContext();

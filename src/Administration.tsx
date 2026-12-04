@@ -380,7 +380,6 @@ export function FeedbackComposer({
           <input
             id={`${inputId}-title`}
             required
-            minLength={3}
             maxLength={160}
             value={title}
             onChange={(event) => edit(() => setTitle(event.target.value))}
@@ -410,7 +409,6 @@ export function FeedbackComposer({
         <Field label="Details">
           <textarea
             required
-            minLength={30}
             maxLength={6000}
             rows={6}
             value={description}

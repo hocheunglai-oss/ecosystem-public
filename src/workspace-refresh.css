@@ -310,9 +310,6 @@
   .workspace-window .center-tabs button {
     padding-inline: 10px;
   }
-  .workspace-window .center-incoming-list {
-    display: block;
-  }
   .workspace-window .center-queue-divider {
     margin: 8px 0;
   }

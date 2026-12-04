@@ -1,6 +1,6 @@
 import { buyerLostReasons, deliveryStates } from '../../shared/commercialEnquiries';
 import type {
-  CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquiryMutationResult,
+  CommercialDeliveryRetry, CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquiryMutationResult,
   CommercialEnquiryPage, CommercialEnquiryScope, CommercialEnquirySummary,
 } from '../../shared/commercialEnquiries';
 import { assertPreviewWritable } from './previewGuard';
@@ -48,7 +48,7 @@ export function commercialPage(value: unknown, owner?: string, viewer = owner): 
   if (!record(value) || !Array.isArray(value.items) || value.items.length > 100 || value.nextCursor !== null && typeof value.nextCursor !== 'string') throw unavailable();
   return { items: value.items.map(item => summary(item, owner, viewer)), nextCursor: value.nextCursor };
 }
-async function request(query: URLSearchParams, input?: CommercialEnquiryMutation | CommercialEnquiryDecision | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' = 'records'): Promise<unknown> {
+async function request(query: URLSearchParams, input?: CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' = 'records'): Promise<unknown> {
   // Reads also stay closed in TEST and VIEW AS; neither mode may reveal LIVE records.
   assertPreviewWritable(); assertLiveDataWritable();
   const response = await fetch(`/api/enquiries/${resource}${query.size ? `?${query}` : ''}`, {
@@ -83,7 +83,7 @@ export const commercialEnquiryApi = {
     if (item.source.inboxId !== inboxId) throw unavailable();
     return item;
   },
-  mutate: async (owner: string, input: CommercialEnquiryMutation | CommercialEnquiryDecision, signal?: AbortSignal): Promise<CommercialEnquiryMutationResult> => {
+  mutate: async (owner: string, input: CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry, signal?: AbortSignal): Promise<CommercialEnquiryMutationResult> => {
     const data = await request(new URLSearchParams(), input, signal);
     if (!record(data) || data.requestId !== input.requestId) throw unavailable();
     const item = commercialDetail(data.item, owner);

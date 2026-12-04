@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useAccess } from './auth';
 import { canUseTestWorkspace, parseTestWorkspacePolicy, purgeObsoleteTestWorkspaces, workspaceNamespace, type TestWorkspacePolicy, type WorkspaceDataMode } from './lib/testWorkspace';
 import { setWorkspaceDataMode, setWorkspaceNamespace } from './lib/testWorkspaceGuard';
@@ -45,6 +45,10 @@ export function TestWorkspaceProvider({ children }: { children: ReactNode }) {
   const active = available && selection?.ownerId === ownerId && selection.generation === policy?.generation ? selection : null;
   const developerMode = active !== null;
   const dataMode = active?.dataMode ?? 'live';
+  useLayoutEffect(() => {
+    document.documentElement.dataset.ecoDataMode = dataMode;
+    return () => { delete document.documentElement.dataset.ecoDataMode; };
+  }, [dataMode]);
   setWorkspaceDataMode(dataMode);
   const generation = dataMode === 'test' ? policy?.generation : undefined;
   const namespace = workspaceNamespace(realUser?.id, dataMode, policy?.generation);

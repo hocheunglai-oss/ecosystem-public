@@ -131,6 +131,9 @@ async function mock(context, options = {}) {
     mode: "data",
   };
   await installEmptyLiveInbox(context);
+  await context.route("**/api/enquiries/dispatcher", route => route.fulfill({
+    json: { routes: [{ centre: "singapore", groupName: "Synthetic Group", canConnect: true, connected: true }] },
+  }));
   await context.route("**/api/access/**", (route) => {
     const path = new URL(route.request().url()).pathname.replace(
       "/api/access/",
@@ -360,6 +363,15 @@ for (const [engine, type] of [
             .getByRole("button", { name: "Settings", exact: true })
             .click();
           const settings = page.getByRole("navigation", { name: "Settings", exact: true });
+          await expect(page.locator(".personal-settings")).toContainText("Synthetic Group");
+          await expect(page.getByRole("button", { name: /connect dispatcher/i })).toHaveCount(0);
+          const cards = await page.locator(".personal-settings > section").evaluateAll(elements => elements.map(el => {
+            const { y, height } = el.getBoundingClientRect();
+            return { y, height };
+          }));
+          if (width > 760) assert.ok(Math.abs(cards[0].height - cards[1].height) < 1, "Personal settings cards align");
+          else assert.ok(cards[1].y >= cards[0].y + cards[0].height, "Personal settings cards stack");
+          await shot("personal-details");
           const users = settings.getByRole("button", { name: "User Management", exact: true });
           assert.equal(await users.evaluate(button => button.nextElementSibling.textContent), "Feedback");
           await users.click();
@@ -506,12 +518,10 @@ for (const [engine, type] of [
           await expect(composer).toBeVisible();
           await composer
             .getByLabel("Title", { exact: true })
-            .fill("Navigation needs clearer labels");
+            .fill("A");
           await composer
             .getByLabel("Details", { exact: true })
-            .fill(
-              "Please make the enquiry navigation labels clearer for new traders.",
-            );
+            .fill("B");
           await composer
             .getByLabel("Page (optional)", { exact: true })
             .selectOption("enquiry");
@@ -527,7 +537,7 @@ for (const [engine, type] of [
             .click();
           await expect(
             composer.getByLabel("Title", { exact: true }),
-          ).toHaveValue("NAVIGATION NEEDS CLEARER LABELS");
+          ).toHaveValue("A");
           await shot("submit");
           await composer
             .getByRole("button", { name: "Submit feedback", exact: true })
@@ -542,9 +552,7 @@ for (const [engine, type] of [
           await feedbackTabs
             .getByRole("button", { name: "My feedback", exact: true })
             .click();
-          await expect(
-            page.getByRole("region", { name: "My feedback", exact: true }),
-          ).toContainText("NAVIGATION NEEDS CLEARER LABELS");
+          await expect(page.getByRole("region", { name: "My feedback", exact: true }).getByText("A", { exact: true })).toBeVisible();
           await shot("my-feedback");
           assert.ok(
             state.requests.some(
@@ -554,6 +562,7 @@ for (const [engine, type] of [
             ),
           );
           assert.equal(state.items[0].pagePath, "/enquiry");
+          assert.equal(state.items[0].description, "B");
           assert.equal(
             state.requests.filter(
               (x) => x.method === "POST" && x.path === "feedback",

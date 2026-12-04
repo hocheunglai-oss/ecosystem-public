@@ -46,6 +46,13 @@ async function fixture(context, records=new Map(), operations=new Map()) {
           const prior=records.get(body.id);
           if(state.conflictNext){state.conflictNext=false;prior.revision++;prior.reviewed.formattedText=prior.reviewed.formattedText.replace(prior.vessel,reviewedVessel);prior.reviewed.vessel=reviewedVessel;prior.vessel=reviewedVessel;}
           if((prior?.revision??0)!==body.expectedRevision)return route.fulfill({status:409,json:{message:'Enquiry changed. Load the latest revision.'}});
+          if (body.action === 'retry-delivery') {
+            assert.equal(prior.ownerId, state.user.id);
+            assert.equal(prior.queue.delivery, 'failed_before_send');
+            const item = { ...prior, revision: prior.revision + 1, queue: { ...prior.queue, delivery: 'queued' } };
+            records.set(item.id, item);
+            return route.fulfill({ json: { requestId: body.requestId, item } });
+          }
           if (['cancel','lost','postpone'].includes(body.action)) {
             const item={...prior,revision:prior.revision+1,outcome:{cancel:'cancelled',lost:'lost',postpone:'postponed'}[body.action],
               ...(body.lostReason?{lostReason:body.lostReason}:{})};
@@ -226,6 +233,20 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(dialog.locator(`[data-commercial-id="${otherId}"] .center-queue-summary`)).toHaveAttribute('title',new RegExp(otherVessel));
       await expect(dialog).not.toContainText('PRIVATE SOURCE');await expect(dialog).not.toContainText('PRIVATE BUYER');await expect(dialog).not.toContainText('PRIVATE REMARK');
       await dialog.locator(`[data-commercial-id="${otherId}"]`).scrollIntoViewIfNeeded();await shot('singapore-queue');
+      assert.equal(await dialog.locator('.center-incoming-list').evaluate(el=>getComputedStyle(el).overflowY), 'visible');
+      const ownCard = dialog.locator(`[data-commercial-id="${id}"]`);
+      state.records.get(id).queue.delivery = 'manual_review';
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      await expect(ownCard).toContainText('Delivery needs review');
+      await expect(ownCard.getByRole('button',{name:'RETRY',exact:true})).toHaveCount(0);
+      state.records.get(id).queue.delivery = 'failed_before_send';
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      await expect(ownCard).toContainText('Failed to send');
+      await ownCard.getByRole('button',{name:'RETRY',exact:true}).click();
+      await expect(ownCard).toContainText('Queued for WhatsApp');
+      state.records.get(id).queue.delivery = 'sent';
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      await expect(ownCard).toContainText('(SENT TO SPC)');
 
       // Revoking queue access on the same account also clears its previously loaded rows.
       state.user={...owner,isAdmin:false,isSpcTrader:false};
@@ -321,25 +342,19 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue(originalFields.vessel);
       await expect(dialog.locator('.enquiry-review')).toContainText('IMO is missing.');
       const fix = dialog.getByRole('button',{name:'AI FIX',exact:true});
-      const proposal = dialog.getByRole('region',{name:'AI suggestions',exact:true});
       state.suggestions = [{field:'portText',value:'Rotterdam',evidence:'Rotterdam'}];
       await fix.click();
-      await expect(proposal).toContainText('NO APPLICABLE CHANGES.');
+      await expect(page.getByText('No applicable changes.', { exact: false })).toBeVisible();
       state.suggestions = [
         {field:'vessel',value:'SYNTHETIC SKY HANA',evidence:'SYNTHETIC SKY HANA'},
         {field:'portText',value:'Singapore',evidence:'SINGAPORE'},
         {field:'vlsfo',value:'90',evidence:'VLSFO 90.00MT'},
       ];
       await fix.click();
-      await expect(proposal.getByRole('checkbox',{name:/VESSEL/})).toBeChecked();
-      await expect(proposal.getByRole('checkbox',{name:/PORT/})).toBeChecked();
-      await expect(proposal.getByRole('checkbox',{name:/VLSFO/})).toHaveCount(0);
-      await proposal.scrollIntoViewIfNeeded();
-      await shot('saved-draft-ai-fix');
-      await proposal.getByRole('button',{name:'APPLY SELECTED',exact:true}).click();
       await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue('SYNTHETIC SKY HANA');
       await expect(dialog.getByLabel('Port',{exact:true})).toHaveValue(/singapore/i);
       await expect(dialog.getByLabel('VLSFO',{exact:true})).toHaveValue('95');
+      await shot('saved-draft-ai-fix');
       await expect(dialog.getByRole('textbox',{name:'Remarks',exact:true})).toHaveValue('MANUAL NOTE');
       await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue('SYNTHETIC SKY HANA / SG 11 - 13 DEC / VLSFO 95 MT / LSMGO 40 MT / MANUAL NOTE');
       await expect.poll(()=>state.records.get(legacyId).reviewed.portId).toBe(sg.id);

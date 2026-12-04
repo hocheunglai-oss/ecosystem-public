@@ -211,22 +211,26 @@ export default function ParserReports() {
       setShowReviewed(!showReviewed);
     }}>REVIEWED REPORTS</button>
     {showReviewed && queuePanel('reviewed')}
-    {selected && expected && <Modal title={title} onClose={closeReport}>
+    {selected && expected && <Modal title={title} onClose={closeReport} wide>
       <aside className="parser-report-detail" aria-label="Parser report details">
         {messages}
-        <label className="field">RAW ENQUIRY<textarea rows={6} value={selected.rawText} readOnly /></label>
-        <label className="field">PARSER OUTPUT<textarea rows={2} readOnly value={original?.standardText || formatSnapshot({ fields: selected.parsed, rmk: false, viscosity: [] })} /></label>
-        {aiVersion ? <label className="field">AI FIX<textarea rows={2} value={aiVersion} readOnly /></label> :
-          selected.originalAi && <p className="admin-meta" aria-label="Original AI result">{selected.originalAi.errorCode?.replaceAll('_', ' ') ??
-            (selected.originalAi.state === 'pending' ? 'AI FIX PENDING' : 'NO APPLICABLE AI FIX')}</p>}
-        <label className="field">CORRECT VERSION<textarea rows={3} value={expected.standardText} maxLength={20000} readOnly={!canEdit}
-          onFocus={() => { lastValidEta.current = reviewEnquiryEta(expected.fields.eta).eta || lastValidEta.current; }}
-          onChange={event => {
-            const correction = editCorrectVersion(expected, event.target.value, lastValidEta.current);
-            if (correction.fields.eta) lastValidEta.current = correction.fields.eta;
-            setExpected(correction);
-          }} /></label>
-        <label className="field">NOTE<input value={notes} maxLength={2000} readOnly={!canEdit} onChange={event => setNotes(event.target.value)} /></label>
+        <div className="parser-report-comparison">
+          <label className="field parser-report-raw">RAW ENQUIRY<textarea rows={8} value={selected.rawText} readOnly /></label>
+          <div className="parser-report-correction">
+            <label className="field">PARSER OUTPUT<textarea rows={2} readOnly value={original?.standardText || formatSnapshot({ fields: selected.parsed, rmk: false, viscosity: [] })} /></label>
+            {aiVersion ? <label className="field">AI FIX<textarea rows={2} value={aiVersion} readOnly /></label> :
+              selected.originalAi && <p className="admin-meta" aria-label="Original AI result">{selected.originalAi.errorCode?.replaceAll('_', ' ') ??
+                (selected.originalAi.state === 'pending' ? 'AI FIX PENDING' : 'NO APPLICABLE AI FIX')}</p>}
+            <label className="field">CORRECT VERSION<textarea rows={3} value={expected.standardText} maxLength={20000} readOnly={!canEdit}
+              onFocus={() => { lastValidEta.current = reviewEnquiryEta(expected.fields.eta).eta || lastValidEta.current; }}
+              onChange={event => {
+                const correction = editCorrectVersion(expected, event.target.value, lastValidEta.current);
+                if (correction.fields.eta) lastValidEta.current = correction.fields.eta;
+                setExpected(correction);
+              }} /></label>
+            <label className="field">NOTE<input value={notes} maxLength={2000} readOnly={!canEdit} onChange={event => setNotes(event.target.value)} /></label>
+          </div>
+        </div>
         <details className="parser-report-evidence">
           <summary>REPORT DETAILS</summary>
           <p className="admin-meta">{selected.parserVersion} · {time(selected.createdAt)} · {queueLabels[selected.workflow.stage]}</p>

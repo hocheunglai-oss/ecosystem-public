@@ -27,7 +27,9 @@ export interface SystemHealth {
   schemaVersion: 1; status: HealthStatus; observedAt: string; expiresAt: string; cacheTtlSeconds: number;
   checks: HealthCheck[];
 }
-export interface MonitorEvidenceRecord { kind: 'external-availability'; source: 'github-actions'; observedAt: string; status: Exclude<HealthStatus, 'unknown'>; latencyMs: number; checkRun: string }
+export type MonitorEvidenceRecord = {
+  observedAt: string; status: Exclude<HealthStatus, 'unknown'>; latencyMs: number | null; checkRun: string;
+} & ({ kind: 'external-availability'; source: 'github-actions' | 'supabase-cron' } | { kind: 'restore-test'; source: 'local-restore' });
 export type OperationalEvidenceId = 'external-availability' | 'error-alerting' | 'database-backup' | 'document-backup' | 'restore-test';
 /** Trusted server adapter output only. Never accept this shape from ordinary browser requests. */
 export interface OperationalEvidence {

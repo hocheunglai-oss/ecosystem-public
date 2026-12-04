@@ -48,6 +48,22 @@ test('the shared parser pin recognizes an explicit anchorage but cannot assume a
   assert.equal(parse(source.replace('15-17 October', '29/02/28')).eta, '29 feb 2028');
 });
 
+test('a numeric ETA with an explicit year uses the closest date to the supplied Hong Kong day', () => {
+  const raw = 'SYNTHETIC VOYAGER\nSINGAPORE 9/12/26\n\n120MT VLSFO RMG380 2017 MAX SULPHUR 0.5%';
+  const december = parseEnquiry(raw, companies, ports, '2026-12-04');
+  assert.equal(december.eta, '9 dec 2026');
+  assert.equal(formatEnquiryEta(december.eta), '9 DEC');
+  assert.equal(december.vlsfo, '120');
+  assert.ok(!december.warnings.some(warning => /ambiguous|120 spotted/i.test(warning)));
+  assert.equal(parseEnquiry(raw, companies, ports, '2026-09-04').eta, '12 sep 2026');
+  assert.equal(parseEnquiry(raw, companies, ports).eta, '');
+  const tie = reviewEnquiryEta('9/12/26', '2026-10-26');
+  assert.equal(tie.eta, '');
+  assert.ok(tie.warnings.some(warning => /ambiguous/i.test(warning)));
+  assert.equal(reviewEnquiryEta('9/12', '2026-12-04').eta, '');
+  assert.equal(reviewEnquiryEta('9/12/26', '2026-12-04').display, '9 DEC');
+});
+
 test('impossible leap dates and missing or ambiguous date parts cannot confirm an ETA', () => {
   for (const eta of ['25 OCT 2026 - 28', '10-3 DEC', 'DEC 10-3', '29 February 2026', '29 February 2100', '2026-02-29', '29/02/2026', '31-1 April 2026', '31/1 April 2026', 'April 30-31 2026', '31-02-2026', '29 February', '10/11/2026', '10-11-2026', '15th - 17th', '15-17']) {
     const actual = parse(source.replace('15-17 October', eta));

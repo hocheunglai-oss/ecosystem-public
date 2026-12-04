@@ -61,10 +61,19 @@ test('stale, future, duplicated or indefinite evidence cannot remain healthy', (
 
 test('monitor adapter picks latest trusted result and expires it after 45 minutes', () => {
   const rows = [monitor({ checkRun: '1', observedAt: new Date(now - 60_000).toISOString(), status: 'unavailable' }), monitor()];
-  const result = monitoringEvidence(rows);
+  const result = monitoringEvidence(rows, now);
   assert.equal(result.length, 1);
   assert.equal(result[0].status, 'healthy');
   assert.equal(Date.parse(result[0].validUntil), now + 45 * 60_000);
+});
+
+test('current GitHub evidence remains usable after the newer Supabase check expires', () => {
+  const cron = monitor({ source: 'supabase-cron', observedAt: new Date(now - 16 * 60_000).toISOString(), status: 'unavailable' });
+  const github = monitor({ observedAt: new Date(now - 32 * 60_000).toISOString() });
+  assert.equal(monitoringEvidence([cron, github], now)[0].source, 'GITHUB ACTIONS');
+  assert.equal(operationalChecks(monitoringEvidence([cron], now), now).find(check => check.id === 'external-availability')?.status, 'unknown');
+  const restored = monitoringEvidence([{ ...monitor(), source: 'local-restore', kind: 'restore-test' }], now);
+  assert.equal(operationalChecks(restored, now).find(check => check.id === 'restore-test')?.detail, 'LOCAL DATABASE AND DOCUMENT RECOVERY VERIFIED.');
 });
 
 const secret = 'test-only-monitor-secret-with-ample-length';

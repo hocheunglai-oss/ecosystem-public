@@ -811,11 +811,6 @@ body {
   margin: 0;
   font-weight: 750;
 }
-.center-incoming-list {
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #a7bdb0 transparent;
-}
 .center-incoming-row {
   border-top: 1px solid #cdd8cd;
   padding: 2px 0 9px;
@@ -1054,15 +1049,7 @@ body {
   .center-credit-numbers strong {
     font-size: 18px;
   }
-  .center-incoming-list {
-    display: flex;
-    overflow-x: auto;
-    gap: 8px;
-    max-height: 158px;
-    padding-bottom: 4px;
-  }
   .center-incoming-row {
-    flex: 0 0 212px;
     border-bottom: 1px solid #cad8c1;
   }
   .center-incoming {
@@ -1113,9 +1100,6 @@ body {
 }
 .center-incoming h3 {
   font-size: 11px;
-}
-.center-incoming-list {
-  max-height: 560px;
 }
 .center-incoming-open {
   padding: 10px 8px 4px;
@@ -1284,8 +1268,5 @@ body {
   .center-sidebar {
     border-top: 1px solid #cfdbca;
     padding-top: 16px;
-  }
-  .center-incoming-list {
-    max-height: 158px;
   }
 }

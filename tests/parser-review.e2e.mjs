@@ -115,6 +115,10 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
         const originalAi = detail.getByRole('textbox', { name: 'AI FIX', exact: true });
         const corrected = 'REVIEWED ALPHA / SG 21 OCT / *RMK 200 MT* / VLSFO *180CST MAX* 500 MT / *COQ REQUIRED*';
         await expect(rawValue).toHaveValue(raw);
+        const [rawBox, outputBox] = await Promise.all([rawValue.boundingBox(), parserOutput.boundingBox()]);
+        assert.ok(rawBox && outputBox);
+        if (width >= 851) assert.ok(rawBox.x + rawBox.width <= outputBox.x + 1 && rawBox.height >= 340, 'Large raw enquiry to the left');
+        else assert.ok(rawBox.y + rawBox.height <= outputBox.y + 1, 'Raw enquiry above the output on phones');
         await expect(parserOutput).toHaveValue(/SYNTHETIC 1/);
         await expect(correct).toHaveValue(/SUBMITTED 1/);
         await expect(originalAi).toHaveValue('UNAPPLIED AI VESSEL / SG 20 OCT / *RMK 200 MT* / VLSFO *180CST MAX* 500 MT / *COQ REQUIRED*');

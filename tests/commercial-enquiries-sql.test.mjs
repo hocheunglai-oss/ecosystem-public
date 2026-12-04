@@ -45,7 +45,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
    for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261126084045');
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261204023418');
   });
   await t.test('own draft survives new sessions; admin cannot read private details; queue is a strict projection',async()=>{
    await seed();const input=payload();const saved=await mutate(1,input);assert.equal(saved.item.status,'draft');assert.equal(saved.item.revision,1);assert.equal(saved.item.source.rawText,input.source.rawText);assert.equal(saved.item.reference,'ECO-00000001');
@@ -641,6 +641,34 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     await as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(replacement)})`);
     await assert.rejects(op('heartbeat'),/not connected/i);
     assert.deepEqual(await op('heartbeat',null,replacement),{centre:'singapore'});
+    const toRetry = (await confirm(0)).item;
+    const failed = (await op('claim',null,replacement)).job;
+    assert.equal(failed.id,toRetry.id);
+    assert.deepEqual(await op('failed-before-send',failed,replacement),{accepted:true});
+    assert.deepEqual(await op('reserve',failed,replacement),{accepted:false});
+    const retry = {action:'retry-delivery',dataMode:'live',id:toRetry.id,expectedRevision:toRetry.revision,requestId:randomUUID()};
+    await assert.rejects(mutate(2,retry),/not found/);
+    await query(`update eco_private.whatsapp_routes set group_name='Fixture Other' where owner_id=${lit(users[0])}`);
+    await assert.rejects(mutate(0,retry),/route has changed/);
+    await query(`update eco_private.whatsapp_routes set group_name='Fixture Changed' where owner_id=${lit(users[0])}`);
+    const receipts = await Promise.all([mutate(0,retry),mutate(0,retry)]);
+    assert.deepEqual(receipts[0],receipts[1]);
+    assert.equal(receipts[0].item.queue.delivery,'queued');
+    assert.equal(receipts[0].item.revision,toRetry.revision+1);
+    const next = (await op('claim',null,replacement)).job;
+    assert.equal(next.id,toRetry.id);
+    assert.notEqual(next.claimToken,failed.claimToken);
+    await op('reserve',next,replacement);
+    assert.deepEqual(await op('failed-before-send',next,replacement),{accepted:false});
+    await op('review',next,replacement);
+    await assert.rejects(decision('retry-delivery',receipts[0].item),/before sending/);
+    const feed = JSON.parse(await as(2,'select public.eco_get_spc_speed_board()'));
+    assert.equal(feed.items.find(item=>item.id===lost.id)?.status,'lost');
+    assert.equal(feed.items.find(item=>item.id===toRetry.id)?.delivery,'manual_review');
+    assert.doesNotMatch(JSON.stringify(feed),/PRIVATE|Fixture Changed|claimToken|reference/);
+    await assert.rejects(as(1,'select public.eco_get_spc_speed_board()'),/denied/i);
+    await as(0,"select public.eco_set_preview('spc-trader','sg')");
+    await assert.rejects(as(0,'select public.eco_get_spc_speed_board()'),/denied/i);
   });
 
  }finally{if(started)await exec(join(bin,'pg_ctl'),['-D',data,'-m','immediate','-w','stop'],{env}).catch(()=>{});await rm(root,{recursive:true,force:true});}

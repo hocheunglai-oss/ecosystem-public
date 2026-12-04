@@ -1,5 +1,5 @@
 /* Wider context column, compact credit summary and queue records. */
-.workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr) minmax(360px,455px); gap: 18px; }
+.workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr) minmax(390px,32%); gap: 18px; }
 .workspace-window .enquiry-buyer-field { display: block; }
 .workspace-window .center-detail-grid { grid-template-columns: minmax(0,1fr); }
 .workspace-window .center-credit-indicator { padding: 11px 12px 9px; }
@@ -15,12 +15,9 @@
 .workspace-window .center-incoming-open { display: block; min-width: 0; padding: 9px; }
 .workspace-window .center-queue-summary { display: flex; align-items: baseline; gap: 5px; min-width: 0; color: var(--ui-muted); }
 .workspace-window .center-queue-summary > strong { color: var(--ui-ink); font-size: var(--ui-text-label); }
-.workspace-window .center-queue-confirmed .center-queue-summary { flex-wrap: wrap; font-size: var(--ui-text-meta); }
-.workspace-window .center-queue-confirmed .center-queue-summary > :is(strong, span) { min-width: 0; overflow-wrap: anywhere; }
-.workspace-window .center-queue-confirmed .center-queue-summary > :not(:first-child)::before { content: '·'; margin-inline-end: 5px; }
-.workspace-window .center-queue-confirmed .center-queue-summary > :is(.center-queue-status, time) { flex-shrink: 0; }
-.workspace-window .center-queue-confirmed .center-queue-context { max-inline-size: 42%; }
-.workspace-window .center-queue-confirmed button .center-queue-context { flex-shrink: 0; }
+.workspace-window .center-queue-confirmed .center-queue-summary { display: block; overflow-wrap: anywhere; font-size: var(--ui-text-meta); }
+.workspace-window .center-queue-confirmed .center-queue-summary time { white-space: nowrap; }
+.workspace-window [data-delivery="failed_before_send"] .center-queue-status { color: var(--ui-danger); }
 #root .workspace-window .center-queue-new .center-incoming-row { background: var(--ui-raised); border-inline-start: 3px solid var(--ui-focus); }
 #root .workspace-window .center-queue-new .center-incoming-row.is-selected { background: var(--ui-selection); box-shadow: none; }
 .workspace-window .center-queue-new .center-incoming-open { min-height: 48px; padding: 12px 10px; }
@@ -30,7 +27,7 @@
 .workspace-window .center-lifecycle {
   --ui-control-padding: 8px clamp(1px, .5vw, 9px);
   --ui-text-action: var(--ui-text-action-compact);
-  padding: 0 4px 8px; gap: clamp(2px, .5vw, 6px); flex-wrap: nowrap;
+  padding: 0 4px 8px; gap: clamp(2px, .5vw, 6px); flex-wrap: wrap;
 }
 .workspace-window .center-lifecycle > button { flex: 0 0 auto; white-space: nowrap; }
 #root .workspace-window .enquiry-fields input.enquiry-release-field:disabled { --ui-field: var(--ui-raised); --ui-ink: var(--ui-muted); opacity: 1; -webkit-text-fill-color: currentColor; }
@@ -41,7 +38,6 @@
 @media(max-width:850px) {
   .workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr); gap: 12px; }
   .workspace-window .center-sidebar { padding-top: 10px; }
-  .workspace-window .center-incoming-list { max-height: none; overflow: visible; }
 }
 
 .workspace-window .center-credit-limit { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: 10px; color: var(--muted); }
@@ -63,13 +59,8 @@
 @media(max-width:390px) {
   #root .workspace-window .center-parser-actions .ui-button { font-size: var(--ui-text-action-compact); padding-inline: 8px; }
 }
-@media(max-width:430px) {
-  .workspace-window .center-queue-confirmed .center-queue-summary { gap: 3px; }
-  .workspace-window .center-queue-confirmed .center-queue-summary > :not(:first-child)::before { margin-inline-end: 2px; }
-}
 @media(max-width:360px) {
   .workspace-window .center-incoming { margin-inline: -8px; }
   .workspace-window .center-lifecycle { --ui-control-padding: 8px 1px; padding-inline: 2px; }
-  .workspace-window .center-queue-confirmed .center-queue-summary > :not(:first-child)::before { content: none; }
 }
 .workspace-window .enquiry-fields input[aria-invalid="true"] { border-color: var(--ui-danger); }

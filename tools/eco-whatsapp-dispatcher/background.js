@@ -56,7 +56,7 @@ async function clearSelectedText(command) {
   }
 }
 
-async function send(tabId, token, job) {
+async function send(tabId, token, job, beforeUncertainDelivery) {
   const { groupName, message } = job;
   return withTab(tabId, async (command, evaluate) => {
     if (!await evaluate('focusSearch')) throw new Error('WhatsApp search is unavailable.');
@@ -83,8 +83,13 @@ async function send(tabId, token, job) {
         await wait(delay);
         if (await evaluate('groupOpen', groupName)) break;
       }
-      if (await evaluate('acknowledged', groupName, message)) throw new Error('An earlier matching message requires review.');
+      if (await evaluate('acknowledged', groupName, message)) {
+        beforeUncertainDelivery();
+        throw new Error('An earlier matching message requires review.');
+      }
       if (!await evaluate('focusEmptyComposer', groupName)) throw new Error('The exact WhatsApp group has an existing draft or is unavailable.');
+      // Once a message can be visible in the composer, even an interrupted insertion may leave a sendable draft.
+      beforeUncertainDelivery();
       await command('Input.insertText', { text: message });
       staged = true;
       await wait(300);
@@ -123,15 +128,17 @@ async function processQueue(tabId) {
   if (!token || paused) return;
   let job;
   let sendConfirmed = false;
+  let outcomeUncertain = false;
   try {
     ({ job } = await request('claim', token));
     if (!job) return;
-    await send(tabId, token, job);
+    await send(tabId, token, job, () => { outcomeUncertain = true; });
     sendConfirmed = true;
     if (!(await request('sent', token, job)).accepted) throw new Error('Delivery requires review.');
   } catch (error) {
     if (job) {
-      await request(sendConfirmed ? 'sent' : 'review', token, job).catch(() => {});
+      const action = sendConfirmed ? 'sent' : outcomeUncertain ? 'review' : 'failed-before-send';
+      await request(action, token, job).catch(() => {});
     }
     throw error;
   }

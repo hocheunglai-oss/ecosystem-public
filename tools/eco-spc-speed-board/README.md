@@ -1,6 +1,6 @@
 # ECO SPC Speed Board
 
-Load this directory as an unpacked extension in the supplier trader's designated Chrome profile. Sign in to ECO with an active SPC Trader or administrator account and leave the ECO tab open. Open WhatsApp Web in the same profile and click the extension's toolbar icon to open the side panel. The board uses the existing ECO tab's session. The enquiry dispatcher on the purchasing-centre machine continues delivering buyer-confirmed enquiries independently.
+Run `node scripts/package-spc-speed-board.mjs <new-folder>` from the ECO checkout to include the shared ECO styles and fonts. Load the packaged directory as an unpacked extension in the supplier trader's designated Chrome profile. Sign in to ECO with an active SPC Trader or administrator account and leave the ECO tab open. Open WhatsApp Web in the same profile and click the extension's toolbar icon to open the side panel. The board uses the existing ECO tab's session. The enquiry dispatcher on the purchasing-centre machine continues delivering buyer-confirmed enquiries independently.
 
 ## SPC reference and ECO decisions
 

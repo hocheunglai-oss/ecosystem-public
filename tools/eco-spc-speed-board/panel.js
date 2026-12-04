@@ -1,5 +1,9 @@
 const byId = id => document.getElementById(id);
 const main = document.querySelector('main');
+const scheme = matchMedia('(prefers-color-scheme: dark)');
+const syncTheme = () => { document.documentElement.dataset.theme = scheme.matches ? 'dark' : 'light'; };
+scheme.addEventListener('change', syncTheme);
+syncTheme();
 const selected = new Map();
 const tradeStates = { open: '', stem: 'STEM', lost: 'LOST', postponed: 'POSTPONED', cancelled: 'CANCELLED' };
 const deliveryStates = { failed_before_send: 'FAILED TO SEND', manual_review: 'DELIVERY NEEDS REVIEW' };
@@ -18,6 +22,7 @@ let dragging;
 
 function button(text, action, label = text) {
   const control = document.createElement('button');
+  control.className = 'ui-button';
   control.type = 'button';
   control.textContent = text;
   if (label !== text) control.setAttribute('aria-label', label);

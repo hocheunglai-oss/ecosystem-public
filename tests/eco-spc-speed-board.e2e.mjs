@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium, expect } from '@playwright/test';
+import { packageSpcSpeedBoard } from '../scripts/package-spc-speed-board.mjs';
 
-const dir = fileURLToPath(new URL('../tools/eco-spc-speed-board', import.meta.url));
 const account = '10000000-0000-4000-8000-000000000001';
 const nextAccount = '10000000-0000-4000-8000-000000000002';
 const confirmed = {
@@ -14,8 +13,10 @@ const confirmed = {
 };
 
 for (const [width, colorScheme] of [[320, 'dark'], [440, 'light']]) {
-  const profile = await mkdtemp(join(tmpdir(), 'eco-board-chrome-'));
-  const browser = await chromium.launchPersistentContext(profile, {
+  const root = await mkdtemp(join(tmpdir(), 'eco-board-chrome-'));
+  const dir = join(root, 'extension');
+  await packageSpcSpeedBoard(dir);
+  const browser = await chromium.launchPersistentContext(join(root, 'profile'), {
     channel: 'chromium', headless: true, viewport: { width, height: 820 }, colorScheme,
     args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
   });
@@ -47,6 +48,10 @@ for (const [width, colorScheme] of [[320, 'dark'], [440, 'light']]) {
     await whatsApp.goto('https://web.whatsapp.com/');
     const panel = await browser.newPage();
     await panel.goto(url);
+    await expect(panel.locator('html')).toHaveAttribute('data-theme', colorScheme);
+    const copySelected = panel.getByRole('button', { name: 'COPY SELECTED', exact: true });
+    await expect(copySelected).toHaveCSS('border-radius', '999px');
+    await expect(copySelected).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(242, 242, 247)' : 'rgb(37, 37, 37)');
     // An extension test tab substitutes for the attached side panel window.
     await panel.evaluate(() => {
       const tabs = chrome.tabs.query.bind(chrome.tabs);
@@ -100,6 +105,6 @@ for (const [width, colorScheme] of [[320, 'dark'], [440, 'light']]) {
     console.log('PASS SPC speed board', width, colorScheme);
   } finally {
     await browser.close();
-    await rm(profile, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   }
 }

@@ -133,9 +133,13 @@ async function trade(tabId, input) {
     }
     if (typeof name !== 'string' || !name.trim() || name.length > 256) fail('OPEN A WHATSAPP CHAT');
     const values = { name, expectedKind: input.kind === 'reply' ? 'group' : input.expectedKind };
-    let match = await page('locate', values);
-    if (input.current && match !== 'open') fail('CURRENT CHAT CHANGED');
-    if (match === 'search') {
+    let match;
+    if (input.current) {
+      match = await page('locate', values);
+      if (match !== 'open') fail('CURRENT CHAT CHANGED');
+    } else {
+      // A matching header or one visible shortcut cannot rule out another chat
+      // with the same name outside WhatsApp's virtual list.
       await insert(name, 'focus-search', values);
       ownSearch = name;
       // Wait for WhatsApp search results, including duplicates and virtual rows.
@@ -149,6 +153,7 @@ async function trade(tabId, input) {
         if (stable >= 3 && result === 'one') break;
         if (stable >= 3 && result === 'many') fail('MORE THAN ONE CHAT HAS THIS NAME');
       }
+      if (previous !== 'one' || stable < 3) fail('EXACT WHATSAPP CHAT UNAVAILABLE');
       match = await page('locate', { ...values, searched: true });
     }
     if (match === 'found') {

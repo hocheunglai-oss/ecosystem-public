@@ -30,8 +30,10 @@ const waHtml = `<!doctype html><style>body{margin:0}#side{width:40%}#main{min-he
 const box=document.querySelector('footer div'), header=document.querySelector('header'), pane=document.querySelector('#pane-side'), search=document.querySelector('input');
 window.sent=[];const drafts={};let current='';
 function select(name){drafts[current]=box.innerText;current=name;header.replaceChildren(); const title=document.createElement('span');title.dir='auto'; title.title=name;title.textContent=name;header.append(title);box.setAttribute('aria-label','Type a message to group '+name);box.innerText=drafts[name]||'';search.value='';rows();}
-function rows(){pane.replaceChildren();for(const name of ['Test Supplier A','Test Supplier B','Buyer Desk','Duplicate Group','Duplicate Group']){
- if(search.value?!name.includes(search.value):name!=='Test Supplier A'&&name!=='Test Supplier B')continue;
+function rows(){pane.replaceChildren();let duplicateVisible=false;for(const name of ['Test Supplier A','Test Supplier B','Buyer Desk','Duplicate Group','Duplicate Group']){
+ const visibleWithoutSearch=name.startsWith('Test Supplier')||(name==='Duplicate Group'&&!duplicateVisible);
+ if(name==='Duplicate Group')duplicateVisible=true;
+ if(search.value?!name.includes(search.value):!visibleWithoutSearch)continue;
  const row=document.createElement('div');row.setAttribute('role','row');const s=document.createElement('span');s.dir='auto';s.title=name;s.textContent=name;row.append(s);
  if(name==='Test Supplier A'){const count=document.createElement('span');count.setAttribute('aria-label','3 unread messages');count.textContent='3';row.append(count);}
  row.onclick=e=>{if(e.isTrusted)select(name)};pane.append(row);}}
@@ -211,6 +213,14 @@ for (const [width, colorScheme] of [
       routeName = 'Duplicate Group';
       await row(1).locator('.arrow').click();
       await expect(board.locator('#send-status')).toContainText('MORE THAN ONE CHAT');
+      await wa.evaluate(() => select('Duplicate Group'));
+      await row(1).locator('.arrow').click();
+      await expect(board.locator('#send-status')).toContainText('MORE THAN ONE CHAT');
+      await expect(wa.locator('footer [contenteditable=true]')).toBeEmpty();
+      await board.getByRole('button', { name: 'ADD AS BUYER' }).click();
+      await row(3).dragTo(board.locator('#buyer .chat'));
+      await expect(board.locator('#send-status')).toContainText('MORE THAN ONE CHAT');
+      assert.equal(await wa.evaluate(() => window.sent.length), 2);
       records[0] = { ...records[0], revision: 2, key: 'b'.repeat(32), status: 'cancelled' };
       token = 'c'.repeat(32);
       await expect(row(1)).toContainText('CANCELLED');
@@ -224,13 +234,14 @@ for (const [width, colorScheme] of [
       const supplier = board.locator('#supplier .chat');
       await row(3).dragTo(supplier);
       await expect(board.locator('#send-status')).toHaveText('SENT');
-      await row(3).dragTo(supplier);
+      await row(3).locator('.pick').click();
+      await board.locator('#send').click();
       await expect(board.locator('#send-status')).toContainText('CHECK WHATSAPP FOR THE PREVIOUS SEND');
       const count = await wa.evaluate(() => window.sent.length);
-      await expect(async () => {
-        await row(3).dragTo(supplier);
-        await expect(board.locator('#send-status')).toHaveText('SENT', { timeout: 350 });
-      }).toPass({ intervals: [500], timeout: 7000 });
+      // The original SPC deliberate-repeat interval is 2.5 seconds.
+      await new Promise((resolve) => setTimeout(resolve, 2600));
+      await board.locator('#send').click();
+      await expect(board.locator('#send-status')).toHaveText('SENT');
       assert.equal(await wa.evaluate(() => window.sent.length), count + 1);
       await wa.evaluate(() => {
         window.withholdReceipt = true;

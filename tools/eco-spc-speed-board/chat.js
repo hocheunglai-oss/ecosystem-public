@@ -168,10 +168,11 @@
     return element.contains(document.elementFromPoint(x, y)) ? { x, y } : false;
   }
   function locate(name, expectedKind, searched, point = false) {
-    if (title() === name) return composer(name, expectedKind) ? 'open' : 'blocked';
-    if (searched && inputText(searchBox()) !== name) return 'blocked';
+    if (!searched) return composer(name, expectedKind) ? 'open' : 'blocked';
+    if (inputText(searchBox()) !== name) return 'blocked';
     const matches = rows(name);
-    if (matches.length !== 1) return !matches.length && !searched ? 'search' : 'blocked';
+    if (matches.length !== 1) return 'blocked';
+    if (title() === name) return composer(name, expectedKind) ? 'open' : 'blocked';
     const cell = matches[0].querySelector('[role="gridcell"]') || matches[0];
     if (!point) return 'found';
     cell.scrollIntoView({ block: 'nearest' });

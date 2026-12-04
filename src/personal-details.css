@@ -1,7 +1,7 @@
 .settings-nav { flex-wrap: wrap; gap: 8px 16px; }
 .settings-nav-group { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .settings-nav-group + .settings-nav-group { padding-inline-start: 16px; border-inline-start: 1px solid var(--ui-line); }
-.personal-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 440px)); align-items: start; gap: 16px; max-width: 920px; }
+.personal-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 440px)); gap: 16px; max-width: 920px; }
 .personal-settings > section { padding: clamp(14px, 2vw, 22px); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-control); background: var(--ui-surface); }
 .personal-password h2 { font-size: var(--ui-text-section); margin: 0 0 16px; }
 .personal-password .password-settings { padding: 0; max-width: none; }

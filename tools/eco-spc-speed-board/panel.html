@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>ECO SPC SPEED BOARD</title>
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="panel.js"></script>
+</head>
+<body>
+  <header>
+    <h1>SPC SPEED BOARD</h1>
+    <a href="https://eco.fcuno.com/" target="_blank" rel="noopener noreferrer">OPEN ECO</a>
+  </header>
+  <p id="connection" role="status" hidden></p>
+  <main hidden>
+    <nav aria-label="SPC speed board">
+      <button id="show-enquiries" type="button" aria-pressed="true">ENQUIRIES</button>
+      <button id="show-chats" type="button" aria-pressed="false">CHATS</button>
+    </nav>
+    <section id="enquiries" aria-label="Enquiries">
+      <div class="actions">
+        <button id="copy" class="primary" type="button" disabled>COPY SELECTED</button>
+        <button id="hide-all" type="button">CLEAR ALL</button>
+        <button id="show-hidden" type="button" aria-pressed="false" hidden>SHOW HIDDEN</button>
+      </div>
+      <details id="template">
+        <summary>OPENING TEMPLATE</summary>
+        <label><input id="use-template" type="checkbox"> INCLUDE TEMPLATE</label>
+        <textarea id="opening" aria-label="Opening template" rows="2" maxlength="600"></textarea>
+      </details>
+      <p id="copy-status" role="status"></p>
+      <ul id="feed" aria-label="Singapore enquiries"></ul>
+    </section>
+    <section id="chats" aria-label="WhatsApp chat shortcuts" hidden>
+      <div class="actions">
+        <button type="button" data-add="supplier">ADD AS SUPPLIER</button>
+        <button type="button" data-add="buyer">ADD AS BUYER</button>
+      </div>
+      <p role="status" id="chat-status"></p>
+      <h2>SUPPLIERS</h2>
+      <ul id="supplier" aria-label="Supplier chats"></ul>
+      <h2>BUYERS</h2>
+      <ul id="buyer" aria-label="Buyer chats"></ul>
+    </section>
+  </main>
+</body>
+</html>

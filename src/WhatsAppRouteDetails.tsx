@@ -54,8 +54,8 @@ export function WhatsAppRouteDetails() {
     <dt>WhatsApp group</dt>
     {routes.map(route => <dd key={route.centre} className="personal-phone-value">
       <span data-preserve-case>{route.groupName}</span>
-      {route.canConnect && dataMode === 'live' && !code && <button type="button" className="ui-button" disabled={busy}
-        onClick={() => void connect()}>{route.connected ? 'Reconnect dispatcher' : 'Connect dispatcher'}</button>}
+      {route.canConnect && !route.connected && dataMode === 'live' && !code && !copyStatus &&
+        <button type="button" className="ui-button" disabled={busy} onClick={() => void connect()}>Connect dispatcher</button>}
     </dd>)}
     {code && <dd className="personal-phone-actions"><button type="button" className="ui-button" onClick={() => void copy()}>Copy connection code</button></dd>}
     {copyStatus && <dd role="status">{copyStatus}</dd>}

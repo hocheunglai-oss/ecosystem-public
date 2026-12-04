@@ -19,12 +19,13 @@ export interface CommercialReviewed {
   viscosity: string[]; formattedText: string; warnings: string[];
 }
 export interface CommercialPort { id: string; countryCode: string; countryName: string; portName: string }
-export const deliveryStates = ['queued', 'claimed', 'sending', 'sent', 'manual_review'] as const;
+export const deliveryStates = ['queued', 'claimed', 'sending', 'sent', 'manual_review', 'failed_before_send'] as const;
 export interface CommercialQueue { status: 'awaiting_connection'; queuedAt: string; delivery?: typeof deliveryStates[number] }
 export function deliveryLabel(queue: CommercialQueue): string {
   if (!queue.delivery) return 'Awaiting connection';
   if (queue.delivery === 'sent') return 'Sent to WhatsApp';
   if (queue.delivery === 'manual_review') return 'Delivery needs review';
+  if (queue.delivery === 'failed_before_send') return 'Failed to send';
   return queue.delivery === 'queued' ? 'Queued for WhatsApp' : 'Sending to WhatsApp';
 }
 /** Safe projection used by both lists; never contains source, buyer or private notes. */
@@ -46,5 +47,6 @@ export interface CommercialEnquiryMutation {
 }
 export type CommercialEnquiryDecision = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> &
   ({ action: 'cancel' | 'postpone' } | { action: 'lost'; lostReason: BuyerLostReason });
+export type CommercialDeliveryRetry = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> & { action: 'retry-delivery' };
 export interface CommercialEnquiryMutationResult { requestId: string; item: CommercialEnquiry }
 export type CommercialEnquiryQuery = { dataMode: 'live'; id: string } | { dataMode: 'live'; inboxId: string } | { dataMode: 'live'; scope: CommercialEnquiryScope; limit: number; cursor?: string };

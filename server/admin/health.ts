@@ -28,7 +28,8 @@ export function operationalChecks(evidence: readonly OperationalEvidence[], now:
     if (!valid) return { id: definition.id, label: definition.label, status: 'unknown', checkedAt: Number.isFinite(observed) ? value.observedAt : null,
       detail: 'EVIDENCE IS STALE OR INCOMPLETE. VERIFY THE CONNECTED CHECK.' };
     return { id: definition.id, label: definition.label, status: value.status, checkedAt: value.observedAt,
-      detail: 'TRUSTED OPERATIONAL EVIDENCE.', metrics: { source: value.source, reference: value.reference, validUntil: value.validUntil } };
+      detail: value.source === 'LOCAL RESTORE' ? 'LOCAL DATABASE AND DOCUMENT RECOVERY VERIFIED.' : 'TRUSTED OPERATIONAL EVIDENCE.',
+      metrics: { source: value.source, reference: value.reference, validUntil: value.validUntil } };
   });
 }
 
@@ -104,11 +105,19 @@ export function createHealthCollector(options: HealthCollectorOptions = {}) {
 export const collectSystemHealth = createHealthCollector();
 
 /** Translate only known, server-validated monitor rows; expire old results automatically. */
-export function monitoringEvidence(items: readonly MonitorEvidenceRecord[]): OperationalEvidence[] {
-  const latest = items.filter(item => item.kind === 'external-availability' && item.source === 'github-actions' &&
-    Number.isFinite(Date.parse(item.observedAt)) && /^\d{1,30}$/.test(item.checkRun))
-    .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt))[0];
-  return latest ? [{ id: 'external-availability', status: latest.status, observedAt: latest.observedAt,
-    validUntil: new Date(Date.parse(latest.observedAt) + 45 * MINUTE).toISOString(),
-    source: 'GITHUB ACTIONS', reference: latest.checkRun }] : [];
+export function monitoringEvidence(items: readonly MonitorEvidenceRecord[], now = Date.now()): OperationalEvidence[] {
+  const results = items.flatMap(item => {
+    const observed = Date.parse(item.observedAt);
+    if (!Number.isFinite(observed) || observed > now + MINUTE || !/^\d{1,30}$/.test(item.checkRun)) return [];
+    const source = item.kind === 'external-availability' && item.source === 'github-actions' ? { name: 'GITHUB ACTIONS', ttl: 45 * MINUTE }
+      : item.kind === 'external-availability' && item.source === 'supabase-cron' ? { name: 'SUPABASE CRON', ttl: 15 * MINUTE }
+      : item.kind === 'restore-test' && item.source === 'local-restore' && item.status === 'healthy' ? { name: 'LOCAL RESTORE', ttl: 90 * DAY } : null;
+    return source ? [{ id: item.kind, status: item.status, observedAt: item.observedAt,
+      validUntil: new Date(observed + source.ttl).toISOString(), source: source.name, reference: item.checkRun }] : [];
+  }).sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
+  return (['external-availability', 'restore-test'] as const).flatMap(id => {
+    const matches = results.filter(item => item.id === id);
+    const result = matches.find(item => Date.parse(item.validUntil) > now) ?? matches[0];
+    return result ? [result] : [];
+  });
 }

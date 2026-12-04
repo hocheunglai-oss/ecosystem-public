@@ -1,29 +1,23 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { ecoConnections } from '../../config/ecoConnections.ts';
-import { formatEnquiry, specialEnquiryRemarks } from '../../src/lib/parser.ts';
-import type { CommercialProduct } from '../../shared/commercialEnquiries.ts';
+import { formatSingaporeMessage, type SingaporeEnquiryMessage } from './message.ts';
 import type { AuthConfig } from '../auth/config.ts';
 import type { createAuthGateway } from '../auth/gateway.ts';
 import { ApiError } from '../auth/validation.ts';
 
 type AccountGateway = Pick<ReturnType<typeof createAuthGateway>, 'authenticatedRpc' | 'cookies'>;
 type DispatchRpc = (args: { p_token_hash: string; p_action: string; p_enquiry?: string; p_claim?: string }) => Promise<unknown>;
-type Delivery = {
-  id: string; claimToken: string; groupName: string; reference: string; vessel: string; imo: string; eta: string;
-  products: CommercialProduct[]; rmk: boolean; viscosity: string[]; specialTerms?: string[]; event?: 'created' | 'amend' | 'reoffer';
+type Delivery = SingaporeEnquiryMessage & {
+  id: string; claimToken: string; groupName: string; reference: string; event?: 'created' | 'amend' | 'reoffer';
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 function outgoingText(job: Delivery): string {
-  if (job.viscosity.length > 1 || job.viscosity.length && !job.products.some(product => product.grade === 'VLSFO'))
-    throw new ApiError(422, 'Review the VLSFO viscosity.');
   // Limit the device to the reviewed operational fields. The private source,
   // buyer and free-form notes stay private, including when the format is edited.
-  const message = formatEnquiry({ vessel: job.vessel.replace(/\s+/g, ' '), imo: job.imo, eta: job.eta.replace(/\s+/g, ' '),
-    portName: 'Singapore', buyerName: '', products: job.products, rmk: job.rmk, vlsfoMaxRemarks: job.viscosity,
-    remarks: specialEnquiryRemarks.filter(term => job.specialTerms?.includes(term)).join(' / ') });
-  if (message.includes('[CONFIRM ') || !/^ECO-\d{8,}$/.test(job.reference)) throw new ApiError(422, 'Review the delivery details.');
+  const message = formatSingaporeMessage(job);
+  if (!message || !/^ECO-\d{8,}$/.test(job.reference)) throw new ApiError(422, 'Review the delivery details.');
   if (job.event === 'amend') return '*AMENDED*\n' + message;
   if (job.event === 'reoffer') return '*REOFFER*\n' + message;
   return message;
@@ -61,7 +55,7 @@ export async function handleWhatsAppDispatch(request: Request, config: AuthConfi
     const token = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
     if (!token) throw new ApiError(401, 'Connect the ECO dispatcher.');
     const action = typeof input.action === 'string' ? input.action : '';
-    const jobAction = ['reserve','sent','review'].includes(action);
+    const jobAction = ['reserve','sent','review','failed-before-send'].includes(action);
     if (jobAction ? Object.keys(input).length !== 3 || typeof input.id !== 'string' || !uuid.test(input.id)
       || typeof input.claimToken !== 'string' || !uuid.test(input.claimToken)
       : !['heartbeat','claim'].includes(action) || Object.keys(input).length !== 1) throw new ApiError(400, 'Invalid dispatcher request.');

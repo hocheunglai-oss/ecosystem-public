@@ -373,7 +373,7 @@ html { background: var(--ui-canvas); }
 }
 #root :is(.workspace-window, .modal)::backdrop { background: var(--ui-backdrop); }
 #root :is(.workspace-window, .modal, .workspace-module) :is(
-  .window-content, .table-wrap, .resource-history, .center-incoming-list
+  .window-content, .table-wrap, .resource-history
 ) { scrollbar-color: var(--ui-boundary) var(--ui-canvas); }
 #root :is(.workspace-window, .modal, .workspace-module) ::selection {
   color: var(--ui-ink); background: var(--ui-selection);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
-import { applicableSuggestions, PARSER_TEXT_LIMIT, PARSER_VERSION, parserFieldLabels, type ParserFields, type ParserField, type ParserFixResult, type ParserSuggestion } from '../shared/parserService';
+import { applicableSuggestions, PARSER_TEXT_LIMIT, PARSER_VERSION, type ParserFields, type ParserSuggestion } from '../shared/parserService';
 import { useAccess } from './auth';
 import { useTestWorkspace } from './TestWorkspace';
 import { parserApi } from './lib/parserApi';
@@ -11,17 +11,13 @@ export default function ParserFixPanel({ rawText, current, sourceRevision, canAp
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const busyCallback = useRef(onBusyChange); busyCallback.current = onBusyChange;
   function updateBusy(value: boolean) { setBusy(value); busyCallback.current?.(value); }
-  const [proposal, setProposal] = useState<{ result: ParserFixResult; before: ParserFields } | null>(null);
-  const [selected, setSelected] = useState<ParserField[]>([]);
   const request = useRef<{ fingerprint: string; id: string } | null>(null);
   const controller = useRef<AbortController | null>(null), epoch = useRef(0);
-  const scope = { rawText, sourceRevision, dataMode, generation, userId: user?.id };
+  const scope = { rawText, sourceRevision, dataMode, generation, userId: user?.id, current, disabled, preview, canApply, onApply };
   const latest = useRef(scope);
   latest.current = scope;
   useEffect(() => () => { epoch.current++; controller.current?.abort(); busyCallback.current?.(false); }, []);
-  useEffect(() => { epoch.current++; controller.current?.abort(); updateBusy(false); setProposal(null); setSelected([]); setError(''); request.current = null; }, [dataMode, generation, user?.id]);
-  const allowed = proposal ? applicableSuggestions(proposal.result, sourceRevision, proposal.before, current).filter(canApply) : [];
-  const stale = Boolean(proposal && proposal.result.sourceRevision !== sourceRevision);
+  useEffect(() => { epoch.current++; controller.current?.abort(); updateBusy(false); setError(''); request.current = null; }, [dataMode, generation, user?.id]);
   const canFix = !disabled && !preview && !busy && rawText.trim() && (dataMode !== 'test' || generation);
   async function fix() {
     if (!canFix) return;
@@ -34,15 +30,16 @@ export default function ParserFixPanel({ rawText, current, sourceRevision, canAp
       const current = latest.current;
       return run === epoch.current && current.rawText === rawText && current.dataMode === dataMode && current.generation === generation && current.userId === scope.userId;
     }
-    controller.current?.abort(); controller.current = new AbortController(); updateBusy(true); setError(''); setProposal(null);
+    controller.current?.abort(); controller.current = new AbortController(); updateBusy(true); setError('');
     try {
       const result = await parserApi.fix({ ...input, requestId }, controller.current.signal);
       if (!isCurrent()) return;
       if (result.sourceRevision !== sourceRevision || result.requestId !== requestId || result.parserVersion !== PARSER_VERSION) throw new Error('AI response does not match this enquiry.');
       onReceipt?.({ id: requestId, raw: rawText });
-      if (latest.current.sourceRevision !== sourceRevision) return;
-      setProposal({ result, before: current });
-      setSelected(applicableSuggestions(result, sourceRevision, current, current).filter(canApply).map(item => item.field));
+      const target = latest.current;
+      if (target.sourceRevision !== sourceRevision || target.disabled || target.preview) return;
+      const items = applicableSuggestions(result, sourceRevision, current, target.current).filter(target.canApply);
+      target.onApply(items, result.warnings, requestId);
     } catch (failure) {
       if (!isCurrent()) return;
       const receiptState = (failure as { operationState?: string } | null)?.operationState;
@@ -54,16 +51,5 @@ export default function ParserFixPanel({ rawText, current, sourceRevision, canAp
   return <div className="parser-ai">
     <button className="button secondary" disabled={!canFix} onClick={() => void fix()}><Sparkles size={15} />{busy ? 'AI FIX…' : 'AI FIX'}</button>
     {error && <p role="alert">{error}</p>}
-    {proposal && <section className="parser-ai-review" aria-label="AI suggestions">
-      <header><strong>AI SUGGESTIONS</strong><button className="ui-button" onClick={() => setProposal(null)}>CLOSE</button></header>
-      {stale ? <p role="status">ENQUIRY CHANGED. RUN AI FIX AGAIN.</p> : allowed.length ? <>
-        <div className="parser-ai-fields">{allowed.map(item => <label key={item.field}>
-          <input type="checkbox" checked={selected.includes(item.field)} onChange={event => setSelected(value => event.target.checked ? [...value, item.field] : value.filter(key => key !== item.field))} />
-          <span><strong>{parserFieldLabels[item.field]}</strong><span>{current[item.field] || '—'} → {item.value}</span><small>{item.evidence}</small></span>
-        </label>)}</div>
-        <button className="button primary" disabled={disabled || Boolean(preview) || !selected.some(key => allowed.some(item => item.field === key))} onClick={() => { onApply(allowed.filter(item => selected.includes(item.field)), proposal.result.warnings, proposal.result.requestId); setProposal(null); }}>APPLY SELECTED</button>
-      </> : <p>NO APPLICABLE CHANGES.</p>}
-      {proposal.result.warnings.length > 0 && <ul>{proposal.result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
-    </section>}
   </div>;
 }

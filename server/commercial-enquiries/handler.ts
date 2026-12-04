@@ -3,6 +3,17 @@ import type { AuthConfig } from '../auth/config.ts';
 import { ApiError } from '../auth/validation.ts';
 import { commercialWrite, commercialQuery } from './validation.ts';
 import { fixtureQuery, fixtureWrite } from './fixtures.ts';
+import { formatSingaporeMessage, type SingaporeEnquiryMessage } from '../whatsapp-dispatch/message.ts';
+
+interface SpeedBoardRow extends SingaporeEnquiryMessage {
+  id: string;
+  revision: number;
+  buyerTrader: string;
+  updatedAt: string;
+  event: 'created' | 'amend' | 'reoffer';
+  delivery: string | null;
+  status: 'open' | 'postponed' | 'cancelled' | 'lost' | 'stem';
+}
 
 export async function handleCommercialEnquiries(request: Request, config: AuthConfig, gateway: AdministrationGateway): Promise<Response> {
   const respond = (data: unknown, status = 200) => {
@@ -27,10 +38,19 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
       try { input = JSON.parse(raw); } catch { throw new ApiError(400,'Invalid enquiry request.'); }
       input = fixtures ? fixtureWrite(input) : commercialWrite(input);
     }
-    const query = request.method === 'GET' ? fixtures ? fixtureQuery(url) : commercialQuery(url) : null;
+    const board = request.method === 'GET' && !fixtures && url.search === '?board=1';
+    const query = request.method === 'GET' && !board ? fixtures ? fixtureQuery(url) : commercialQuery(url) : null;
     const actor = await gateway.currentUser();
     if (!actor?.isActive || !actor.activated) throw new ApiError(401,'Sign in required.');
     if (await gateway.getPreview()) throw new ApiError(403,'Shared enquiries are unavailable in preview.');
+    if (board) {
+      if (!actor.isAdmin && !actor.isSpcTrader) throw new ApiError(403,'Access denied.');
+      const data = await gateway.authenticatedRpc<{ items: SpeedBoardRow[] }>('eco_get_spc_speed_board');
+      return respond({ version: 1, account: actor.id, items: data.items.map(item => ({
+        id: item.id, revision: item.revision, buyerTrader: item.buyerTrader, updatedAt: item.updatedAt,
+        event: item.event, delivery: item.delivery, status: item.status, text: formatSingaporeMessage(item),
+      })) });
+    }
     if (query && 'scope' in query && query.scope === 'singapore' && !actor.isAdmin && !actor.isSpcTrader) throw new ApiError(403,'Access denied.');
     if (fixtures) {
       if (query && 'edit' in query) return respond(await gateway.authenticatedRpc('eco_get_fixture_editor', { p_id: query.edit }));

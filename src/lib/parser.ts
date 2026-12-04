@@ -52,7 +52,7 @@ export function enquirySourceWarnings(raw: string, nonMtQuantity = false): strin
   const source = withoutFlowRates(String(raw || ''))
     .replace(/\b(rmk)(?=\d{2,3}\b)/gi, '$1 ')
     .replace(/(\d)(?=[A-Za-z])/g, '$1 ')
-  const caution = detectSpcCautionTerms(source)
+  const caution = detectSpcCautionTerms(source.replace(/\b\d[\d,.]*(?:\s*[-~]\s*\d[\d,.]*)?\s+mts?\b/gi, ' '))
   const units = detectAttentionTerms(source).filter(term => term !== 'RMK')
   const unitWarning = nonMtQuantity
     ? 'A non-MT quantity unit was found. Convert and confirm the quantity in MT.'
@@ -123,6 +123,23 @@ const monthPattern = new RegExp(`\\b${monthToken}\\b`, 'gi')
 const compactNamedDate = new RegExp(`\\b(\\d{1,2})(?=${monthToken}\\b)`, 'gi')
 const rangeStart = /^(?:[-~]|to\b)\s*/i
 const deliveryRangeWarning = 'Confirm one delivery date or a complete delivery date range.'
+const numericEndpoint = /(?<![\d./-])(\d{1,2})([./-])(\d{1,2})(?:([./-])(\d{4}|\d{2}))?(?![\d./])/g
+
+function resolveNumericDates(context: string, referenceDay?: string) {
+  if (!referenceDay || !/^\d{4}-\d{2}-\d{2}$/.test(referenceDay)) return context
+  const reference = Date.parse(referenceDay)
+  if (!Number.isFinite(reference)) return context
+  return context.replace(numericEndpoint, (match, a: string, separator: string, b: string, lastSeparator?: string, year?: string) => {
+    const first = Number(a), second = Number(b)
+    if (!year || separator !== lastSeparator || first === second || Math.min(first, second) < 1 || Math.max(first, second) > 12) return match
+    const fullYear = Number(year) + (year.length === 2 ? 2000 : 0)
+    const dayFirstDistance = Math.abs(Date.UTC(fullYear, second - 1, first) - reference)
+    const monthFirstDistance = Math.abs(Date.UTC(fullYear, first - 1, second) - reference)
+    if (dayFirstDistance === monthFirstDistance) return match
+    const [day, month] = dayFirstDistance < monthFirstDistance ? [first, second] : [second, first]
+    return `${day} ${monthNames[month - 1]} ${fullYear}`
+  })
+}
 
 function namedEndpoint(day: string, month: string, year?: string) {
   return { day: Number(day), month: monthNames.indexOf(month.slice(0, 3).toLowerCase()) + 1, year: year ? Number(year) : undefined }
@@ -131,7 +148,7 @@ function namedEndpoint(day: string, month: string, year?: string) {
 export const isDeliveryDateWarning = (message: string) => /\bdelivery (?:date|window|month|range)\b/i.test(message)
 
 /** Keep date assumptions out of the reusable upstream modules. */
-function reviewedEta(source: string, fallbackEta: string, knownYear?: number): { eta: string; warnings: string[] } {
+function reviewedEta(source: string, fallbackEta: string, knownYear?: number, referenceDay?: string): { eta: string; warnings: string[] } {
   const spaced = source.replace(compactNamedDate, '$1 ')
   const parts = spaced.replace(/(?<=\d)(?:st|nd|rd|th)\b/gi, '').replace(monthDash, '$1 ')
     .split(/\n|\s+\/\s+/).map(part => part.trim()).filter(Boolean)
@@ -149,10 +166,11 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
       (datedText.test(endpoint) || /^\d{1,2}(?:\s+AGW)?$/i.test(endpoint))
     return [continuation ? line + ' ' + tail : line]
   })
-  const context = (labels.length ? labels : parts.filter(part =>
+  const dateLines = (labels.length ? labels : parts.filter(part =>
     !emailHeader.test(part) && !/^(?:remarks?|notes?|buyer|client|a\/?c|acct|account|iso)\b/i.test(part) && datedText.test(part))).join('\n')
+  const context = resolveNumericDates(dateLines, referenceDay)
   // Explicit schedule fields take precedence over dates in mail headers or free text.
-  const parsedEta = labels.length || spaced !== source || parts.some(part => emailHeader.test(part))
+  const parsedEta = context !== dateLines || labels.length || spaced !== source || parts.some(part => emailHeader.test(part))
     ? parseSpcEnquiryText(context).eta : fallbackEta
   if (commaDateList.test(context)) return { eta: '', warnings: [deliveryRangeWarning] }
   const warnings: string[] = []
@@ -160,9 +178,8 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
   const explicitMonth = namedMonth || /\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b|\b\d{1,2}[./]\d{1,2}\b|\b\d{1,2}-\d{1,2}-\d{4}\b|\d\s*[月월]/.test(context)
   if ((parsedEta || /\d/.test(context)) && !explicitMonth) warnings.push('The delivery month is missing. Confirm the full delivery dates.')
   // Date punctuation does not establish a sender's day/month convention.
-  const numeric = /(?<![\d./-])(\d{1,2})([./-])(\d{1,2})(?:([./-])(\d{4}|\d{2}))?(?![\d./])/g
   const numericEndpoints: { day: number; month: number; year: number }[] = []
-  for (const match of context.matchAll(numeric)) {
+  for (const match of context.matchAll(numericEndpoint)) {
     const [, a, separator, b, lastSeparator, year] = match
     const first = Number(a), second = Number(b)
     // In 12/15-17 the final token is an end day, not the year 2017.
@@ -240,9 +257,9 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number): {
     ? { eta, warnings } : { eta: '', warnings: [deliveryRangeWarning] }
 }
 
-export function reviewEnquiryEta(value: string) {
+export function reviewEnquiryEta(value: string, referenceDay?: string) {
   const source = 'ETA: ' + value.trim().replace(/[–—−]/g, '-')
-  const result = reviewedEta(source, '')
+  const result = reviewedEta(source, '', undefined, referenceDay)
   return !result.eta && !result.warnings.length && value.trim()
     ? { eta: '', display: '', warnings: ['Enter a delivery date or a complete date range.'] }
     : { ...result, display: displayEta(result.eta) }
@@ -281,7 +298,7 @@ export function normalizeEnquiryLabels(raw: string) {
 }
 
 /** Uses the FCUNO/SPC parsers locally; it never sends enquiries or fetches credit. */
-export function parseEnquiry(raw: string, companies: ParserCompany[], ports: ParserPort[]): ParsedEnquiry {
+export function parseEnquiry(raw: string, companies: ParserCompany[], ports: ParserPort[], referenceDay?: string): ParsedEnquiry {
   const source = normalizeEnquiryLabels(String(raw || '').replace(/[–—−]/g, '-').replace(/\r\n?/g, '\n').replace(/\*([^*\n]+)\*/g, '$1'))
   const portNames = ports.map(port => port.name)
   const guess = parseEnquiryWorksheetGuess(source, { detectBuyer: true, portNames })
@@ -353,7 +370,7 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
   const quantity = onlyQuantity?.min === onlyQuantity?.max ? onlyQuantity?.min ?? 0 : 0
   const grade = products[0]?.grade || mentionedGrades[0] || ''
   if (!products.length && !warnings.some(warning => /quantity/i.test(warning))) warnings.push('Confirm a product and quantity in MT.')
-  const schedule = reviewedEta(source, spc.eta)
+  const schedule = reviewedEta(source, spc.eta, undefined, referenceDay)
   warnings.push(...schedule.warnings)
   if (!schedule.eta && !schedule.warnings.length) warnings.push('Add the delivery window.')
   const rmk = Boolean(fields.hsfo) && quantityLines.some(line => /\brmk(?:\s*\d{2,3})?\b/i.test(line) &&

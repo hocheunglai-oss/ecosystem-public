@@ -21,6 +21,7 @@ import { useDemo } from "./store";
 import { useInbox, type IncomingEnquiry } from "./inbox";
 import { productSupplierName } from "./lib/fixtureSuppliers";
 import { uppercaseText } from "./lib/uppercase";
+import { reportingDate } from './lib/reportingDate';
 import {
   activeAccountTraders,
   canTrade,
@@ -72,6 +73,7 @@ type Draft = {
   preview: string | null;
   rmk: boolean;
   viscosity: string[];
+  referenceDay?: string;
   original?: ParserSnapshot;
   originalRevision?: string;
   parseOrigin?: 'initial' | 'reparsed';
@@ -126,9 +128,9 @@ function QueueSummary({ vessel, context, status, stamp, unread }: { vessel: stri
   const updated = stamp && date(stamp);
   return <span className="center-queue-summary" title={[vessel, context, status, updated].filter(Boolean).join(' · ')}>
     <strong>{vessel}</strong>
-    {context && <span className="center-queue-context">{context}</span>}
-    {status && <span className="center-queue-status">{status}</span>}
-    {updated && <time dateTime={stamp}>{updated}{unread && <i aria-label="Unread" />}</time>}
+    {context && <> <span className="center-queue-context">{context}</span></>}
+    {status && <> <span className="center-queue-status">{status}</span></>}
+    {updated && <> <time dateTime={stamp}>{updated}{unread && <i aria-label="Unread" />}</time></>}
   </span>;
 }
 
@@ -141,12 +143,13 @@ export default function EnquiryPage({ open, onOpen, context }: { open: OpenModal
 }
 
 function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: OpenWorkspace; context?: WorkspaceNavigationContext }) {
-  const { state, actor, run } = useDemo();
+  const { state, actor, run, notify } = useDemo();
   const { realUser, preview } = useAccess();
   const { dataMode } = useTestWorkspace();
   const live = dataMode === 'live';
   const liveEnabled = live && !preview && Boolean(realUser?.isActive && realUser.activated);
   const commercial = useCommercialEnquiries(actor.id, liveEnabled);
+  const [retrying, setRetrying] = useState(false);
   const [decision, setDecision] = useState<{ enquiry: CommercialEnquirySummary; action: CommercialEnquiryDecision['action'] }>();
   const [handoff, setHandoff] = useState<CommercialEnquirySummary>();
   const [pendingCancellation, setPendingCancellation] = useState<{ enquiry: CommercialEnquirySummary; fixture: FixtureAssignment }>();
@@ -235,7 +238,8 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     if (cached && (!shared || cached.shared?.revision === shared.revision || cached.pendingSave || cached.editVersion !== cached.savedVersion) && !selection.edit) return cached;
     if (shared) {
       const workingText = shared.workingText ?? shared.source.rawText;
-      const fields = parseEnquiry(workingText, [], state.ports);
+      const referenceDay = reportingDate.format(new Date(shared.createdAt));
+      const fields = parseEnquiry(workingText, [], state.ports, referenceDay);
       const captured = shared.source.parsed;
       const originalCapture = workingText === shared.source.rawText ? captured : null;
       const original = originalCapture ?? captureParserSnapshot(workingText, fields, [], state.ports);
@@ -255,14 +259,16 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
           (!captured || savedValue !== fieldValue(captured.fields[field]));
       });
       return { ...empty(), raw: workingText, parsedRaw: workingText, fields,
-        savedId: shared.id, shared, rmk: shared.reviewed.rmk,
+        savedId: shared.id, shared, referenceDay, rmk: shared.reviewed.rmk,
         preview,
         viscosity: shared.reviewed.viscosity, original, manualFields,
         originalRevision: crypto.randomUUID(), parseOrigin: originalCapture ? 'initial' : 'reparsed' };
     }
     if (!saved && !incoming) return empty();
     const raw = saved?.rawText || incoming?.rawText || "";
-    const fields = parseEnquiry(raw, state.companies, state.ports);
+    const receivedAt = Date.parse(incoming?.receivedAt ?? '');
+    const referenceDay = Number.isFinite(receivedAt) ? reportingDate.format(receivedAt) : undefined;
+    const fields = parseEnquiry(raw, state.companies, state.ports, referenceDay);
     const original = captureParserSnapshot(raw, fields, state.companies, state.ports);
     if (saved) {
       Object.assign(fields, {
@@ -295,6 +301,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       ...empty(),
       raw,
       parsedRaw: raw,
+      referenceDay,
       original,
       ...(incoming && live ? { source: { rawText: incoming.rawText, parsed: original, parserVersion: PARSER_VERSION, inboxId: incoming.id } } : {}),
       originalRevision: crypto.randomUUID(),
@@ -353,6 +360,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const canCancelStem = canManage && singapore && open && fixture && !fixture.confirmed && (fixture.status === 'pending' || fixture.status === 'cancelled');
     const canDecide = canManage && !fixture && !sending && (item.status === 'draft' || singapore);
     const canAmend = canDecide && singapore && item.queue?.delivery !== 'manual_review';
+    const canRetry = canDecide && open && item.queue?.delivery === 'failed_before_send';
     const isDraft = item.status === 'draft';
     const label = fixture ? fixture.status + ' · ' + fixture.supplierTrader
       : item.outcome || (singapore && item.queue?.delivery === 'sent' ? '(SENT TO SPC)' : item.queue ? deliveryLabel(item.queue) : item.status);
@@ -361,10 +369,12 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const text = isDraft ? name : sentEnquiryText({ vessel: name, imo: item.imo, portName: item.port?.portName ?? '', eta: item.eta, products: item.products });
     const summary = <QueueSummary vessel={text} context={own ? (isDraft ? item.port?.portName : undefined) : item.ownerName}
       status={!isDraft || item.outcome ? label : ''} stamp={own ? item.updatedAt : undefined} />;
-    return <article key={item.id} className={'center-incoming-row' + (selection.id === item.id || drafts.current.get(key)?.savedId === item.id ? ' is-selected' : '')} data-commercial-id={item.id}>
+    return <article key={item.id} className={'center-incoming-row' + (selection.id === item.id || drafts.current.get(key)?.savedId === item.id ? ' is-selected' : '')}
+      data-commercial-id={item.id} data-delivery={item.queue?.delivery}>
       {own ? <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{summary}</button>
         : <div className="center-incoming-open">{summary}</div>}
       {(canAssign || canCancelStem || canDecide) && <div className="center-lifecycle" aria-label={name + ' actions'}>
+        {canRetry && <button type="button" disabled={retrying} onClick={() => void retryDelivery(item)}>RETRY</button>}
         {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>AMEND</button>}
         {canAssign && <button type="button" onClick={() => setHandoff({ ...item, fixture })}>{fixture ? 'EDIT' : 'STEM'}</button>}
         {canDecide && singapore && open && <>
@@ -378,6 +388,20 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
         </button>}
       </div>}
     </article>;
+  }
+  async function retryDelivery(item: CommercialEnquirySummary) {
+    if (retrying) return;
+    setRetrying(true);
+    try {
+      const result = await commercialEnquiryApi.mutate(actor.id, { action: 'retry-delivery', dataMode: 'live',
+        id: item.id, expectedRevision: item.revision, requestId: crypto.randomUUID() });
+      sharedSaved(result.item);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Delivery could not be retried.', true);
+      void commercial.reload();
+    } finally {
+      setRetrying(false);
+    }
   }
   async function openDecision(item: CommercialEnquirySummary, action: CommercialEnquiryDecision['action']) {
     const active = drafts.current.get(key);
@@ -641,6 +665,7 @@ function Composer({
   });
   directories.current = { companies: state.companies, ports: state.ports };
   const { raw, fields, savedId, rmk, viscosity } = draft;
+  const referenceDay = draft.referenceDay ?? reportingDate.format(new Date());
   const imoLookupQuery = [fields.vessel.trim(), /^\d{7}$/.test(fields.imo.trim()) ? `IMO ${fields.imo.trim()}` : 'vessel IMO'].join(' ').trim();
   const hasImoLookup = Boolean(fields.vessel.trim() || /^\d{7}$/.test(fields.imo.trim()));
   useEffect(() => {
@@ -649,7 +674,8 @@ function Composer({
   function reparse(current: Draft): Draft {
     if (current.raw === current.parsedRaw) return current;
     const { companies, ports } = directories.current;
-    const fields = current.raw.trim() ? parseEnquiry(current.raw, companies, ports) : blank();
+    const day = current.referenceDay ?? reportingDate.format(new Date());
+    const fields = current.raw.trim() ? parseEnquiry(current.raw, companies, ports, day) : blank();
     const previous = current.original?.fields;
     const changedVessel = Boolean(
       previous?.imo && fields.imo ? fields.imo !== previous.imo
@@ -657,7 +683,7 @@ function Composer({
     );
     return {
       ...current, fields: { ...fields, remarks: changedVessel ? '' : current.fields.remarks },
-      parsedRaw: current.raw, preview: null, aiRequest: undefined, manualFields: [], reportedEvidence: undefined,
+      parsedRaw: current.raw, referenceDay: day, preview: null, aiRequest: undefined, manualFields: [], reportedEvidence: undefined,
       original: captureParserSnapshot(current.raw, fields, companies, ports),
       originalRevision: crypto.randomUUID(), parseOrigin: 'initial',
       rmk: fields.rmk, viscosity: fields.vlsfoMaxRemarks,
@@ -690,7 +716,7 @@ function Composer({
   const canonicalPort = port ? supplierPortForLocation(port) : undefined;
   const singapore = dataMode === 'live' && canonicalPort?.countryCode === 'SG';
   const currentSnapshot = parserFields(fields, buyer?.name || fields.buyerText, port?.name || (buyerCreditAvailable ? unmatchedPort : ''));
-  const etaReview = reviewEnquiryEta(fields.eta);
+  const etaReview = reviewEnquiryEta(fields.eta, referenceDay);
   const reviewWarnings = [...new Set([
     ...acknowledgeEnquiryCautions(fields.warnings, rmk, viscosity).filter(warning =>
       (!etaReview.eta || !isDeliveryDateWarning(warning)) &&
@@ -934,10 +960,11 @@ function Composer({
   }
   function canApplySuggestion(item: ParserSuggestion) {
     if (draft.manualFields?.includes(item.field)) return false;
+    const proposed = item.field === 'portText' ? parseEnquiry('PORT: ' + item.value, [], state.ports).portId : undefined;
+    if (proposed && proposed === fields.portId) return false;
     if (buyerCreditAvailable) return true;
     if (item.field === 'buyerText') return false;
     if (item.field !== 'portText') return true;
-    const proposed = parseEnquiry('PORT: ' + item.value, [], state.ports).portId;
     const location = state.ports.find(item => item.id === proposed);
     return Boolean(location && supplierPortForLocation(location)?.countryCode === 'SG' &&
       parseEnquiry(raw, [], state.ports).portId === proposed);
@@ -959,12 +986,12 @@ function Composer({
       else { const value = checked[item.field]; if (!value && proposed[item.field]) continue; next[item.field] = value; }
       applied++;
     }
-    if (!applied) { notify('No applicable changes.', true); return; }
+    if (!applied) { notify('No applicable changes.'); return; }
     // AI changes to structured fields do not resolve cautions present in the original message.
     const sourceCautions = (draft.original?.warnings ?? fields.warnings).filter(warning => /^WARNING:/i.test(warning.trim()));
     next.warnings = [...new Set([...sourceCautions, ...checked.warnings, ...warnings])];
     editDraft(current => ({ ...current, fields: next, preview: null, aiRequest: { id: requestId, raw } }));
-    notify('Selected suggestions applied.');
+    notify('AI FIX applied.');
   }
   async function report() {
     if (reported || reportRequest.current?.pending || aiBusy || preview || pending ||
@@ -1300,7 +1327,7 @@ function Composer({
                     onChange={(event) => {
                       const value = event.target.value;
                       const eta = retainEnquiryEtaYears(value, etaBeforeEditing.current);
-                      const validated = reviewEnquiryEta(eta).eta;
+                      const validated = reviewEnquiryEta(eta, referenceDay).eta;
                       if (validated || !value.trim()) etaBeforeEditing.current = validated;
                       setEditingEta(value);
                       update("eta", validated ? validated.toUpperCase() : eta);

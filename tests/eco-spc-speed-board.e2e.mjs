@@ -41,7 +41,7 @@ search.oninput=rows;select('Test Supplier A');
 const sendButton=document.querySelector('footer [title="Send"]');
 box.oninput=()=>{sendButton.disabled=true;clearTimeout(window.enableSend);window.enableSend=setTimeout(()=>{sendButton.disabled=false},350)};
 document.querySelector('[aria-label="Schedule message"]').onclick=()=>window.scheduled=true;
-document.querySelector('footer [title="Send"]').onclick=e=>{if(!e.isTrusted)return;window.sent.push({name:current,text:box.innerText});const n=document.createElement('div');n.className='message-out';const b=document.createElement('span');b.className='selectable-text';b.innerText=box.innerText;n.append(b);if(!window.withholdReceipt)document.querySelector('#messages').append(n);box.innerText='';};
+document.querySelector('footer [title="Send"]').onclick=e=>{if(!e.isTrusted)return;window.sent.push({name:current,text:box.innerText});const n=document.createElement('div');n.className='message-out';n.dataset.id='true_TEST_'+window.sent.length;const b=document.createElement('span');b.className='selectable-text';b.innerText=box.innerText;n.append(b);if(!window.withholdReceipt)document.querySelector('#messages').append(n);else{const log=document.querySelector('#messages');log.replaceChildren(...[...log.children].map(row=>row.cloneNode(true)))}box.innerText='';};
 </script>`;
 for (const [width, colorScheme] of [
   [320, 'light'],
@@ -78,7 +78,15 @@ for (const [width, colorScheme] of [
         revision: 2,
         previousText: 'TEST AMENDED (9876543) / SG 8 DEC / VLSFO 75 MT',
       }),
+      record(5, 'PREVIOUSLY REMOVED'),
     ];
+    await worker.evaluate(
+      ({ actor, id }) =>
+        chrome.storage.local.set({
+          ['eco-spc-speed-board:' + actor]: { hidden: [id], start: Date.now() },
+        }),
+      { actor, id: records[4].id },
+    );
     const reads = { full: 0, delta: 0, details: 0 };
     await browser.route('https://spc.fcuno.com/api/market/brent', (r) =>
       r.fulfill({
@@ -151,6 +159,7 @@ for (const [width, colorScheme] of [
     role = 200;
     await expect(feed).toContainText('TEST FIRST');
     await expect(row(1)).toContainText('DUPLICATE');
+    await expect(row(5)).toHaveCount(0);
     await board.getByRole('button', { name: 'ADD AS SUPPLIER' }).click();
     await expect(board.locator('#supplier')).toContainText('Test Supplier A');
     await expect(board.locator('#supplier .badge')).toHaveText('3');
@@ -260,6 +269,15 @@ for (const [width, colorScheme] of [
       await expect(board.getByRole('alert')).toContainText('EXISTING WHATSAPP DRAFT');
       assert.equal(await composer.innerText(), personalDraft);
       await composer.fill(prepared);
+      await wa.locator('footer').evaluate((footer) => {
+        const quote = document.createElement('button');
+        quote.setAttribute('aria-label', 'Cancel reply');
+        footer.append(quote);
+      });
+      await row(3).dragTo(supplier);
+      await expect(board.getByRole('alert')).toContainText('EXISTING WHATSAPP DRAFT');
+      assert.equal(await wa.evaluate(() => window.sent.length), 2);
+      await wa.locator('[aria-label="Cancel reply"]').evaluate((button) => button.remove());
       const stagedDraft = await composer.innerText();
       await wa.locator('footer [title="Send"]').evaluate((button) => {
         button.hidden = true;
@@ -284,12 +302,14 @@ for (const [width, colorScheme] of [
       await expect.poll(() => wa.evaluate(() => window.sent.length)).toBe(count + 1);
       await expect(board.locator('#send')).toHaveText('SEND');
       assert.equal(await wa.evaluate(() => window.sent.length), count + 1);
+      // Re-render the previously verified bubble while withholding the receipt for an identical new send.
+      await new Promise((resolve) => setTimeout(resolve, 2600));
       await wa.evaluate(() => {
         window.withholdReceipt = true;
       });
-      await row(2).dragTo(supplier);
+      await row(3).dragTo(supplier);
       await expect(board.getByRole('alert')).toHaveText('CHECK WHATSAPP FOR DELIVERY');
-      await row(2).dragTo(supplier);
+      await row(3).dragTo(supplier);
       await expect(board.getByRole('alert')).toHaveText('CHECK WHATSAPP FOR THE PREVIOUS SEND');
       assert.equal(await wa.evaluate(() => window.sent.length), count + 2);
     }
@@ -300,6 +320,10 @@ for (const [width, colorScheme] of [
     await wa.reload();
     await expect(row(1)).toBeVisible();
     await expect(row(3)).toHaveCount(0);
+    await board.getByRole('button', { name: 'CLEAR ALL' }).click();
+    await expect(feed).toHaveText('NO ENQUIRIES');
+    await wa.reload();
+    await expect(feed).toHaveText('NO ENQUIRIES');
     minimum = '2.0.0';
     await expect(board.locator('#connection')).toHaveAttribute('data-warning', 'update');
     await board.getByRole('button', { name: 'Collapse board' }).click();
@@ -318,6 +342,7 @@ for (const [width, colorScheme] of [
     await expect(feed).toBeVisible();
     await expect(board.locator('#supplier .chat')).toHaveCount(0);
     await expect(row(3)).toBeVisible();
+    await expect(row(5)).toBeVisible();
     assert.equal(await wa.evaluate(() => Boolean(window.scheduled)), false);
     console.log('PASS', width, colorScheme, reads);
   } finally {

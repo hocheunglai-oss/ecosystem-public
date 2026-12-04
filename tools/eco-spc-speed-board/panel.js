@@ -595,7 +595,7 @@ for (const group of ['supplier', 'buyer']) {
     if (drag.chatId) move(drag.chatId, group, row?.dataset.chat, pos === 'after');
     else if (row && pos === 'send') {
       const entries = drag.refs.map((r) => find(r.id));
-      if (entries.some((i, n) => !i || i.key !== drag.refs[n].key)) {
+      if (entries.some((i, n) => !i || removed.has(i.id) || i.key !== drag.refs[n].key)) {
         actionError('ENQUIRY CHANGED. SELECT AGAIN.');
         return;
       }

@@ -351,7 +351,7 @@ li {
   max-width: calc(100% - 20px);
   padding: 7px 12px;
   border: 1px solid var(--ui-danger-border);
-  border-radius: var(--ui-radius-field);
+  border-radius: var(--ui-radius-control);
   color: var(--ui-danger);
   background: var(--ui-danger-surface);
   pointer-events: none;

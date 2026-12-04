@@ -205,7 +205,13 @@
           '[data-testid="msg-text"], .selectable-text, [data-pre-plain-text]',
         );
         return [...bodies].some((el) => msg(el.innerText) === msg(message));
-      });
+      })
+      .map(
+        (row) =>
+          row.getAttribute('data-id') ||
+          row.querySelector('[data-id^="true_"]')?.getAttribute('data-id') ||
+          row,
+      );
   }
   function pointFor(element) {
     if (!visible(element)) return false;

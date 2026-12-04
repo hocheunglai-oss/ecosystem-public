@@ -1,6 +1,8 @@
 const byId = id => document.getElementById(id);
 const main = document.querySelector('main');
 const scheme = matchMedia('(prefers-color-scheme: dark)');
+const docked = window.parent !== window;
+if (docked) document.documentElement.dataset.placement = 'dock';
 const syncTheme = () => { document.documentElement.dataset.theme = scheme.matches ? 'dark' : 'light'; };
 scheme.addEventListener('change', syncTheme);
 syncTheme();
@@ -127,35 +129,47 @@ function renderFeed() {
   const focused = document.activeElement?.dataset.item;
   const rows = visible.map(item => {
     const row = document.createElement('li');
-    const title = document.createElement('p');
+    row.className = 'enquiry-card';
+    row.dataset.selected = String(selected.has(item.id));
+    const title = document.createElement('span');
     title.className = 'enquiry-text';
     title.textContent = item.text.replaceAll('*', '') || 'DELIVERY NEEDS REVIEW';
-    const meta = document.createElement('p');
+    const meta = document.createElement('span');
     meta.className = 'meta';
     const stamp = time.format(new Date(item.updatedAt)).toUpperCase();
     meta.textContent = [item.buyerTrader.toUpperCase(), stamp, tradeStates[item.status], events[item.event]].filter(Boolean).join(' · ');
-    row.append(title, meta);
+    const children = [title, meta];
     if (Object.hasOwn(deliveryStates, item.delivery)) {
-      const status = document.createElement('p');
+      const status = document.createElement('span');
       status.className = 'meta delivery-failure';
       status.textContent = deliveryStates[item.delivery];
-      row.append(status);
+      children.push(status);
     }
+    let content = document.createElement('div');
     const actions = document.createElement('div');
-    actions.className = 'actions';
+    actions.className = 'enquiry-actions';
     if (isOpen(item) && !hidden.has(item.id)) {
-      const select = button('SELECT', () => {
+      const select = button('', () => {
         if (selected.has(item.id)) selected.delete(item.id);
         else selected.set(item.id, item.revision);
+        row.dataset.selected = String(selected.has(item.id));
         select.setAttribute('aria-pressed', String(selected.has(item.id)));
         selectionStatus();
       }, 'Select ' + title.textContent);
       select.dataset.item = item.id;
       select.setAttribute('aria-pressed', String(selected.has(item.id)));
-      actions.append(select, button('COPY', () => void copy([item])));
+      content = select;
     }
-    actions.append(button(hidden.has(item.id) ? 'RESTORE' : 'HIDE', () => hide(item.id, !hidden.has(item.id))));
-    row.append(actions);
+    content.className = 'enquiry-selection';
+    content.append(...children);
+    const hideControl = button(hidden.has(item.id) ? 'RESTORE' : '×', () => hide(item.id, !hidden.has(item.id)),
+      hidden.has(item.id) ? 'RESTORE' : 'HIDE');
+    if (!hidden.has(item.id)) {
+      hideControl.classList.add('ui-button--icon');
+      hideControl.title = 'HIDE';
+    }
+    actions.append(hideControl);
+    row.append(content, actions);
     return row;
   });
   feed.replaceChildren(...rows);
@@ -169,6 +183,7 @@ function renderFeed() {
 function selectionStatus() {
   byId('copy').disabled = !selected.size;
   byId('copy').textContent = 'COPY SELECTED' + (selected.size ? ' (' + selected.size + ')' : '');
+  for (const control of document.querySelectorAll('[data-copy-chat]')) control.disabled = !selected.size;
 }
 
 function hide(id, hidden) {
@@ -226,6 +241,7 @@ async function openChat(chat) {
   const owner = account;
   const response = await chatRequest({ action: 'open-chat', name: chat.name });
   if (owner === account) byId('chat-status').textContent = response?.open ? '' : 'OPEN THE EXACT CHAT IN WHATSAPP';
+  return owner === account && response?.open === true;
 }
 
 function moveChat(id, target, after) {
@@ -264,13 +280,25 @@ function renderChats() {
       const down = button('↓', () => moveChat(chat.id, chats[index + 1].id, true), 'Move ' + chat.label + ' down');
       up.disabled = index === 0;
       down.disabled = index === chats.length - 1;
-      row.append(button(chat.label, () => void openChat(chat)), button('RENAME', () => {
+      const actions = document.createElement('details');
+      actions.className = 'chat-actions';
+      const handle = document.createElement('summary');
+      handle.textContent = '⋯';
+      handle.setAttribute('aria-label', 'Manage ' + chat.label);
+      const copyToChat = button('OPEN & COPY', async () => {
+        const requested = items.filter(item => selected.has(item.id));
+        if (requested.length && await openChat(chat)) await copy(requested);
+      });
+      copyToChat.dataset.copyChat = '';
+      copyToChat.disabled = !selected.size;
+      actions.append(handle, button('RENAME', () => {
         editingChat = chat.id; renderChats(); byId(group).querySelector('input')?.focus();
-      }), up, down, button('REMOVE', () => {
+      }), copyToChat, up, down, button('REMOVE', () => {
         preferences.chats = preferences.chats.filter(item => item.id !== chat.id);
         savePreferences();
         renderChats();
       }));
+      row.append(button(chat.label, () => void openChat(chat)), actions);
       row.draggable = true;
       row.addEventListener('dragstart', event => {
         dragging = chat;
@@ -301,14 +329,6 @@ function renderChats() {
   }
 }
 
-for (const tab of ['enquiries', 'chats']) {
-  byId('show-' + tab).addEventListener('click', () => {
-    for (const id of ['enquiries', 'chats']) {
-      byId(id).hidden = id !== tab;
-      byId('show-' + id).setAttribute('aria-pressed', String(id === tab));
-    }
-  });
-}
 byId('show-hidden').addEventListener('click', event => {
   event.currentTarget.setAttribute('aria-pressed', String(!showHidden()));
   renderFeed();
@@ -324,6 +344,11 @@ byId('use-template').addEventListener('change', event => { preferences.useTempla
 byId('opening').addEventListener('input', event => { preferences.opening = event.currentTarget.value; savePreferences(); });
 document.querySelectorAll('[data-add]').forEach(control => control.addEventListener('click', () => void addChat(control.dataset.add)));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
+if (docked) {
+  const close = byId('close-board');
+  close.hidden = false;
+  close.addEventListener('click', () => window.parent.postMessage('eco-spc-close', 'https://web.whatsapp.com'));
+}
 chrome.tabs.onUpdated.addListener((_id, change, tab) => {
   if (change.status === 'complete' && tab.url?.startsWith('https://eco.fcuno.com/')) void refresh();
 });

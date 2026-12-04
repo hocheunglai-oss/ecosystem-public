@@ -1,6 +1,38 @@
 (() => {
   const panel = chrome.runtime.getURL('panel.html');
+  const extensionOrigin = panel.slice(0, panel.lastIndexOf('/'));
   const isVisible = element => element.getClientRects().length > 0;
+  let dock;
+
+  function setBoard(open) {
+    if (!open) {
+      dock?.remove();
+      dock = undefined;
+      document.body.classList.remove('eco-spc-dock-open');
+      return;
+    }
+    if (dock?.isConnected || !document.getElementById('pane-side')) return;
+    dock = document.createElement('iframe');
+    dock.id = 'eco-spc-dock';
+    dock.title = 'ECO SPC Speed Board';
+    dock.src = panel;
+    dock.allow = 'clipboard-write';
+    document.body.append(dock);
+    document.body.classList.add('eco-spc-dock-open');
+  }
+
+  function openWhenReady() {
+    if (!document.getElementById('pane-side')) return;
+    ready.disconnect();
+    setBoard(true);
+  }
+  const ready = new MutationObserver(openWhenReady);
+  ready.observe(document.body, { childList: true, subtree: true });
+  openWhenReady();
+
+  window.addEventListener('message', event => {
+    if (event.origin === extensionOrigin && dock?.contentWindow === event.source && event.data === 'eco-spc-close') setBoard(false);
+  });
 
   function chatTitle() {
     const names = new Set(Array.from(document.querySelectorAll('#main header span[dir="auto"][title]'))
@@ -27,7 +59,13 @@
   }
 
   chrome.runtime.onMessage.addListener((input, sender, respond) => {
-    if (sender.id !== chrome.runtime.id || sender.url !== panel) return;
+    if (sender.id !== chrome.runtime.id) return;
+    if (input?.action === 'toggle-board' && !sender.tab) {
+      ready.disconnect();
+      setBoard(!dock?.isConnected);
+      return;
+    }
+    if (sender.url !== panel) return;
     if (input?.action === 'chat') {
       respond({ name: chatTitle() });
       return;

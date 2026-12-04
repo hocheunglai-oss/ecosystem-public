@@ -12,38 +12,43 @@
 <body id="root">
   <header>
     <h1>SPC SPEED BOARD</h1>
-    <a href="https://eco.fcuno.com/" target="_blank" rel="noopener noreferrer">OPEN ECO</a>
+    <div class="actions">
+      <a href="https://eco.fcuno.com/" target="_blank" rel="noopener noreferrer">OPEN ECO</a>
+      <button id="close-board" class="ui-button ui-button--icon" type="button" aria-label="Close board" hidden>×</button>
+    </div>
   </header>
   <p id="connection" role="status" hidden></p>
-  <main class="workspace-module" hidden>
-    <nav aria-label="SPC speed board">
-      <button id="show-enquiries" class="ui-button" type="button" aria-pressed="true">ENQUIRIES</button>
-      <button id="show-chats" class="ui-button" type="button" aria-pressed="false">CHATS</button>
-    </nav>
-    <section id="enquiries" aria-label="Enquiries">
+  <main class="workspace-module board-layout" hidden>
+    <section id="enquiries" aria-label="ENQUIRIES">
       <div class="actions">
-        <button id="copy" class="ui-button ui-button--primary" type="button" disabled>COPY SELECTED</button>
         <button id="hide-all" class="ui-button" type="button">CLEAR ALL</button>
+        <button id="copy" class="ui-button ui-button--primary" type="button" disabled>COPY SELECTED</button>
         <button id="show-hidden" class="ui-button" type="button" aria-pressed="false" hidden>SHOW HIDDEN</button>
       </div>
-      <details id="template">
-        <summary>OPENING TEMPLATE</summary>
+      <div class="template">
         <label><input id="use-template" type="checkbox"> INCLUDE TEMPLATE</label>
-        <textarea id="opening" aria-label="Opening template" rows="2" maxlength="600"></textarea>
-      </details>
+        <details id="template">
+          <summary>OPENING TEMPLATE</summary>
+          <textarea id="opening" aria-label="Opening template" rows="2" maxlength="600"></textarea>
+        </details>
+      </div>
       <p id="copy-status" role="status"></p>
       <ul id="feed" aria-label="Singapore enquiries"></ul>
     </section>
-    <section id="chats" aria-label="WhatsApp chat shortcuts" hidden>
+    <section id="chats" aria-label="WhatsApp chat shortcuts">
       <div class="actions">
         <button class="ui-button" type="button" data-add="supplier">ADD AS SUPPLIER</button>
         <button class="ui-button" type="button" data-add="buyer">ADD AS BUYER</button>
       </div>
       <p role="status" id="chat-status"></p>
-      <h2>SUPPLIERS</h2>
-      <ul id="supplier" aria-label="Supplier chats"></ul>
-      <h2>BUYERS</h2>
-      <ul id="buyer" aria-label="Buyer chats"></ul>
+      <section class="chat-list" aria-labelledby="supplier-title">
+        <h2 id="supplier-title">SUPPLIERS</h2>
+        <ul id="supplier" aria-label="Supplier chats"></ul>
+      </section>
+      <section class="chat-list" aria-labelledby="buyer-title">
+        <h2 id="buyer-title">BUYERS</h2>
+        <ul id="buyer" aria-label="Buyer chats"></ul>
+      </section>
     </section>
   </main>
 </body>

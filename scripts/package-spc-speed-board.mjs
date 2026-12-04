@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const source = new URL('../tools/eco-spc-speed-board/', import.meta.url);
-const files = ['README.md', 'manifest.json', 'background.js', 'eco.js', 'chat.js', 'panel.html', 'panel.js', 'panel.css'];
+const files = ['README.md', 'manifest.json', 'background.js', 'eco.js', 'chat.js', 'dock.css', 'panel.html', 'panel.js', 'panel.css'];
 
 export async function packageSpcSpeedBoard(destination) {
   await mkdir(destination, { mode: 0o755 });

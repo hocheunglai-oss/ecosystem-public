@@ -3,7 +3,6 @@ export const key = /^[0-9a-f]{32}$/;
 export const open = (item) => item.status === 'open' && Boolean(item.text);
 export const pending = (item, ack) => item.event === 'amend' && item.eventRevision > (ack[item.id] || 0);
 export const defaultOpening = 'Good day, please quote for the following enquiries.';
-export const failure = { failed_before_send: 'FAILED TO SEND', manual_review: 'CHECK DELIVERY IN ECO' };
 const grades = /^(HSFO|RMK|VLSFO|LSMGO)\b/;
 const plain = (text) => text.replaceAll('*', '').trim();
 const token = (text) =>

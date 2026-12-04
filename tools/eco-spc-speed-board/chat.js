@@ -137,18 +137,65 @@
     return boxes.length === 1 ? boxes[0] : null;
   }
   function searchBox() {
-    const boxes = [
-      ...document.querySelectorAll('#side [contenteditable="true"][role="textbox"],#side input[aria-label]'),
-    ]
+    const boxes = [...document.querySelectorAll('#side [contenteditable="true"][role="textbox"],#side input')]
       .filter(visible)
       .filter((el) =>
         /search/i.test(
-          [el.getAttribute('aria-label'), el.getAttribute('data-tab') === '3' ? 'search' : ''].join(' '),
+          [
+            el.getAttribute('aria-label'),
+            el.getAttribute('placeholder'),
+            el.title,
+            el.getAttribute('data-tab') === '3' ? 'search' : '',
+          ].join(' '),
         ),
       );
     return boxes.length === 1 ? boxes[0] : null;
   }
   const inputText = (el) => clean(el?.value ?? el?.innerText);
+  // WhatsApp's input wrapper and Send button can be siblings inside the footer.
+  function controls(box) {
+    return (
+      box.closest('footer') || box.closest('[data-testid="conversation-compose-box-input"]')?.parentElement
+    );
+  }
+  function plainComposer(box) {
+    const footer = controls(box);
+    return (
+      footer &&
+      ![
+        ...footer.querySelectorAll(
+          '[data-testid="quoted-message"],[data-testid="quoted-message-preview"],[data-testid="compose-quoted-message"],[data-testid="edit-message-preview"],[aria-label="Cancel reply"],[aria-label="Cancel edit"]',
+        ),
+      ].some(visible)
+    );
+  }
+  // Contenteditable paragraph wrappers may expose extra blank lines through innerText.
+  const draftText = (value) =>
+    clean(value)
+      .replace(/\r\n?/g, '\n')
+      .replace(/\u00a0/g, ' ')
+      .replace(/\n{2,}/g, '\n');
+  function sendTarget(box) {
+    const scope = controls(box);
+    if (!scope) return false;
+    const buttons = [
+      ...scope.querySelectorAll('button,[role="button"],[data-testid="compose-btn-send"],[tabindex="0"]'),
+    ].filter((el) => {
+      if (!visible(el) || el.contains(box)) return false;
+      const label = clean(el.getAttribute('aria-label') || el.title);
+      if (label) return /^(?:send|傳送|发送)$/i.test(label);
+      if (el.matches('[data-testid="compose-btn-send"]')) return true;
+      const icon = el.querySelector('[data-icon="send"],[data-icon="wds-ic-send-filled"]');
+      return icon?.closest('button,[role="button"],[tabindex="0"]') === el;
+    });
+    if (
+      buttons.length !== 1 ||
+      buttons[0].matches(':disabled,[aria-disabled="true"]') ||
+      buttons[0].closest('button:disabled,[aria-disabled="true"]')
+    )
+      return false;
+    return pointFor(buttons[0]);
+  }
   function outgoing(message) {
     const nodes = [...(main()?.querySelectorAll('.message-out, [data-id^="true_"]') || [])];
     return nodes
@@ -225,29 +272,18 @@
     const box = composer(name, expectedKind);
     if (!box) return false;
     if (step === 'is-open') return true;
-    if (step === 'empty') return !inputText(box);
+    if (step === 'empty') return plainComposer(box) && !inputText(box);
     if (step === 'focus-empty') {
-      if (inputText(box)) return false;
+      if (!plainComposer(box) || inputText(box)) return false;
       box.focus();
       return document.activeElement === box;
     }
-    if (step === 'matches') return msg(inputText(box)) === msg(message);
+    if (step === 'matches') return plainComposer(box) && draftText(inputText(box)) === draftText(message);
     if (step === 'send-point') {
-      if (!message || msg(box.innerText) !== msg(message) || title() !== name) return false;
-      const footer =
-        box.closest('footer,[data-testid="conversation-compose-box-input"]') || box.parentElement;
-      const icons = [
-        ...footer.querySelectorAll(
-          'button[aria-label="Send"],[role="button"][aria-label="Send"],[data-icon="send"],[data-icon="wds-ic-send-filled"]',
-        ),
-      ];
-      const buttons = [...new Set(icons.map((icon) => icon.closest('button,[role="button"]')))].filter(
-        visible,
-      );
-      if (buttons.length !== 1 || buttons[0].disabled || buttons[0].getAttribute('aria-disabled') === 'true')
-        return false;
-      baseline = { name, message, nodes: new Set(outgoing(message)) };
-      return pointFor(buttons[0]);
+      if (!message || !plainComposer(box) || draftText(inputText(box)) !== draftText(message)) return false;
+      const point = sendTarget(box);
+      if (point) baseline = { name, message, nodes: new Set(outgoing(message)) };
+      return point;
     }
     if (step === 'sent')
       return (

@@ -25,9 +25,9 @@ const record = (n, ship, extra = {}) => ({
 });
 const waHtml = `<!doctype html><style>body{margin:0}#side{width:40%}#main{min-height:120px}footer {display:flex;align-items:center} [contenteditable]{min-width:160px;min-height:28px;white-space:pre-wrap}button{min-height:28px}</style>
 <div id="app"><div id="side"><input aria-label="Search"><div id="pane-side"></div></div><div id="main"><header></header><div id="messages"></div>
-<footer><div role="textbox" contenteditable="true"></div><button aria-label="Send">Send</button></footer></div></div>
+<footer><div data-testid="conversation-compose-box-input"><div role="textbox" contenteditable="true"></div></div><button aria-label="Schedule message">Schedule</button><button title="Send"><span data-icon="wds-ic-send-filled">Send</span></button></footer></div></div>
 <script>
-const box=document.querySelector('footer div'), header=document.querySelector('header'), pane=document.querySelector('#pane-side'), search=document.querySelector('input');
+const box=document.querySelector('footer [contenteditable]'), header=document.querySelector('header'), pane=document.querySelector('#pane-side'), search=document.querySelector('input');
 window.sent=[];const drafts={};let current='';
 function select(name){drafts[current]=box.innerText;current=name;header.replaceChildren(); const title=document.createElement('span');title.dir='auto'; title.title=name;title.textContent=name;header.append(title);box.setAttribute('aria-label','Type a message to group '+name);box.innerText=drafts[name]||'';search.value='';rows();}
 function rows(){pane.replaceChildren();let duplicateVisible=false;for(const name of ['Test Supplier A','Test Supplier B','Buyer Desk','Duplicate Group','Duplicate Group']){
@@ -38,11 +38,16 @@ function rows(){pane.replaceChildren();let duplicateVisible=false;for(const name
  if(name==='Test Supplier A'){const count=document.createElement('span');count.setAttribute('aria-label','3 unread messages');count.textContent='3';row.append(count);}
  row.onclick=e=>{if(e.isTrusted)select(name)};pane.append(row);}}
 search.oninput=rows;select('Test Supplier A');
-document.querySelector('footer button').onclick=e=>{if(!e.isTrusted)return;window.sent.push({name:current,text:box.innerText});const n=document.createElement('div');n.className='message-out';const b=document.createElement('span');b.className='selectable-text';b.innerText=box.innerText;n.append(b);if(!window.withholdReceipt)document.querySelector('#messages').append(n);box.innerText='';};
+const sendButton=document.querySelector('footer [title="Send"]');
+box.oninput=()=>{sendButton.disabled=true;clearTimeout(window.enableSend);window.enableSend=setTimeout(()=>{sendButton.disabled=false},350)};
+document.querySelector('[aria-label="Schedule message"]').onclick=()=>window.scheduled=true;
+document.querySelector('footer [title="Send"]').onclick=e=>{if(!e.isTrusted)return;window.sent.push({name:current,text:box.innerText});const n=document.createElement('div');n.className='message-out';const b=document.createElement('span');b.className='selectable-text';b.innerText=box.innerText;n.append(b);if(!window.withholdReceipt)document.querySelector('#messages').append(n);box.innerText='';};
 </script>`;
 for (const [width, colorScheme] of [
+  [320, 'light'],
   [320, 'dark'],
   [390, 'light'],
+  [390, 'dark'],
   [1440, 'light'],
   [1440, 'dark'],
 ]) {
@@ -64,7 +69,7 @@ for (const [width, colorScheme] of [
       token = 'a'.repeat(32),
       routeName = 'Buyer Desk';
     const records = [
-      record(1, 'TEST FIRST'),
+      record(1, 'TEST FIRST', { delivery: 'manual_review' }),
       record(2, 'TEST NEXT'),
       record(3, 'TEST FIRST'),
       record(4, 'TEST AMENDED', {
@@ -169,12 +174,31 @@ for (const [width, colorScheme] of [
     await expect(dock).toBeHidden();
     await wa.getByRole('button', { name: 'Open ECO SPC Speed Board' }).click();
     await expect(feed).toBeVisible();
-    if (width === 1440) {
+    {
       const manage = board.getByRole('button', { name: 'Manage Test Supplier A' });
       await manage.click();
       await board.getByRole('button', { name: 'RENAME', exact: true }).click();
+      await expect(board.getByRole('button', { name: 'SAVE', exact: true })).toHaveCSS(
+        'white-space',
+        'nowrap',
+      );
+      await expect(board.getByRole('button', { name: 'CANCEL', exact: true })).toHaveCSS(
+        'white-space',
+        'nowrap',
+      );
+      assert.ok(await board.locator('.renaming').evaluate((el) => el.scrollWidth <= el.clientWidth));
+      if (process.env.ECO_SPEED_BOARD_UI_OUTPUT) {
+        await dock.screenshot({
+          path: join(process.env.ECO_SPEED_BOARD_UI_OUTPUT, 'rename-' + width + '-' + colorScheme + '.png'),
+        });
+      }
       await board.getByRole('textbox', { name: 'Chat name' }).fill('Morning Desk');
       await board.getByRole('button', { name: 'SAVE', exact: true }).click();
+      await expect(board.locator('#supplier .target')).toHaveCSS('font-size', '16px');
+      await expect(feed).not.toContainText('CHECK DELIVERY IN ECO');
+      await expect(board.getByRole('button', { name: 'SHOW HIDDEN' })).toHaveCount(0);
+    }
+    if (width === 1440) {
       await board.getByRole('button', { name: 'Manage Morning Desk' }).dragTo(board.locator('#buyer'));
       await expect(board.locator('#buyer .chat')).toContainText('Morning Desk');
       await board.getByRole('button', { name: 'Manage Morning Desk' }).press('Alt+ArrowLeft');
@@ -208,50 +232,74 @@ for (const [width, colorScheme] of [
           .evaluate((el) => el.innerText.startsWith('*TEST NEXT') && el.innerText.endsWith('\n')),
       );
       await row(1).locator('.arrow').click();
-      await expect(board.locator('#send-status')).toContainText('EXISTING WHATSAPP DRAFT');
+      await expect(board.getByRole('alert')).toContainText('EXISTING WHATSAPP DRAFT');
       assert.equal(await wa.evaluate(() => window.sent.length), 2);
       routeName = 'Duplicate Group';
       await row(1).locator('.arrow').click();
-      await expect(board.locator('#send-status')).toContainText('MORE THAN ONE CHAT');
+      await expect(board.getByRole('alert')).toContainText('MORE THAN ONE CHAT');
       await wa.evaluate(() => select('Duplicate Group'));
       await row(1).locator('.arrow').click();
-      await expect(board.locator('#send-status')).toContainText('MORE THAN ONE CHAT');
+      await expect(board.getByRole('alert')).toContainText('MORE THAN ONE CHAT');
       await expect(wa.locator('footer [contenteditable=true]')).toBeEmpty();
       await board.getByRole('button', { name: 'ADD AS BUYER' }).click();
       await row(3).dragTo(board.locator('#buyer .chat'));
-      await expect(board.locator('#send-status')).toContainText('MORE THAN ONE CHAT');
+      await expect(board.getByRole('alert')).toContainText('MORE THAN ONE CHAT');
       assert.equal(await wa.evaluate(() => window.sent.length), 2);
       records[0] = { ...records[0], revision: 2, key: 'b'.repeat(32), status: 'cancelled' };
       token = 'c'.repeat(32);
       await expect(row(1)).toContainText('CANCELLED');
       await expect(row(1).locator('.pick')).toBeDisabled();
       assert.ok(reads.delta > 0 && reads.details > 0);
-      await row(3).getByRole('button', { name: 'HIDE', exact: true }).click();
-      await expect(row(3)).toHaveCount(0);
-      await board.getByRole('button', { name: 'SHOW HIDDEN' }).click();
-      await row(3).getByRole('button', { name: 'RESTORE' }).click();
-      await expect(row(3)).toBeVisible();
       const supplier = board.locator('#supplier .chat');
+      const composer = wa.locator('footer [contenteditable=true]');
+      await wa.evaluate(() => select('Test Supplier A'));
+      const prepared = 'Good day, please quote for the following enquiries.\n\n' + records[2].text;
+      await composer.fill(prepared + ' PERSONAL NOTE');
+      const personalDraft = await composer.innerText();
       await row(3).dragTo(supplier);
-      await expect(board.locator('#send-status')).toHaveText('SENT');
+      await expect(board.getByRole('alert')).toContainText('EXISTING WHATSAPP DRAFT');
+      assert.equal(await composer.innerText(), personalDraft);
+      await composer.fill(prepared);
+      const stagedDraft = await composer.innerText();
+      await wa.locator('footer [title="Send"]').evaluate((button) => {
+        button.hidden = true;
+      });
+      await row(3).dragTo(supplier);
+      await expect(board.getByRole('alert')).toContainText('SEND BUTTON UNAVAILABLE');
+      assert.equal(await composer.innerText(), stagedDraft);
+      assert.equal(await wa.evaluate(() => Boolean(window.scheduled)), false);
+      await wa.locator('footer [title="Send"]').evaluate((button) => {
+        button.hidden = false;
+      });
+      await row(3).dragTo(supplier);
+      await expect.poll(() => wa.evaluate(() => window.sent.length)).toBe(3);
+      await expect(board.locator('#send')).toBeDisabled();
       await row(3).locator('.pick').click();
       await board.locator('#send').click();
-      await expect(board.locator('#send-status')).toContainText('CHECK WHATSAPP FOR THE PREVIOUS SEND');
+      await expect(board.getByRole('alert')).toContainText('CHECK WHATSAPP FOR THE PREVIOUS SEND');
       const count = await wa.evaluate(() => window.sent.length);
       // The original SPC deliberate-repeat interval is 2.5 seconds.
       await new Promise((resolve) => setTimeout(resolve, 2600));
       await board.locator('#send').click();
-      await expect(board.locator('#send-status')).toHaveText('SENT');
+      await expect.poll(() => wa.evaluate(() => window.sent.length)).toBe(count + 1);
+      await expect(board.locator('#send')).toHaveText('SEND');
       assert.equal(await wa.evaluate(() => window.sent.length), count + 1);
       await wa.evaluate(() => {
         window.withholdReceipt = true;
       });
       await row(2).dragTo(supplier);
-      await expect(board.locator('#send-status')).toHaveText('CHECK WHATSAPP FOR DELIVERY');
+      await expect(board.getByRole('alert')).toHaveText('CHECK WHATSAPP FOR DELIVERY');
       await row(2).dragTo(supplier);
-      await expect(board.locator('#send-status')).toHaveText('CHECK WHATSAPP FOR THE PREVIOUS SEND');
+      await expect(board.getByRole('alert')).toHaveText('CHECK WHATSAPP FOR THE PREVIOUS SEND');
       assert.equal(await wa.evaluate(() => window.sent.length), count + 2);
     }
+    await row(3).getByRole('button', { name: 'Remove from board' }).click();
+    await expect(row(3)).toHaveCount(0);
+    records[2] = { ...records[2], key: 'e'.repeat(32), revision: 3, status: 'lost' };
+    token = 'e'.repeat(32);
+    await wa.reload();
+    await expect(row(1)).toBeVisible();
+    await expect(row(3)).toHaveCount(0);
     minimum = '2.0.0';
     await expect(board.locator('#connection')).toHaveAttribute('data-warning', 'update');
     await board.getByRole('button', { name: 'Collapse board' }).click();
@@ -269,6 +317,8 @@ for (const [width, colorScheme] of [
     account = other;
     await expect(feed).toBeVisible();
     await expect(board.locator('#supplier .chat')).toHaveCount(0);
+    await expect(row(3)).toBeVisible();
+    assert.equal(await wa.evaluate(() => Boolean(window.scheduled)), false);
     console.log('PASS', width, colorScheme, reads);
   } finally {
     await browser.close();

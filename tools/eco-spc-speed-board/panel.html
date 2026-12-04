@@ -24,7 +24,6 @@
         <div class="toolbar">
           <button data-add="supplier">ADD AS SUPPLIER</button><button data-add="buyer">ADD AS BUYER</button>
         </div>
-        <p role="status" id="chat-status"></p>
         <div class="lists">
           <ul id="supplier" aria-label="Supplier chats"></ul>
           <ul id="buyer" aria-label="Buyer chats"></ul>
@@ -39,11 +38,9 @@
           ><button id="edit-opening" aria-expanded="false">EDIT</button>
           <textarea hidden id="opening" aria-label="Opening template" maxlength="600" rows="2"></textarea>
         </div>
-        <p id="send-status" role="status"></p>
-        <button id="show-hidden" aria-pressed="false" hidden>SHOW HIDDEN</button>
-        <div id="delivery-alerts" aria-label="Delivery alerts"></div>
         <ul id="feed" aria-label="Singapore enquiries"></ul>
       </section>
     </main>
+    <div id="action-error" role="alert"></div>
   </body>
 </html>

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ECO SPC Speed Board",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Singapore enquiry and WhatsApp chat shortcuts for ECO SPC traders.",
   "permissions": [
     "storage",

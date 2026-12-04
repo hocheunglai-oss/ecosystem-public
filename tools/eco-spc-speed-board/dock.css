@@ -32,3 +32,11 @@ body.eco-spc-dock-open {
 #eco-spc-open[hidden] {
   display: none !important;
 }
+#eco-spc-open[data-warning='update'] {
+  color: white;
+  background: #aa2335;
+}
+#eco-spc-open[data-warning='offline'] {
+  color: #382c06;
+  background: #ffdf76;
+}

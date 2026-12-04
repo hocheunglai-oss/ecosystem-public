@@ -136,8 +136,13 @@ async function feed(query = {}) {
   if (
     data?.version !== 2 ||
     !supportsBoard(chrome.runtime.getManifest().version, data.minimumExtensionVersion)
-  )
-    throw Error('SPEED BOARD UPDATE REQUIRED');
+  ) {
+    const error = Error('SPEED BOARD UPDATE REQUIRED');
+    error.required = /^\d+(?:\.\d+){1,3}$/.test(data?.minimumExtensionVersion)
+      ? data.minimumExtensionVersion
+      : String(data?.version ?? 'unknown');
+    throw error;
+  }
   if (!uuid.test(data.account) || !key.test(data.token)) throw Error('ENQUIRIES UNAVAILABLE');
   return data;
 }
@@ -195,23 +200,36 @@ async function snapshot(oldToken) {
   main.hidden = false;
   if (!dragging) renderFeed();
 }
+function connectionWarning(level) {
+  if ($('connection').dataset.warning === level) return;
+  $('connection').dataset.warning = level;
+  window.parent.postMessage({ type: 'eco-spc-warning', level }, 'https://web.whatsapp.com');
+}
 function refresh() {
   if (!loading)
     loading = snapshot(token)
+      .then(() => connectionWarning(''))
       .catch((e) => {
         reset(e.message || 'ENQUIRIES UNAVAILABLE');
-        if (e.message === 'SPEED BOARD UPDATE REQUIRED') void notify('version');
+        if (e.required) {
+          connectionWarning('update');
+          void notify('version', null, e.required);
+        } else connectionWarning(Object.values(statusMessage).includes(e.message) ? '' : 'offline');
       })
       .finally(() => {
         loading = undefined;
       });
   return loading;
 }
-async function notify(kind, item) {
-  const id = [kind, account, item?.id || '', item?.key || ''].join(':');
+async function notify(kind, item, required) {
+  const id =
+    kind === 'version'
+      ? 'version:' + required.replaceAll('.', '-')
+      : [kind, account, item.id, kind === 'failure' ? item.delivery : ''].join(':');
   const memo = 'notified:' + id;
-  if ((await chrome.storage.session.get(memo))[memo]) return;
-  await chrome.storage.session.set({ [memo]: true });
+  const area = kind === 'version' ? storage : chrome.storage.session;
+  if ((await area.get(memo))[memo]) return;
+  await area.set({ [memo]: true });
   await call({ action: 'notify', kind, notificationId: id, delivery: item?.delivery });
 }
 function remember(item) {
@@ -678,6 +696,9 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => {
   if (active && !document.hidden) void refresh();
 }, 2000);
+setInterval(() => {
+  if (!active && !document.hidden) void refresh();
+}, 300_000);
 setInterval(() => {
   void unread();
 }, 4000);

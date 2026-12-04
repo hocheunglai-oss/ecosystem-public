@@ -34,9 +34,9 @@ function rows(){pane.replaceChildren();for(const name of ['Test Supplier A','Tes
  if(search.value?!name.includes(search.value):name!=='Test Supplier A'&&name!=='Test Supplier B')continue;
  const row=document.createElement('div');row.setAttribute('role','row');const s=document.createElement('span');s.dir='auto';s.title=name;s.textContent=name;row.append(s);
  if(name==='Test Supplier A'){const count=document.createElement('span');count.setAttribute('aria-label','3 unread messages');count.textContent='3';row.append(count);}
- row.onclick=()=>select(name);pane.append(row);}}
+ row.onclick=e=>{if(e.isTrusted)select(name)};pane.append(row);}}
 search.oninput=rows;select('Test Supplier A');
-document.querySelector('footer button').onclick=()=>{window.sent.push({name:current,text:box.innerText});const n=document.createElement('div');n.className='message-out';const b=document.createElement('span');b.className='selectable-text';b.innerText=box.innerText;n.append(b);document.querySelector('#messages').append(n);box.innerText='';};
+document.querySelector('footer button').onclick=e=>{if(!e.isTrusted)return;window.sent.push({name:current,text:box.innerText});const n=document.createElement('div');n.className='message-out';const b=document.createElement('span');b.className='selectable-text';b.innerText=box.innerText;n.append(b);if(!window.withholdReceipt)document.querySelector('#messages').append(n);box.innerText='';};
 </script>`;
 for (const [width, colorScheme] of [
   [320, 'dark'],
@@ -58,6 +58,7 @@ for (const [width, colorScheme] of [
     const worker = browser.serviceWorkers()[0] || (await browser.waitForEvent('serviceworker'));
     let account = actor,
       role = 401,
+      minimum = '1.1.0',
       token = 'a'.repeat(32),
       routeName = 'Buyer Desk';
     const records = [
@@ -113,7 +114,7 @@ for (const [width, colorScheme] of [
       assert.equal(headers['x-eco-data-mode'], 'live');
       assert.match(headers.cookie, /eco-test-session=synthetic/);
       if (role !== 200) return r.fulfill({ status: role, json: {} });
-      let data = { version: 2, minimumExtensionVersion: '1.1.0', account, token };
+      let data = { version: 2, minimumExtensionVersion: minimum, account, token };
       if (q.has('reply')) data.group = routeName;
       else if (q.has('ids')) {
         reads.details++;
@@ -172,6 +173,10 @@ for (const [width, colorScheme] of [
       await board.getByRole('button', { name: 'RENAME', exact: true }).click();
       await board.getByRole('textbox', { name: 'Chat name' }).fill('Morning Desk');
       await board.getByRole('button', { name: 'SAVE', exact: true }).click();
+      await board.getByRole('button', { name: 'Manage Morning Desk' }).dragTo(board.locator('#buyer'));
+      await expect(board.locator('#buyer .chat')).toContainText('Morning Desk');
+      await board.getByRole('button', { name: 'Manage Morning Desk' }).press('Alt+ArrowLeft');
+      await expect(board.locator('#supplier .chat')).toContainText('Morning Desk');
       await board.getByLabel('USE TEMPLATE').check();
       await row(1).locator('.pick').click();
       await row(2).locator('.pick').click();
@@ -216,7 +221,33 @@ for (const [width, colorScheme] of [
       await board.getByRole('button', { name: 'SHOW HIDDEN' }).click();
       await row(3).getByRole('button', { name: 'RESTORE' }).click();
       await expect(row(3)).toBeVisible();
+      const supplier = board.locator('#supplier .chat');
+      await row(3).dragTo(supplier);
+      await expect(board.locator('#send-status')).toHaveText('SENT');
+      await row(3).dragTo(supplier);
+      await expect(board.locator('#send-status')).toContainText('CHECK WHATSAPP FOR THE PREVIOUS SEND');
+      const count = await wa.evaluate(() => window.sent.length);
+      await expect(async () => {
+        await row(3).dragTo(supplier);
+        await expect(board.locator('#send-status')).toHaveText('SENT', { timeout: 350 });
+      }).toPass({ intervals: [500], timeout: 7000 });
+      assert.equal(await wa.evaluate(() => window.sent.length), count + 1);
+      await wa.evaluate(() => {
+        window.withholdReceipt = true;
+      });
+      await row(2).dragTo(supplier);
+      await expect(board.locator('#send-status')).toHaveText('CHECK WHATSAPP FOR DELIVERY');
+      await row(2).dragTo(supplier);
+      await expect(board.locator('#send-status')).toHaveText('CHECK WHATSAPP FOR THE PREVIOUS SEND');
+      assert.equal(await wa.evaluate(() => window.sent.length), count + 2);
     }
+    minimum = '2.0.0';
+    await expect(board.locator('#connection')).toHaveAttribute('data-warning', 'update');
+    await board.getByRole('button', { name: 'Collapse board' }).click();
+    await expect(wa.getByRole('button', { name: 'Open ECO SPC Speed Board' })).toHaveText('!');
+    minimum = '1.1.0';
+    await wa.getByRole('button', { name: 'Open ECO SPC Speed Board' }).click();
+    await expect(feed).toBeVisible();
     await eco.evaluate(() => (document.documentElement.dataset.ecoDataMode = 'test'));
     await expect(board.locator('#connection')).toContainText('LIVE ECO');
     await expect(feed).toBeHidden();

@@ -5,6 +5,17 @@ const waOrigin = 'https://web.whatsapp.com/';
 const ecoOrigin = 'https://eco.fcuno.com/';
 const running = new Set();
 const sending = new Set();
+let receiptWrite = Promise.resolve();
+function holdSend(key, fingerprint, milliseconds) {
+  const update = receiptWrite.then(async () => {
+    const stored = (await chrome.storage.session.get(key))[key] || {};
+    const now = Date.now();
+    const live = Object.fromEntries(Object.entries(stored).filter(([, until]) => until > now));
+    await chrome.storage.session.set({ [key]: { ...live, [fingerprint]: now + milliseconds } });
+  });
+  receiptWrite = update.catch(() => {});
+  return update;
+}
 const tabMessage = (tabId, input) => chrome.tabs.sendMessage(tabId, input, { frameId: 0 });
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const fail = (message) => {
@@ -67,7 +78,8 @@ async function trade(tabId, input) {
     ownSearch = '',
     deliveryLock;
   const page = (step, values = {}) => tabMessage(id, { action: 'board-chat', step, ...values });
-  async function insert(text, check, values) {
+  async function nativeInput() {
+    await active(id);
     if (!native) {
       try {
         await chrome.debugger.attach({ tabId: id }, '1.3');
@@ -77,8 +89,29 @@ async function trade(tabId, input) {
       }
     }
     await active(id);
+  }
+  async function insert(text, check, values) {
+    await nativeInput();
     if (!(await page(check, values))) fail('WHATSAPP INPUT CHANGED');
     await chrome.debugger.sendCommand({ tabId: id }, 'Input.insertText', { text });
+  }
+  async function click(check, values) {
+    await nativeInput();
+    const point = await page(check, values);
+    if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return false;
+    const target = { tabId: id };
+    const mouse = { x: point.x, y: point.y, button: 'left', clickCount: 1 };
+    await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
+      ...mouse,
+      type: 'mousePressed',
+      buttons: 1,
+    });
+    await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
+      ...mouse,
+      type: 'mouseReleased',
+      buttons: 0,
+    });
+    return true;
   }
   try {
     await active(id);
@@ -118,7 +151,10 @@ async function trade(tabId, input) {
       }
       match = await page('locate', { ...values, searched: true });
     }
-    if (match !== 'open' && match !== 'opening') fail('EXACT WHATSAPP CHAT UNAVAILABLE');
+    if (match === 'found') {
+      if (!(await click('row-point', { ...values, searched: Boolean(ownSearch) })))
+        fail('EXACT WHATSAPP CHAT UNAVAILABLE');
+    } else if (match !== 'open') fail('EXACT WHATSAPP CHAT UNAVAILABLE');
     for (let i = 0; i < 20 && !(await page('is-open', values)); i++) await delay(120);
     if (!(await page('is-open', values))) fail('EXACT WHATSAPP CHAT UNAVAILABLE');
     if (ownSearch) {
@@ -153,21 +189,20 @@ async function trade(tabId, input) {
       deliveryLock = lock;
     }
     const recent = (await chrome.storage.session.get(memoKey))[memoKey] || {};
-    if (!reply && Date.now() - (recent[fingerprint] || 0) < 60000)
-      fail('CHECK WHATSAPP FOR THE PREVIOUS SEND');
+    if (!reply && recent[fingerprint] > Date.now()) fail('CHECK WHATSAPP FOR THE PREVIOUS SEND');
     if (!(await page('empty', values))) fail('FINISH THE EXISTING WHATSAPP DRAFT');
     await insert(message, 'focus-empty', values);
     if (!(await page('matches', { ...values, message }))) fail('CHECK THE WHATSAPP DRAFT');
     if (reply) return { ok: true };
     await currentRows(input.account, input.refs);
     await active(id);
-    const pruned = Object.fromEntries(
-      Object.entries(recent).filter(([, stamp]) => Date.now() - stamp < 60000),
-    );
-    await chrome.storage.session.set({ [memoKey]: { ...pruned, [fingerprint]: Date.now() } });
-    if (!(await page('send', { ...values, message }))) fail('CHECK WHATSAPP BEFORE SENDING AGAIN');
+    await holdSend(memoKey, fingerprint, 30_000);
+    if (!(await click('send-point', { ...values, message }))) fail('CHECK WHATSAPP BEFORE SENDING AGAIN');
     for (let i = 0; i < 20; i++) {
-      if (await page('sent', { ...values, message })) return { ok: true };
+      if (await page('sent', { ...values, message })) {
+        await holdSend(memoKey, fingerprint, 2_500);
+        return { ok: true };
+      }
       await delay(150);
     }
     fail('CHECK WHATSAPP FOR DELIVERY');

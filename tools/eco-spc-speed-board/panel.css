@@ -138,6 +138,15 @@ button:disabled {
   margin-left: 10px;
   color: var(--ui-link);
 }
+#connection[data-warning='update'] {
+  background: var(--amended);
+  color: var(--changed);
+  font-weight: 700;
+}
+#connection[data-warning='offline'] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
 main {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

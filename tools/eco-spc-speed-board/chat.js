@@ -41,8 +41,19 @@
   observer.observe(document.body, { subtree: true, childList: true });
   ready();
   window.addEventListener('message', (event) => {
-    if (event.origin === origin && event.source === dock?.contentWindow && event.data === 'eco-spc-close')
-      setBoard(false);
+    if (event.origin !== origin || event.source !== dock?.contentWindow) return;
+    if (event.data === 'eco-spc-close') setBoard(false);
+    if (event.data?.type === 'eco-spc-warning' && ['', 'update', 'offline'].includes(event.data.level)) {
+      const level = event.data.level;
+      toggle.dataset.warning = level;
+      toggle.textContent = level ? '!' : '‹';
+      toggle.title =
+        level === 'update'
+          ? 'SPEED BOARD UPDATE REQUIRED'
+          : level === 'offline'
+            ? 'SPEED BOARD CHECK UNAVAILABLE'
+            : '';
+    }
   });
 
   function title() {
@@ -149,17 +160,22 @@
         return [...bodies].some((el) => msg(el.innerText) === msg(message));
       });
   }
-  function locate(name, expectedKind, searched) {
+  function pointFor(element) {
+    if (!visible(element)) return false;
+    const rect = element.getBoundingClientRect();
+    const x = rect.left + rect.width / 2,
+      y = rect.top + rect.height / 2;
+    return element.contains(document.elementFromPoint(x, y)) ? { x, y } : false;
+  }
+  function locate(name, expectedKind, searched, point = false) {
     if (title() === name) return composer(name, expectedKind) ? 'open' : 'blocked';
     if (searched && inputText(searchBox()) !== name) return 'blocked';
     const matches = rows(name);
     if (matches.length !== 1) return !matches.length && !searched ? 'search' : 'blocked';
     const cell = matches[0].querySelector('[role="gridcell"]') || matches[0];
+    if (!point) return 'found';
     cell.scrollIntoView({ block: 'nearest' });
-    cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-    cell.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
-    cell.click();
-    return 'opening';
+    return pointFor(cell);
   }
   function inspect(input) {
     const { step, name, expectedKind, message } = input;
@@ -179,6 +195,7 @@
     }
     if (typeof name !== 'string' || !name.length) return false;
     if (step === 'locate') return locate(name, expectedKind, input.searched);
+    if (step === 'row-point') return locate(name, expectedKind, input.searched, true);
     if (step === 'focus-search') {
       const search = searchBox();
       if (!search || inputText(search)) return false;
@@ -214,7 +231,7 @@
       return document.activeElement === box;
     }
     if (step === 'matches') return msg(inputText(box)) === msg(message);
-    if (step === 'send') {
+    if (step === 'send-point') {
       if (!message || msg(box.innerText) !== msg(message) || title() !== name) return false;
       const footer =
         box.closest('footer,[data-testid="conversation-compose-box-input"]') || box.parentElement;
@@ -229,8 +246,7 @@
       if (buttons.length !== 1 || buttons[0].disabled || buttons[0].getAttribute('aria-disabled') === 'true')
         return false;
       baseline = { name, message, nodes: new Set(outgoing(message)) };
-      buttons[0].click();
-      return true;
+      return pointFor(buttons[0]);
     }
     if (step === 'sent')
       return (

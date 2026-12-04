@@ -4,10 +4,10 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; padding: 12px; color: var(--ui-ink); background: var(--ui-surface); }
-header, .actions, nav, .chat-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+body { margin: 0; padding: 12px; min-height: 100dvh; color: var(--ui-ink); background: var(--ui-surface); }
+header, .actions, .chat-row, .template { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 header { justify-content: space-between; border-bottom: 1px solid var(--ui-line); margin-bottom: 12px; padding-bottom: 8px; }
-nav, details, h2 { margin-block: 9px; }
+details, h2 { margin-block: 9px; }
 h1, h2 { font: var(--ui-weight-heading) var(--ui-text-section)/1.35 var(--ui-font-heading); }
 h1 { margin: 0; }
 a { color: var(--ui-link); padding-block: 8px; }
@@ -24,14 +24,48 @@ textarea, input[type="text"] {
   background: var(--ui-field);
   color: var(--ui-ink);
 }
-details > label { display: block; margin: 5px 0; }
+.board-layout { display: grid; gap: 14px; }
+.board-layout > section { min-width: 0; }
+#chat-status:empty, #copy-status:empty { display: none; }
+#chats { display: grid; align-content: start; gap: 8px; }
+.chat-list { min-width: 0; padding: 0 8px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius-panel); background: var(--ui-raised); }
+.template { align-items: baseline; justify-content: space-between; }
+.template label { display: inline-flex; align-items: center; gap: 5px; }
+.template details[open] { flex-basis: 100%; }
+.template textarea { display: block; margin-top: 6px; }
+@media (min-width: 660px) {
+  .board-layout { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  #chats { grid-column: 1; grid-row: 1; padding-inline-end: 14px; border-inline-end: 1px solid var(--ui-line); }
+  #enquiries { grid-column: 2; grid-row: 1; }
+  #enquiries > h2 { margin-top: 0; }
+}
 ul { padding: 0; margin: 0; list-style: none; }
 li { position: relative; padding: 8px 0; border-bottom: 1px solid var(--ui-line); }
-li p { margin: 0 0 3px; }
+.enquiry-card {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: start;
+  margin-block-end: 6px; padding: 5px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius-panel);
+}
+.enquiry-card[data-selected="true"] { background: var(--ui-selection); border-color: var(--ui-boundary); }
+.enquiry-selection {
+  display: grid; gap: 3px; min-width: 0; padding: 5px; border: 0; border-radius: var(--ui-radius-control);
+  background: transparent; color: inherit; font: inherit; text-align: start;
+}
+button.enquiry-selection { cursor: pointer; }
+#root .enquiry-selection[aria-pressed="true"] { background: transparent; }
+.enquiry-actions { display: flex; flex-direction: column; gap: 4px; }
 .enquiry-text { overflow-wrap: anywhere; font-weight: var(--ui-weight-label); }
 .meta { color: var(--ui-muted); font-size: var(--ui-text-meta); overflow-wrap: anywhere; }
 .delivery-failure { color: var(--ui-danger); }
 .chat-row > :first-child { flex: 1 1 125px; text-align: start; overflow-wrap: anywhere; }
+.chat-row:last-child { border-bottom: 0; }
+.chat-actions { margin: 0; }
+.chat-actions[open] { flex-basis: 100%; }
+.chat-actions summary {
+  display: grid; place-items: center; min-width: var(--ui-control-height); min-height: var(--ui-control-height);
+  border: 1px solid var(--ui-line); border-radius: var(--ui-radius-action); cursor: pointer; list-style: none;
+}
+.chat-actions[open] summary { width: max-content; margin-bottom: 4px; }
+.chat-actions > button { margin: 2px 4px 2px 0; }
 .chat-row[data-drop="before"]::before, .chat-row[data-drop="after"]::after {
   content: ""; position: absolute; inset-inline: 0; height: 3px; background: var(--ui-focus);
 }

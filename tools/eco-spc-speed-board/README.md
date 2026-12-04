@@ -16,6 +16,6 @@ Reviewed the SPC board manifest, worker, content script, styles and tests at bun
 | Delivery incidents and version notifications | Delivery status on the affected enquiry and an update notice if the feed contract changes. |
 | Unread badges, supplier duplicate comparisons and Brent ticker | Retain these in legacy SPC pending verified ECO data sources and pilot feedback. |
 
-The board lives in Chrome's side panel. It stores its shortcuts, opening template and hidden IDs per ECO account. It clears the displayed feed when the session is signed out, inactive, in VIEW AS or lacks the required role. It keeps drafts and WhatsApp sends under the trader's control.
+The board lives in Chrome's side panel. Widen it to about 720 px for the familiar SPC layout with supplier and buyer shortcuts on the left and the enquiry list on the right. A narrow panel shows both sections in one column. Click an enquiry row to select it. The shortcut menu opens a verified chat and can copy selected enquiries for the trader to review and send. The board stores its shortcuts, opening template and hidden IDs per ECO account. It clears the displayed feed when the session is signed out, inactive, in VIEW AS or lacks the required role.
 
 After loading or reloading the unpacked extension, use OPEN ECO in the side panel to open a fresh tab in the same profile. Chrome may not inject the connection into an ECO tab that was already open.

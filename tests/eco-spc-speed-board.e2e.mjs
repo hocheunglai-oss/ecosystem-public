@@ -36,23 +36,54 @@ for (const [width, colorScheme] of [[320, 'dark'], [440, 'light'], [720, 'light'
       return route.fulfill({ json: { version: 1, account: actor, items: [record] } });
     });
     await browser.route('https://web.whatsapp.com/**', route => route.fulfill({ contentType: 'text/html', body: `
+      <div id="app">
       <div id="pane-side"><div role="row"><span dir="auto" title="First Supplier">First Supplier</span></div>
       <div role="row"><span dir="auto" title="Second Supplier">Second Supplier</span></div></div>
-      <div id="main"><header><span dir="auto" title="First Supplier">First Supplier</span></header></div>
+      <div id="main"><header><span dir="auto" title="First Supplier">First Supplier</span></header></div></div>
       <script>document.querySelectorAll('[role=row]').forEach(row => row.onclick = () => {
         document.querySelector('#main header').replaceChildren(row.firstElementChild.cloneNode(true));
       });</script>` }));
     const eco = await browser.newPage();
     await eco.goto('https://eco.fcuno.com/');
     const whatsApp = await browser.newPage();
+    if (width === 720) await whatsApp.setViewportSize({ width: 1440, height: 820 });
     await whatsApp.goto('https://web.whatsapp.com/');
+    const dock = whatsApp.locator('iframe[title="ECO SPC Speed Board"]');
+    await expect(dock).toBeVisible();
+    const embedded = whatsApp.frameLocator('iframe[title="ECO SPC Speed Board"]');
+    await expect(embedded.getByRole('list', { name: 'Singapore enquiries' })).toContainText('SYNTHETIC SHIP');
+    if (width === 720) {
+      const [dockBox, chatBox, left, right] = await Promise.all([
+        dock.boundingBox(), whatsApp.locator('#app').boundingBox(),
+        embedded.getByRole('region', { name: 'WhatsApp chat shortcuts' }).boundingBox(),
+        embedded.getByRole('region', { name: 'ENQUIRIES', exact: true }).boundingBox(),
+      ]);
+      assert.ok(dockBox && chatBox && left && right);
+      assert.equal(dockBox.width, 720);
+      assert.equal(left.width, 360);
+      assert.equal(right.width, 360);
+      assert.ok(chatBox.x + chatBox.width <= dockBox.x + 1 && left.x + left.width <= right.x && left.y === right.y);
+      if (process.env.ECO_SPEED_BOARD_UI_OUTPUT) {
+        await mkdir(process.env.ECO_SPEED_BOARD_UI_OUTPUT, { recursive: true });
+        await dock.screenshot({ path: join(process.env.ECO_SPEED_BOARD_UI_OUTPUT, `docked-${colorScheme}.png`) });
+      }
+    }
+    await embedded.getByRole('button', { name: 'Close board' }).click();
+    await expect(dock).toHaveCount(0);
+    await worker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
+      await chrome.tabs.sendMessage(tab.id, { action: 'toggle-board' });
+    });
+    await expect(dock).toBeVisible();
+    await embedded.getByRole('button', { name: 'Close board' }).click();
+    await expect(dock).toHaveCount(0);
     const panel = await browser.newPage();
     await panel.goto(url);
     await expect(panel.locator('html')).toHaveAttribute('data-theme', colorScheme);
     const copySelected = panel.getByRole('button', { name: 'COPY SELECTED', exact: true });
     await expect(copySelected).toHaveCSS('border-radius', '999px');
     await expect(copySelected).toHaveCSS('background-color', colorScheme === 'dark' ? 'rgb(242, 242, 247)' : 'rgb(37, 37, 37)');
-    // An extension test tab substitutes for the attached side panel window.
+    // Test the same extension page directly to cover small layout widths and clipboard behavior.
     await panel.evaluate(() => {
       const tabs = chrome.tabs.query.bind(chrome.tabs);
       chrome.tabs.query = ({ url }) => tabs({ url });
@@ -65,7 +96,7 @@ for (const [width, colorScheme] of [[320, 'dark'], [440, 'light'], [720, 'light'
       panel.getByRole('region', { name: 'ENQUIRIES', exact: true }).boundingBox(),
     ]);
     assert.ok(shortcuts && enquiries);
-    assert.ok(width >= 660 ? shortcuts.x + shortcuts.width <= enquiries.x && shortcuts.y === enquiries.y
+    assert.ok(width >= 520 ? shortcuts.x + shortcuts.width <= enquiries.x && shortcuts.y === enquiries.y
       : enquiries.x === shortcuts.x && enquiries.y < shortcuts.y);
     await panel.evaluate(() => {
       window.testSendMessage = chrome.tabs.sendMessage.bind(chrome.tabs);

@@ -1,6 +1,8 @@
 const byId = id => document.getElementById(id);
 const main = document.querySelector('main');
 const scheme = matchMedia('(prefers-color-scheme: dark)');
+const docked = window.parent !== window;
+if (docked) document.documentElement.dataset.placement = 'dock';
 const syncTheme = () => { document.documentElement.dataset.theme = scheme.matches ? 'dark' : 'light'; };
 scheme.addEventListener('change', syncTheme);
 syncTheme();
@@ -157,13 +159,15 @@ function renderFeed() {
       select.dataset.item = item.id;
       select.setAttribute('aria-pressed', String(selected.has(item.id)));
       content = select;
-      actions.append(button('COPY', () => void copy([item])));
     }
     content.className = 'enquiry-selection';
     content.append(...children);
     const hideControl = button(hidden.has(item.id) ? 'RESTORE' : '×', () => hide(item.id, !hidden.has(item.id)),
       hidden.has(item.id) ? 'RESTORE' : 'HIDE');
-    if (!hidden.has(item.id)) hideControl.title = 'HIDE';
+    if (!hidden.has(item.id)) {
+      hideControl.classList.add('ui-button--icon');
+      hideControl.title = 'HIDE';
+    }
     actions.append(hideControl);
     row.append(content, actions);
     return row;
@@ -340,6 +344,11 @@ byId('use-template').addEventListener('change', event => { preferences.useTempla
 byId('opening').addEventListener('input', event => { preferences.opening = event.currentTarget.value; savePreferences(); });
 document.querySelectorAll('[data-add]').forEach(control => control.addEventListener('click', () => void addChat(control.dataset.add)));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
+if (docked) {
+  const close = byId('close-board');
+  close.hidden = false;
+  close.addEventListener('click', () => window.parent.postMessage('eco-spc-close', 'https://web.whatsapp.com'));
+}
 chrome.tabs.onUpdated.addListener((_id, change, tab) => {
   if (change.status === 'complete' && tab.url?.startsWith('https://eco.fcuno.com/')) void refresh();
 });

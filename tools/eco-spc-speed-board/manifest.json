@@ -1,13 +1,16 @@
 {
   "manifest_version": 3,
   "name": "ECO SPC Speed Board",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Singapore enquiry and WhatsApp chat shortcuts for ECO SPC traders.",
-  "permissions": ["sidePanel", "storage"],
+  "permissions": ["storage"],
   "host_permissions": ["https://eco.fcuno.com/*", "https://web.whatsapp.com/*"],
   "background": { "service_worker": "background.js" },
   "action": { "default_title": "ECO SPC SPEED BOARD" },
-  "side_panel": { "default_path": "panel.html" },
+  "web_accessible_resources": [{
+    "resources": ["panel.html"],
+    "matches": ["https://web.whatsapp.com/*"]
+  }],
   "content_scripts": [{
     "matches": ["https://eco.fcuno.com/*"],
     "js": ["eco.js"],
@@ -15,6 +18,7 @@
   }, {
     "matches": ["https://web.whatsapp.com/*"],
     "js": ["chat.js"],
+    "css": ["dock.css"],
     "run_at": "document_idle"
   }]
 }

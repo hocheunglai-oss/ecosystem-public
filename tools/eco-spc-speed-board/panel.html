@@ -12,12 +12,14 @@
 <body id="root">
   <header>
     <h1>SPC SPEED BOARD</h1>
-    <a href="https://eco.fcuno.com/" target="_blank" rel="noopener noreferrer">OPEN ECO</a>
+    <div class="actions">
+      <a href="https://eco.fcuno.com/" target="_blank" rel="noopener noreferrer">OPEN ECO</a>
+      <button id="close-board" class="ui-button ui-button--icon" type="button" aria-label="Close board" hidden>×</button>
+    </div>
   </header>
   <p id="connection" role="status" hidden></p>
   <main class="workspace-module board-layout" hidden>
-    <section id="enquiries" aria-labelledby="enquiries-title">
-      <h2 id="enquiries-title">ENQUIRIES</h2>
+    <section id="enquiries" aria-label="ENQUIRIES">
       <div class="actions">
         <button id="hide-all" class="ui-button" type="button">CLEAR ALL</button>
         <button id="copy" class="ui-button ui-button--primary" type="button" disabled>COPY SELECTED</button>

@@ -85,6 +85,44 @@ test('strict output rejects malformed structures, refusals and incomplete replie
   await assert.rejects(remarks.extract(input.rawText), /unchanged/);
 });
 
+test('IMO lookup searches with only the vessel name and requires a source-backed exact match', async () => {
+  const name = 'SYNTHETIC SHIP';
+  const verifiedImo = '9310226';
+  const url = 'https://www.vesselfinder.com/vessels/details/' + verifiedImo;
+  const title = name + ', Tanker - IMO ' + verifiedImo;
+  const rawText = `Vessel: ${name}\nPORT: SINGAPORE\nVLSFO: 300 MT\nPrivate fixture note`;
+  let calls = 0;
+  let annotations = [{ type: 'url_citation', title, url }];
+  const provider = createParserProvider({ OPENAI_API_KEY: 'fixture', OPENAI_PARSER_MODEL: 'fixture' }, async (_url, options) => {
+    const request = JSON.parse(String(options?.body));
+    if (!request.tools) return providerReply([{ field:'vessel', value:name, evidence:name }]);
+    calls++;
+    assert.equal(request.input, name);
+    assert.doesNotMatch(JSON.stringify(request), /Private fixture note|SINGAPORE|300 MT/);
+    assert.equal(request.store, false);
+    return new Response(JSON.stringify({ status:'completed', output: [
+      { type:'web_search_call', status:'completed', action:{ sources:[] } },
+      { type:'message', content:[{ type:'output_text', text:verifiedImo, annotations }] },
+    ] }));
+  });
+  const fix = fixInput({ ...input, rawText });
+  const live = await produceSuggestions(provider, fix);
+  assert.deepEqual(live.suggestions.find(item => item.field === 'imo'),
+    {field:'imo', value:verifiedImo, vessel:name, evidence:title, sourceUrl:url});
+  const testResult = await produceSuggestions(provider, { ...fix, dataMode:'test' });
+  assert.equal(testResult.suggestions.some(item => item.field === 'imo'), false);
+  await produceSuggestions(provider, { ...fix, current:{...fix.current, imo:'9876543'} });
+  assert.equal(calls, 1);
+  for (const entries of [
+    [{type:'url_citation', title:name + ' II, IMO ' + verifiedImo, url}],
+    [{type:'url_citation', title, url:'https://vesselfinder.com.example.test/vessel'}],
+    [...annotations, {type:'url_citation', title:name + ', Tanker - IMO 9876543', url}],
+  ]) {
+    annotations = entries;
+    assert.equal(await provider.lookupImo!(name), null);
+  }
+});
+
 test('AI FIX keeps supported fields and returns exact quotes even when another field needs review', async () => {
   const rawText = 'NAME (IMO NO.): SAMPLE HORIZON IMO: 9319466\nBUNKER PORT: SINGAPORE\nETA SINGAPORE: 16TH NOV–31ST NOV\nLSFO:950MT–1000MT\nLSMGO:20MT\nMGO – DMA (ISO 8217: 2010 STANDARD).';
   const f = fixture();

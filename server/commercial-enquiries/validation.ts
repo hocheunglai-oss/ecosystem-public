@@ -1,4 +1,4 @@
-import { buyerLostReasons, type BuyerLostReason, type CommercialDeliveryRetry, type CommercialEnquiryDecision, type CommercialEnquiryMutation, type CommercialEnquiryQuery, type CommercialProduct } from '../../shared/commercialEnquiries.ts';
+import { buyerLostReasons, hasEnquiryImo, type BuyerLostReason, type CommercialDeliveryRetry, type CommercialEnquiryDecision, type CommercialEnquiryMutation, type CommercialEnquiryQuery, type CommercialProduct } from '../../shared/commercialEnquiries.ts';
 import { enquiryViscosities, reviewEnquiryEta } from '../../src/lib/parser.ts';
 import { parseProductQuantity } from '../../shared/productQuantity.ts';
 import { supplierPortById } from '../../shared/supplierPorts.ts';
@@ -35,10 +35,12 @@ export function commercialMutation(value: unknown): CommercialEnquiryMutation {
     buyerText:r.buyerText === null ? null : text(r.buyerText,500),products,remarks:text(r.remarks,3000),rmk:r.rmk,
     viscosity:r.viscosity as string[],formattedText:text(r.formattedText,20000),warnings:warnings(r.warnings)};
   if (v.action !== 'save') {
+    if (!hasEnquiryImo(reviewed.imo)) throw new ApiError(400, 'Enter a seven-digit IMO before sending.');
     if (reviewed.viscosity.length > 1) throw new ApiError(400, 'Select one VLSFO viscosity.');
     if (reviewed.viscosity.length && !products.some(product => product.grade === 'VLSFO')) throw new ApiError(400, 'Confirm the VLSFO quantity in MT.');
     if (!reviewEnquiryEta(reviewed.eta).eta) throw new ApiError(400, 'Check the delivery dates.');
-    if (!reviewed.portId || !reviewed.vessel.trim() || !reviewed.eta.trim() || !reviewed.formattedText.trim() || !products.length || (reviewed.imo && !/^[0-9]{7}$/.test(reviewed.imo))) return fail();
+    if (!reviewed.portId || !reviewed.vessel.trim() || !reviewed.eta.trim() || !reviewed.formattedText.trim() || !products.length) return fail();
+    reviewed.imo = reviewed.imo.trim();
     for (const p of products) {
       const quantity = parseProductQuantity(p.quantityText);
       if (!quantity || quantity.max > 1_000_000) return fail();
@@ -51,7 +53,7 @@ export function commercialMutation(value: unknown): CommercialEnquiryMutation {
 }
 export function commercialWrite(value: unknown): CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry {
   if (!value || typeof value !== 'object' || !('action' in value)
-    || !['lost', 'postpone', 'cancel', 'retry-delivery'].includes(String(value.action))) return commercialMutation(value);
+    || !['lost', 'postpone', 'cancel', 'retry-delivery', 'confirm-not-sent'].includes(String(value.action))) return commercialMutation(value);
 
   const action = value.action as CommercialEnquiryDecision['action'] | CommercialDeliveryRetry['action'];
   const v = object(value, ['dataMode','requestId','id','expectedRevision','action', ...(action === 'lost' ? ['lostReason'] : [])]);

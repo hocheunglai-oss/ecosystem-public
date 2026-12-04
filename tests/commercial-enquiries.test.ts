@@ -33,20 +33,21 @@ test('the speed board requires a real SPC role and presents only standard trade 
     assert.deepEqual(f.calls, []);
   }
   const actor = { ...user, isSpcTrader: true };
-  const row = { id: randomUUID(), revision: 1, buyerTrader: 'Synthetic Trader', vessel: 'SYNTHETIC SHIP', imo: '',
+  const row = { id: randomUUID(), revision: 1, buyerTrader: 'Synthetic Trader', vessel: 'SYNTHETIC SHIP', imo: '9876543',
     eta: '20 OCT', products: [{ grade: 'HSFO', quantityText: '100-200' }], rmk: false, viscosity: [], specialTerms: ['COQ REQUIRED'],
     updatedAt: '2026-10-14T10:00:00Z', event: 'created', delivery: 'sent', status: 'open', raw: 'PRIVATE SOURCE', group: 'PRIVATE GROUP' };
   const f = fixture(actor);
   f.gateway.authenticatedRpc = async <T>(name: string) => {
     assert.equal(name, 'eco_get_spc_speed_board');
-    return { items: [row] } as T;
+    return { items: [row, {...row, id: randomUUID(), imo: ''}] } as T;
   };
   const response = await handleCommercialEnquiries(get('?board=1'), config, f.gateway);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('cache-control') ?? '', /no-store/);
   const summary = await response.json();
   assert.equal(summary.account, actor.id);
-  assert.equal(summary.items[0].text, 'SYNTHETIC SHIP / SG 20 OCT / *HSFO 100-200 MT* / *COQ REQUIRED*');
+  assert.equal(summary.items[0].text, 'SYNTHETIC SHIP (9876543) / SG 20 OCT / *HSFO 100-200 MT* / *COQ REQUIRED*');
+  assert.equal(summary.items[1].text, '');
   assert.doesNotMatch(JSON.stringify(summary), /PRIVATE|reference/);
 });
 test('unambiguous query forwards owned detail and receipt lookup without caller ownership',()=>{
@@ -59,6 +60,14 @@ test('strict reviewed/source schemas permit unresolved buyer but reject fabricat
  for(const quantityText of ['0','200-100','1000001','1,00 MT','NaN','1e3','-1','1/-2']){const p=payload();p.reviewed.products[0].quantityText=quantityText;assert.throws(()=>commercialMutation(p));}
  for(const quantityText of ['1,000 MT','500/700','500–700','500—700','500 to 700 MTS','500 ~ 700 metric tonnes','100.12345',' 100 MT ','100\tMT','\t100 MT','\n100 MT\n','\u00a0100\u00a0MT\u00a0','\ufeff500\u2009to\u2009700\u3000MT']){const p=payload();p.reviewed.products[0].quantityText=quantityText;assert.equal(commercialMutation(p).reviewed.products[0].quantityText,quantityText);}
  const draft=payload();draft.action='save';draft.reviewed.portId=null as any;draft.reviewed.vessel='';draft.reviewed.products=[];assert.equal(commercialMutation(draft).action,'save');
+});
+test('outbound enquiries require a vessel, IMO, port, ETA and fuel line; drafts can be incomplete', () => {
+  for (const missing of [{ vessel: '' }, { imo: '' }, { imo: '1234' }, { portId: null }, { eta: '' }, { products: [] }]) {
+    const input = payload();
+    const reviewed = {...input.reviewed,...missing};
+    for (const action of ['confirm','amend','reoffer']) assert.throws(() => commercialMutation({...input,reviewed,action}));
+    assert.equal(commercialMutation({...input,reviewed,action:'save'}).action, 'save');
+  }
 });
 test('confirmed enquiries require at most one viscosity and a VLSFO line for that spec', () => {
   const request = payload();

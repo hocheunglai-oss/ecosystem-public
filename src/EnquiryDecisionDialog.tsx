@@ -14,13 +14,14 @@ export function EnquiryDecisionDialog({ enquiry, action, onClose, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submission = useSubmission();
-  const label = action === 'cancel' ? 'CANCEL ENQUIRY' : action === 'postpone' ? 'POSTPONE ENQUIRY' : 'LOST ENQUIRY';
+  const reviewDelivery = action === 'confirm-not-sent';
+  const label = reviewDelivery ? 'REVIEW DELIVERY' : action === 'cancel' ? 'CANCEL ENQUIRY' : action === 'postpone' ? 'POSTPONE ENQUIRY' : 'LOST ENQUIRY';
 
   async function decide() {
     if (busy || (action === 'lost' && !reason)) return;
     const common = { dataMode: 'live' as const, id: enquiry.id, expectedRevision: enquiry.revision };
     const decision = action === 'lost' && reason ? { ...common, action, lostReason: reason } as const
-      : { ...common, action: action as 'cancel' | 'postpone' };
+      : { ...common, action: action as 'cancel' | 'postpone' | 'confirm-not-sent' };
     setBusy(true); setError('');
     try {
       const result = await commercialEnquiryApi.mutate(enquiry.ownerId, { ...decision, requestId: submission(decision) });
@@ -33,6 +34,7 @@ export function EnquiryDecisionDialog({ enquiry, action, onClose, onSaved }: {
   return <Modal title={label} onClose={() => { if (!busy) onClose(); }}>
     <form className="fixture-dialog" onSubmit={event => { event.preventDefault(); void decide(); }}>
       <h3>{enquiry.vessel || 'ENQUIRY'}</h3>
+      {reviewDelivery && <p>CHECK THE ORIGINAL WHATSAPP GROUP FOR THE MESSAGE AND ANY UNSENT DRAFT BEFORE CONFIRMING.</p>}
       {action === 'lost' && <Field label="LOST REASON">
         <select required value={reason} disabled={busy} onChange={event => setReason(event.target.value as BuyerLostReason)}>
           <option value="">SELECT LOST REASON</option>
@@ -42,7 +44,7 @@ export function EnquiryDecisionDialog({ enquiry, action, onClose, onSaved }: {
       {error && <p role="alert">{error}</p>}
       <footer className="modal-actions">
         <button className={'ui-button ' + (action === 'cancel' ? 'ui-button--destructive' : 'ui-button--primary')}
-          disabled={busy || action === 'lost' && !reason}>{busy ? 'SAVING…' : action === 'lost' ? 'SAVE' : label}</button>
+          disabled={busy || action === 'lost' && !reason}>{busy ? 'SAVING…' : action === 'lost' ? 'SAVE' : reviewDelivery ? 'CONFIRM NOT SENT' : label}</button>
       </footer>
     </form>
   </Modal>;

@@ -51,7 +51,7 @@ test('route access uses the user session and connecting requires a live same-ori
   assert.equal((await handleWhatsAppDispatch(post({ action: 'connect' }, live), config, gateway(new ApiError(403, 'Access denied.')), noWorker)).status, 403);
 });
 
-test('device claims project verified fields only and mark unusable exact-date jobs for review', async () => {
+test('device claims project verified fields only and stop incomplete jobs before WhatsApp', async () => {
   const account = gateway();
   const auth = { authorization: 'Bearer ' + code };
   const result = await handleWhatsAppDispatch(post({ action: 'claim' }, auth), config, account, async args => {
@@ -65,11 +65,13 @@ test('device claims project verified fields only and mark unusable exact-date jo
   assert.doesNotMatch(delivery.message, /ECO-\d|0\.5%/);
   assert.doesNotMatch(delivery.message, /PRIVATE/);
   assert.equal(account.calls.length, 0);
-  const actions: string[] = [];
-  const held = await handleWhatsAppDispatch(post({ action: 'claim' }, auth), config, account, async args => {
-    actions.push(args.p_action);
-    return args.p_action === 'claim' ? { job: { ...job, eta: '10/11' } } : { accepted: true };
-  });
-  assert.deepEqual(actions, ['claim', 'review']);
-  assert.deepEqual(await held.json(), { job: null });
+  for (const invalid of [{ eta: '10/11' }, { imo: '' }, { vessel: ' ' }, { products: [] }]) {
+    const actions: string[] = [];
+    const held = await handleWhatsAppDispatch(post({ action: 'claim' }, auth), config, account, async args => {
+      actions.push(args.p_action);
+      return args.p_action === 'claim' ? { job: { ...job, ...invalid } } : { accepted: true };
+    });
+    assert.deepEqual(actions, ['claim', 'failed-before-send']);
+    assert.deepEqual(await held.json(), { job: null });
+  }
 });

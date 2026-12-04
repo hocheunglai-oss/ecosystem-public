@@ -45,7 +45,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
    for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261204023418');
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261204064906');
   });
   await t.test('own draft survives new sessions; admin cannot read private details; queue is a strict projection',async()=>{
    await seed();const input=payload();const saved=await mutate(1,input);assert.equal(saved.item.status,'draft');assert.equal(saved.item.revision,1);assert.equal(saved.item.source.rawText,input.source.rawText);assert.equal(saved.item.reference,'ECO-00000001');
@@ -88,6 +88,14 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    for(const change of changes){const p=payload({action:'confirm'});change(p);await assert.rejects(mutate(1,p),/Invalid|Unknown|connected|LIVE|Duplicate/);}
    for(const quantityText of ['0','200-100','1000001','1e3','1,00 MT','NaN','-1','1/-2']){const p=payload({action:'confirm'});p.reviewed.products[0].quantityText=quantityText;await assert.rejects(mutate(1,p),/Invalid quantity/);}
    assert.equal(await query('select count(*) from eco_private.commercial_enquiries'),'0');
+   const missingImo = payload();
+   missingImo.reviewed.imo = '';
+   const draft = await mutate(1,missingImo);
+   assert.equal(draft.item.status,'draft');
+   const outbound = {...missingImo,action:'confirm',expectedRevision:draft.item.revision,requestId:randomUUID()};
+   await assert.rejects(mutate(1,outbound),/seven-digit IMO/);
+   assert.equal(await query('select count(*) from eco_private.commercial_enquiry_queue'),'0');
+   assert.equal((await get(1,{id:draft.item.id})).item.status,'draft');
    for(const quantityText of ['1,000 MT','500/700','500–700','500—700','500 to 700 MTS','500 ~ 700 metric tonnes','100.12345',' 100 MT ','100\tMT','\t100 MT','\n100 MT\n','\u00a0100\u00a0MT\u00a0','\ufeff500\u2009to\u2009700\u3000MT']){const p=payload({action:'confirm'});p.reviewed.products[0].quantityText=quantityText;assert.equal((await mutate(1,p)).item.products[0].quantityText,quantityText);}
   });
   await t.test('no preview, revoked/inactive/unconfirmed/expired/access-hold sessions or missing MFA can read or write',async()=>{
@@ -666,6 +674,13 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal(feed.items.find(item=>item.id===lost.id)?.status,'lost');
     assert.equal(feed.items.find(item=>item.id===toRetry.id)?.delivery,'manual_review');
     assert.doesNotMatch(JSON.stringify(feed),/PRIVATE|Fixture Changed|claimToken|reference/);
+    const reviewedNotSent = {...retry,action:'confirm-not-sent',expectedRevision:receipts[0].item.revision,requestId:randomUUID()};
+    await assert.rejects(mutate(2,reviewedNotSent),/not found/);
+    const reviewReceipts = await Promise.all([mutate(0,reviewedNotSent),mutate(0,reviewedNotSent)]);
+    assert.deepEqual(reviewReceipts[0],reviewReceipts[1]);
+    assert.equal(reviewReceipts[0].item.queue.delivery,'failed_before_send');
+    assert.deepEqual(await op('claim',null,replacement),{job:null});
+    assert.equal(await query(`select details->>'previousDelivery' from eco_private.commercial_enquiry_history where enquiry_id=${lit(toRetry.id)} and action='confirm-not-sent'`),'manual_review');
     await assert.rejects(as(1,'select public.eco_get_spc_speed_board()'),/denied/i);
     await as(0,"select public.eco_set_preview('spc-trader','sg')");
     await assert.rejects(as(0,'select public.eco_get_spc_speed_board()'),/denied/i);

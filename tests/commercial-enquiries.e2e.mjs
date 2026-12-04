@@ -46,10 +46,11 @@ async function fixture(context, records=new Map(), operations=new Map()) {
           const prior=records.get(body.id);
           if(state.conflictNext){state.conflictNext=false;prior.revision++;prior.reviewed.formattedText=prior.reviewed.formattedText.replace(prior.vessel,reviewedVessel);prior.reviewed.vessel=reviewedVessel;prior.vessel=reviewedVessel;}
           if((prior?.revision??0)!==body.expectedRevision)return route.fulfill({status:409,json:{message:'Enquiry changed. Load the latest revision.'}});
-          if (body.action === 'retry-delivery') {
+          if (body.action === 'retry-delivery' || body.action === 'confirm-not-sent') {
             assert.equal(prior.ownerId, state.user.id);
-            assert.equal(prior.queue.delivery, 'failed_before_send');
-            const item = { ...prior, revision: prior.revision + 1, queue: { ...prior.queue, delivery: 'queued' } };
+            const review = body.action === 'confirm-not-sent';
+            assert.equal(prior.queue.delivery, review ? 'manual_review' : 'failed_before_send');
+            const item = { ...prior, revision: prior.revision + 1, queue: { ...prior.queue, delivery: review ? 'failed_before_send' : 'queued' } };
             records.set(item.id, item);
             return route.fulfill({ json: { requestId: body.requestId, item } });
           }
@@ -116,7 +117,7 @@ async function assertCardText(card, vessel){
 for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
   if(process.env.ECO_TEST_ENGINE&&process.env.ECO_TEST_ENGINE!==engine)continue;
   const browser=await kind.launch({headless:true});
-  try{for(const width of [1440,980,320,390])for(const theme of ['light','dark']){
+  try{for(const width of [1920,1440,980,320,390])for(const theme of ['light','dark']){
     if(process.env.ECO_TEST_WIDTH&&Number(process.env.ECO_TEST_WIDTH)!==width||process.env.ECO_TEST_THEME&&process.env.ECO_TEST_THEME!==theme)continue;
     const settings={viewport:{width,height:1000},isMobile:width<760,hasTouch:width<760,colorScheme:theme,reducedMotion:'reduce'};
     const context=await browser.newContext(settings);await installStagingCookies(context,base);
@@ -303,6 +304,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       const sentCard=sentQueue.locator(`[data-commercial-id="${sentId}"]`);
       await expect(sentCard.locator('.center-queue-status')).toHaveText('(SENT TO SPC)');
       await expect(sentCard).not.toContainText('Singapore');
+      if (width >= 1440) assert.ok((await sentQueue.boundingBox()).width <= 511, 'Sent list is bounded on wide screens');
       await assertCardText(sentCard, 'SAMPLE ECHO (9319466) / SG 27 OCT / VLSFO 450 MT');
       assert.ok(await newQueue.evaluate(node => node.nextElementSibling?.getAttribute('aria-label') === 'Sent enquiries'));
       const actionBoxes=await sentCard.locator('.center-lifecycle > button').evaluateAll(buttons=>buttons.map(button=>{
@@ -317,6 +319,20 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       state.records.delete(sentId);
       assert.deepEqual(state.writes.at(-1),uncertain,'Retry preserves the exact request body and identities');
       assert.equal(state.records.size,recordCount,'An uncertain manual save cannot create a duplicate');
+      const reviewId = '40000000-0000-4000-8000-000000000005';
+      state.records.set(reviewId,{...confirmed,id:reviewId,vessel:'SAMPLE REVIEW',queue:{...confirmed.queue,delivery:'manual_review'}});
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      const reviewCard = sentQueue.locator(`[data-commercial-id="${reviewId}"]`);
+      await expect(reviewCard.getByRole('button',{name:'RETRY',exact:true})).toHaveCount(0);
+      await reviewCard.getByRole('button',{name:'REVIEW DELIVERY',exact:true}).click();
+      const review = page.getByRole('dialog',{name:'REVIEW DELIVERY',exact:true});
+      await expect(review).toContainText('CHECK THE ORIGINAL WHATSAPP GROUP');
+      await review.getByRole('button',{name:'CONFIRM NOT SENT',exact:true}).click();
+      await expect(reviewCard).toContainText('Failed to send');
+      assert.equal(state.writes.at(-1).action,'confirm-not-sent');
+      await reviewCard.getByRole('button',{name:'RETRY',exact:true}).click();
+      await expect(reviewCard).toContainText('Queued for WhatsApp');
+      state.records.delete(reviewId);
       await savedDraft.getByRole('button',{name:'CANCEL',exact:true}).click();
       const cancel=page.getByRole('dialog',{name:'CANCEL ENQUIRY',exact:true});
       await cancel.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
@@ -349,6 +365,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
         {field:'vessel',value:'SYNTHETIC SKY HANA',evidence:'SYNTHETIC SKY HANA'},
         {field:'portText',value:'Singapore',evidence:'SINGAPORE'},
         {field:'vlsfo',value:'90',evidence:'VLSFO 90.00MT'},
+        {field:'imo',value:'9310226',vessel:'SYNTHETIC SKY HANA',evidence:'Synthetic public citation',sourceUrl:'https://www.vesselfinder.com/vessels/details/9310226'},
       ];
       await fix.click();
       await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue('SYNTHETIC SKY HANA');
@@ -357,6 +374,12 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await shot('saved-draft-ai-fix');
       await expect(dialog.getByRole('textbox',{name:'Remarks',exact:true})).toHaveValue('MANUAL NOTE');
       await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue('SYNTHETIC SKY HANA / SG 11 - 13 DEC / VLSFO 95 MT / LSMGO 40 MT / MANUAL NOTE');
+      await expect(dialog.getByLabel('IMO',{exact:true})).toHaveValue('');
+      await expect(dialog.getByRole('button',{name:'Send to SPC',exact:true})).toBeDisabled();
+      await expect(dialog.locator('.enquiry-imo-review')).toContainText('PLEASE DOUBLE-CHECK IMO 9310226.');
+      await expect(dialog.locator('.enquiry-imo-review').getByRole('link',{name:'SOURCE'})).toHaveAttribute('href','https://www.vesselfinder.com/vessels/details/9310226');
+      await dialog.getByRole('button',{name:'CONFIRM IMO',exact:true}).click();
+      await expect(dialog.getByLabel('IMO',{exact:true})).toHaveValue('9310226');
       await expect.poll(()=>state.records.get(legacyId).reviewed.portId).toBe(sg.id);
       assert.deepEqual(state.records.get(legacyId).source, source);
       assert.equal(state.records.get(legacyId).status, 'draft');

@@ -50,6 +50,26 @@ test('the speed board requires a real SPC role and presents only standard trade 
   assert.equal(summary.items[1].text, '');
   assert.doesNotMatch(JSON.stringify(summary), /PRIVATE|reference/);
 });
+test('supplier board guards delta batches and individual reply lookups with real live SPC authority',async()=>{
+  const id=randomUUID(), path='?board=2&reply='+id+'&revision=3';
+  for(const suffix of ['?board=2','?board=2&ids='+id,path]) {
+    for(const f of [fixture(user),fixture({...user,isAdmin:true},{role:'trader',officeId:'hk',officeName:'HK',readOnly:true})]) {
+      assert.equal((await handleCommercialEnquiries(get(suffix),config,f.gateway)).status,403);
+      assert.equal(f.calls.length,0);
+    }
+  }
+  const f=fixture({...user,isSpcTrader:true});
+  f.gateway.authenticatedRpc=async<T>(name:string,args?:Record<string,unknown>)=>{
+    assert.equal(name,'eco_read_supplier_board');
+    assert.deepEqual(args,{p_reply:id,p_revision:3});
+    return {group:'Synthetic Desk',private:'excluded'} as T;
+  };
+  const r=await handleCommercialEnquiries(get(path),config,f.gateway);
+  assert.deepEqual(await r.json(),{version:2,account:user.id,group:'Synthetic Desk'});
+  for(const suffix of ['?board=2&token=bad','?board=2&ids=','?board=2&owner='+id,path+'&extra=1']) {
+    assert.equal((await handleCommercialEnquiries(get(suffix),config,f.gateway)).status,400);
+  }
+});
 test('unambiguous query forwards owned detail and receipt lookup without caller ownership',()=>{
  const id=randomUUID();assert.deepEqual(commercialQuery(new URL(url+'?inboxId='+id)),{dataMode:'live',inboxId:id});assert.deepEqual(commercialQuery(new URL(url+'?id='+id)),{dataMode:'live',id});
  for(const q of ['?owner='+id,'?id='+id+'&scope=mine','?inboxId='+id+'&id='+id,'?limit=0','?limit=51','?limit=01','?scope=all','?limit=1&limit=2','?cursor='])assert.throws(()=>commercialQuery(new URL(url+q)));

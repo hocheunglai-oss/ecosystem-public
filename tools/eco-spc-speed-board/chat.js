@@ -1,78 +1,269 @@
 (() => {
-  const panel = chrome.runtime.getURL('panel.html');
-  const extensionOrigin = panel.slice(0, panel.lastIndexOf('/'));
-  const isVisible = element => element.getClientRects().length > 0;
-  let dock;
-
-  function setBoard(open) {
-    if (!open) {
-      dock?.remove();
-      dock = undefined;
-      document.body.classList.remove('eco-spc-dock-open');
-      return;
+  const panel = chrome.runtime.getURL('panel.html'),
+    origin = new URL(panel).origin;
+  const worker = chrome.runtime.getURL('background.js');
+  const visible = (el) =>
+    Boolean(el?.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+  const clean = (text) =>
+    String(text ?? '')
+      .replace(/[\u200e\u200f\u2066-\u2069]/g, '')
+      .normalize('NFC')
+      .trim();
+  const msg = (text) => clean(text).replaceAll('*', '').replace(/\s+/g, ' ');
+  const main = () => document.querySelector('#main') || document.querySelector('[role="main"]');
+  let dock, toggle, baseline;
+  function setBoard(expanded) {
+    if (!dock?.isConnected) {
+      if (!document.getElementById('pane-side')) return;
+      dock = document.createElement('iframe');
+      dock.id = 'eco-spc-dock';
+      dock.title = 'ECO SPC Speed Board';
+      dock.src = panel;
+      toggle = document.createElement('button');
+      toggle.id = 'eco-spc-open';
+      toggle.type = 'button';
+      toggle.textContent = '‹';
+      toggle.setAttribute('aria-label', 'Open ECO SPC Speed Board');
+      toggle.onclick = () => setBoard(true);
+      document.body.append(dock, toggle);
     }
-    if (dock?.isConnected || !document.getElementById('pane-side')) return;
-    dock = document.createElement('iframe');
-    dock.id = 'eco-spc-dock';
-    dock.title = 'ECO SPC Speed Board';
-    dock.src = panel;
-    dock.allow = 'clipboard-write';
-    document.body.append(dock);
-    document.body.classList.add('eco-spc-dock-open');
+    dock.hidden = !expanded;
+    toggle.hidden = expanded;
+    document.body.classList.toggle('eco-spc-dock-open', expanded);
+    dock.contentWindow?.postMessage({ type: 'eco-spc-visibility', expanded }, origin);
   }
-
-  function openWhenReady() {
+  function ready() {
     if (!document.getElementById('pane-side')) return;
-    ready.disconnect();
+    observer.disconnect();
     setBoard(true);
   }
-  const ready = new MutationObserver(openWhenReady);
-  ready.observe(document.body, { childList: true, subtree: true });
-  openWhenReady();
-
-  window.addEventListener('message', event => {
-    if (event.origin === extensionOrigin && dock?.contentWindow === event.source && event.data === 'eco-spc-close') setBoard(false);
+  const observer = new MutationObserver(ready);
+  observer.observe(document.body, { subtree: true, childList: true });
+  ready();
+  window.addEventListener('message', (event) => {
+    if (event.origin !== origin || event.source !== dock?.contentWindow) return;
+    if (event.data === 'eco-spc-close') setBoard(false);
+    if (event.data?.type === 'eco-spc-warning' && ['', 'update', 'offline'].includes(event.data.level)) {
+      const level = event.data.level;
+      toggle.dataset.warning = level;
+      toggle.textContent = level ? '!' : '‹';
+      toggle.title =
+        level === 'update'
+          ? 'SPEED BOARD UPDATE REQUIRED'
+          : level === 'offline'
+            ? 'SPEED BOARD CHECK UNAVAILABLE'
+            : '';
+    }
   });
 
-  function chatTitle() {
-    const names = new Set(Array.from(document.querySelectorAll('#main header span[dir="auto"][title]'))
-      .filter(isVisible).map(element => element.getAttribute('title').trim()).filter(Boolean));
-    return names.size === 1 ? [...names][0] : '';
+  function title() {
+    const root = main();
+    if (!root?.querySelector('header')) return '';
+    const names = [
+      ...new Set(
+        [
+          ...root.querySelectorAll(
+            'header [data-testid="conversation-info-header-chat-title"], header span[dir="auto"][title]',
+          ),
+        ]
+          .filter(visible)
+          .map((el) => clean(el.title || el.textContent))
+          .filter(Boolean),
+      ),
+    ];
+    const boxes = [
+      ...root.querySelectorAll('[contenteditable="true"][aria-label^="Type a message to "]'),
+    ].filter(visible);
+    if (boxes.length === 1) {
+      const name = clean(boxes[0].getAttribute('aria-label')).replace(/^Type a message to (?:group )?/, '');
+      return !names.length || names.includes(name) ? name : '';
+    }
+    return names.length === 1 ? names[0] : '';
   }
-
-  async function openChat(name) {
-    if (chatTitle() === name) return true;
-    const rows = new Set();
-    for (const element of document.querySelectorAll('#pane-side span[dir="auto"][title]')) {
-      if (element.getAttribute('title').trim() !== name || !isVisible(element)) continue;
-      const row = element.closest('[role="row"], [role="listitem"]');
-      if (row && isVisible(row)) rows.add(row);
+  function chatKind(name) {
+    const labels = [
+      ...(main()?.querySelectorAll(
+        'footer [contenteditable="true"][aria-label], header [aria-label],header [title]',
+      ) || []),
+    ]
+      .filter(visible)
+      .map((el) => clean(el.getAttribute('aria-label') || el.title));
+    if (
+      labels.some(
+        (l) => l === 'Type a message to group ' + name || /^(?:Group info|群組資訊|群组信息)$/i.test(l),
+      )
+    )
+      return 'group';
+    if (
+      labels.some(
+        (l) => l === 'Type a message to ' + name || /^(?:Contact info|聯絡人資料|联系人信息)$/i.test(l),
+      )
+    )
+      return 'contact';
+    return '';
+  }
+  function rows(name) {
+    const matches = [
+      ...document.querySelectorAll(
+        '#pane-side [dir="auto"][title], #pane-side [data-testid="cell-frame-title"] [title]',
+      ),
+    ]
+      .filter((el) => visible(el) && clean(el.title) === name)
+      .map((el) =>
+        el.closest(
+          '[role="row"],[role="listitem"],[data-testid="cell-frame-container"],[role="gridcell"][tabindex]',
+        ),
+      )
+      .filter(visible);
+    return [...new Set(matches)].filter(
+      (row) => !matches.some((other) => other !== row && other.contains(row)),
+    );
+  }
+  function composer(name, expectedKind) {
+    if (title() !== name || (expectedKind && chatKind(name) !== expectedKind)) return null;
+    const boxes = [
+      ...(main()?.querySelectorAll(
+        'footer [contenteditable="true"],[contenteditable="true"][aria-label^="Type a message to"]',
+      ) || []),
+    ]
+      .filter(visible)
+      .filter((el) => {
+        const label = clean(el.getAttribute('aria-label'));
+        return (
+          !label ||
+          ['Type a message', 'Type a message to ' + name, 'Type a message to group ' + name].includes(label)
+        );
+      });
+    return boxes.length === 1 ? boxes[0] : null;
+  }
+  function searchBox() {
+    const boxes = [
+      ...document.querySelectorAll('#side [contenteditable="true"][role="textbox"],#side input[aria-label]'),
+    ]
+      .filter(visible)
+      .filter((el) =>
+        /search/i.test(
+          [el.getAttribute('aria-label'), el.getAttribute('data-tab') === '3' ? 'search' : ''].join(' '),
+        ),
+      );
+    return boxes.length === 1 ? boxes[0] : null;
+  }
+  const inputText = (el) => clean(el?.value ?? el?.innerText);
+  function outgoing(message) {
+    const nodes = [...(main()?.querySelectorAll('.message-out, [data-id^="true_"]') || [])];
+    return nodes
+      .filter((n) => !nodes.some((parent) => parent !== n && parent.contains(n)))
+      .filter((n) => {
+        const bodies = n.querySelectorAll(
+          '[data-testid="msg-text"], .selectable-text, [data-pre-plain-text]',
+        );
+        return [...bodies].some((el) => msg(el.innerText) === msg(message));
+      });
+  }
+  function pointFor(element) {
+    if (!visible(element)) return false;
+    const rect = element.getBoundingClientRect();
+    const x = rect.left + rect.width / 2,
+      y = rect.top + rect.height / 2;
+    return element.contains(document.elementFromPoint(x, y)) ? { x, y } : false;
+  }
+  function locate(name, expectedKind, searched, point = false) {
+    if (!searched) return composer(name, expectedKind) ? 'open' : 'blocked';
+    if (inputText(searchBox()) !== name) return 'blocked';
+    const matches = rows(name);
+    if (matches.length !== 1) return 'blocked';
+    if (title() === name) return composer(name, expectedKind) ? 'open' : 'blocked';
+    const cell = matches[0].querySelector('[role="gridcell"]') || matches[0];
+    if (!point) return 'found';
+    cell.scrollIntoView({ block: 'nearest' });
+    return pointFor(cell);
+  }
+  function inspect(input) {
+    const { step, name, expectedKind, message } = input;
+    if (step === 'current') return { name: title(), kind: chatKind(title()) };
+    if (step === 'unread') {
+      const counts = {};
+      for (const name of [...new Set(input.names || [])].slice(0, 100)) {
+        const matches = rows(name);
+        if (matches.length !== 1) continue;
+        const badge = [
+          ...matches[0].querySelectorAll('[aria-label*="unread" i],[data-testid*="unread"]'),
+        ].find(visible);
+        const count = (badge?.getAttribute('aria-label') || badge?.textContent || '').match(/\d+/);
+        if (count) counts[name] = count[0];
+      }
+      return counts;
     }
-    if (rows.size !== 1) return false;
-    const [row] = rows;
-    (row.querySelector('[role="gridcell"]') ?? row).click();
-    for (let attempt = 0; attempt < 8; attempt++) {
-      if (chatTitle() === name) return true;
-      await new Promise(resolve => setTimeout(resolve, 125));
+    if (typeof name !== 'string' || !name.length) return false;
+    if (step === 'locate') return locate(name, expectedKind, input.searched);
+    if (step === 'row-point') return locate(name, expectedKind, input.searched, true);
+    if (step === 'focus-search') {
+      const search = searchBox();
+      if (!search || inputText(search)) return false;
+      search.focus();
+      return document.activeElement === search;
     }
+    if (step === 'clear-search') {
+      const search = searchBox();
+      if (!search || inputText(search) !== name) return false;
+      search.focus();
+      if (search instanceof HTMLInputElement) search.select();
+      else {
+        const range = document.createRange();
+        range.selectNodeContents(search);
+        const selection = getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      return document.execCommand('delete');
+    }
+    if (step === 'search-result') {
+      if (inputText(searchBox()) !== name) return 'none';
+      const count = rows(name).length;
+      return count > 1 ? 'many' : count ? 'one' : 'none';
+    }
+    const box = composer(name, expectedKind);
+    if (!box) return false;
+    if (step === 'is-open') return true;
+    if (step === 'empty') return !inputText(box);
+    if (step === 'focus-empty') {
+      if (inputText(box)) return false;
+      box.focus();
+      return document.activeElement === box;
+    }
+    if (step === 'matches') return msg(inputText(box)) === msg(message);
+    if (step === 'send-point') {
+      if (!message || msg(box.innerText) !== msg(message) || title() !== name) return false;
+      const footer =
+        box.closest('footer,[data-testid="conversation-compose-box-input"]') || box.parentElement;
+      const icons = [
+        ...footer.querySelectorAll(
+          'button[aria-label="Send"],[role="button"][aria-label="Send"],[data-icon="send"],[data-icon="wds-ic-send-filled"]',
+        ),
+      ];
+      const buttons = [...new Set(icons.map((icon) => icon.closest('button,[role="button"]')))].filter(
+        visible,
+      );
+      if (buttons.length !== 1 || buttons[0].disabled || buttons[0].getAttribute('aria-disabled') === 'true')
+        return false;
+      baseline = { name, message, nodes: new Set(outgoing(message)) };
+      return pointFor(buttons[0]);
+    }
+    if (step === 'sent')
+      return (
+        baseline?.name === name &&
+        baseline.message === message &&
+        !inputText(box) &&
+        outgoing(message).some((node) => !baseline.nodes.has(node))
+      );
     return false;
   }
-
   chrome.runtime.onMessage.addListener((input, sender, respond) => {
-    if (sender.id !== chrome.runtime.id) return;
-    if (input?.action === 'toggle-board' && !sender.tab) {
-      ready.disconnect();
-      setBoard(!dock?.isConnected);
+    if (sender.id !== chrome.runtime.id || sender.tab || (sender.url && sender.url !== worker)) return;
+    if (input?.action === 'toggle-board') {
+      setBoard(!dock || dock.hidden);
       return;
     }
-    if (sender.url !== panel) return;
-    if (input?.action === 'chat') {
-      respond({ name: chatTitle() });
-      return;
-    }
-    if (input?.action === 'open-chat' && typeof input.name === 'string' && input.name.length > 0 && input.name.length <= 250) {
-      openChat(input.name).then(open => respond({ open })).catch(() => respond({ open: false }));
-      return true;
-    }
+    if (input?.action === 'board-chat') respond(inspect(input));
   });
 })();

@@ -5,6 +5,8 @@ import { commercialWrite, commercialQuery } from './validation.ts';
 import { fixtureQuery, fixtureWrite } from './fixtures.ts';
 import { formatSingaporeMessage, type SingaporeEnquiryMessage } from '../whatsapp-dispatch/message.ts';
 
+import { readSupplierBoard } from './speedBoard.ts';
+
 interface SpeedBoardRow extends SingaporeEnquiryMessage {
   id: string;
   revision: number;
@@ -38,13 +40,14 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
       try { input = JSON.parse(raw); } catch { throw new ApiError(400,'Invalid enquiry request.'); }
       input = fixtures ? fixtureWrite(input) : commercialWrite(input);
     }
-    const board = request.method === 'GET' && !fixtures && url.search === '?board=1';
+    const board = request.method === 'GET' && !fixtures && (url.search === '?board=1' || url.searchParams.get('board') === '2');
     const query = request.method === 'GET' && !board ? fixtures ? fixtureQuery(url) : commercialQuery(url) : null;
     const actor = await gateway.currentUser();
     if (!actor?.isActive || !actor.activated) throw new ApiError(401,'Sign in required.');
     if (await gateway.getPreview()) throw new ApiError(403,'Shared enquiries are unavailable in preview.');
     if (board) {
       if (!actor.isAdmin && !actor.isSpcTrader) throw new ApiError(403,'Access denied.');
+      if (url.searchParams.get('board') === '2') return respond(await readSupplierBoard(url, actor.id, gateway));
       const data = await gateway.authenticatedRpc<{ items: SpeedBoardRow[] }>('eco_get_spc_speed_board');
       return respond({ version: 1, account: actor.id, items: data.items.map(item => ({
         id: item.id, revision: item.revision, buyerTrader: item.buyerTrader, updatedAt: item.updatedAt,

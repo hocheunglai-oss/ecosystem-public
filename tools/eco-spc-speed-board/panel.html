@@ -1,55 +1,49 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <title>ECO SPC SPEED BOARD</title>
-  <link rel="stylesheet" href="design-system.css">
-  <link rel="stylesheet" href="panel.css">
-  <script type="module" src="panel.js"></script>
-</head>
-<body id="root">
-  <header>
-    <h1>SPC SPEED BOARD</h1>
-    <div class="actions">
-      <a href="https://eco.fcuno.com/" target="_blank" rel="noopener noreferrer">OPEN ECO</a>
-      <button id="close-board" class="ui-button ui-button--icon" type="button" aria-label="Close board" hidden>×</button>
-    </div>
-  </header>
-  <p id="connection" role="status" hidden></p>
-  <main class="workspace-module board-layout" hidden>
-    <section id="enquiries" aria-label="ENQUIRIES">
-      <div class="actions">
-        <button id="hide-all" class="ui-button" type="button">CLEAR ALL</button>
-        <button id="copy" class="ui-button ui-button--primary" type="button" disabled>COPY SELECTED</button>
-        <button id="show-hidden" class="ui-button" type="button" aria-pressed="false" hidden>SHOW HIDDEN</button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>ECO SPC SPEED BOARD</title>
+    <link rel="stylesheet" href="design-system.css" />
+    <link rel="stylesheet" href="panel.css" />
+    <script type="module" src="panel.js"></script>
+  </head>
+  <body id="root">
+    <header>
+      <img src="spc-sidebar-logo.png" alt="Singapore Purchasing Center" class="logo" />
+      <div id="brent" aria-label="ICE Brent">
+        <svg viewBox="0 0 170 28" aria-hidden="true"><path></path></svg
+        ><span><strong>BRENT</strong><small>—</small></span>
       </div>
-      <div class="template">
-        <label><input id="use-template" type="checkbox"> INCLUDE TEMPLATE</label>
-        <details id="template">
-          <summary>OPENING TEMPLATE</summary>
-          <textarea id="opening" aria-label="Opening template" rows="2" maxlength="600"></textarea>
-        </details>
-      </div>
-      <p id="copy-status" role="status"></p>
-      <ul id="feed" aria-label="Singapore enquiries"></ul>
-    </section>
-    <section id="chats" aria-label="WhatsApp chat shortcuts">
-      <div class="actions">
-        <button class="ui-button" type="button" data-add="supplier">ADD AS SUPPLIER</button>
-        <button class="ui-button" type="button" data-add="buyer">ADD AS BUYER</button>
-      </div>
-      <p role="status" id="chat-status"></p>
-      <section class="chat-list" aria-labelledby="supplier-title">
-        <h2 id="supplier-title">SUPPLIERS</h2>
-        <ul id="supplier" aria-label="Supplier chats"></ul>
+      <button id="close-board" type="button" aria-label="Collapse board">›</button>
+    </header>
+    <div id="connection" role="status">CONNECTING TO ECO</div>
+    <main hidden>
+      <section id="chats" aria-label="WhatsApp chat shortcuts">
+        <div class="toolbar">
+          <button data-add="supplier">ADD AS SUPPLIER</button><button data-add="buyer">ADD AS BUYER</button>
+        </div>
+        <p role="status" id="chat-status"></p>
+        <div class="lists">
+          <ul id="supplier" aria-label="Supplier chats"></ul>
+          <ul id="buyer" aria-label="Buyer chats"></ul>
+        </div>
       </section>
-      <section class="chat-list" aria-labelledby="buyer-title">
-        <h2 id="buyer-title">BUYERS</h2>
-        <ul id="buyer" aria-label="Buyer chats"></ul>
+      <section id="enquiries" aria-label="ENQUIRIES">
+        <div class="toolbar">
+          <button id="hide-all">CLEAR ALL</button><button id="send" disabled>SEND</button>
+        </div>
+        <div class="template">
+          <label><input type="checkbox" id="use-template" /> USE TEMPLATE</label
+          ><button id="edit-opening" aria-expanded="false">EDIT</button>
+          <textarea hidden id="opening" aria-label="Opening template" maxlength="600" rows="2"></textarea>
+        </div>
+        <p id="send-status" role="status"></p>
+        <button id="show-hidden" aria-pressed="false" hidden>SHOW HIDDEN</button>
+        <div id="delivery-alerts" aria-label="Delivery alerts"></div>
+        <ul id="feed" aria-label="Singapore enquiries"></ul>
       </section>
-    </section>
-  </main>
-</body>
+    </main>
+  </body>
 </html>

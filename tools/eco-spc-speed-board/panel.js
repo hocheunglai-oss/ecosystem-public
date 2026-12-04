@@ -1,357 +1,759 @@
-const byId = id => document.getElementById(id);
+import {
+  amendment,
+  defaultOpening,
+  duplicates,
+  failure,
+  key,
+  open,
+  pending,
+  supportsBoard,
+  uuid,
+  validItem,
+  verifiedQuote,
+} from './model.js';
+
+const $ = (id) => document.getElementById(id);
 const main = document.querySelector('main');
 const scheme = matchMedia('(prefers-color-scheme: dark)');
-const docked = window.parent !== window;
-if (docked) document.documentElement.dataset.placement = 'dock';
-const syncTheme = () => { document.documentElement.dataset.theme = scheme.matches ? 'dark' : 'light'; };
-scheme.addEventListener('change', syncTheme);
-syncTheme();
-const selected = new Map();
-const tradeStates = { open: '', stem: 'STEM', lost: 'LOST', postponed: 'POSTPONED', cancelled: 'CANCELLED' };
-const deliveryStates = { failed_before_send: 'FAILED TO SEND', manual_review: 'DELIVERY NEEDS REVIEW' };
-const events = { created: '', amend: 'AMENDED', reoffer: 'REOFFER' };
-const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Hong_Kong', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const theme = () => {
+  document.documentElement.dataset.theme = scheme.matches ? 'dark' : 'light';
+};
+scheme.addEventListener('change', theme);
+theme();
+const call = (input) => chrome.runtime.sendMessage(input);
+const accountKey = (account) => 'eco-spc-speed-board:' + account;
 const storage = chrome.storage.local;
-const storageReady = storage.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-const preferenceKey = id => 'eco-spc-speed-board:' + id;
-const uuid = /^[a-f0-9-]{36}$/i;
-let account = '';
-let items = [];
-let preferences;
-let refreshing;
-let editingChat = '';
-let dragging;
-
-function button(text, action, label = text) {
-  const control = document.createElement('button');
-  control.className = 'ui-button';
-  control.type = 'button';
-  control.textContent = text;
-  if (label !== text) control.setAttribute('aria-label', label);
-  control.addEventListener('click', action);
-  return control;
+const ready = storage.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+const clock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Hong_Kong',
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+const selected = new Map();
+let account = '',
+  token = '',
+  items = [],
+  prefs,
+  active = true,
+  loading,
+  busy = false,
+  dragging,
+  editing = '',
+  menuTimer,
+  write = Promise.resolve();
+const refs = (rows) => rows.map(({ id, key }) => ({ id, key }));
+const find = (id) => items.find((item) => item.id === id);
+const isPending = (item) => pending(item, prefs.ack);
+const shown = () => $('show-hidden').getAttribute('aria-pressed') === 'true';
+const chosen = () => items.filter((i) => selected.has(i.id));
+function element(tag, cls, value) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (value) el.textContent = value;
+  return el;
 }
-
-function state(message) {
+function button(label, fn, cls, name) {
+  const b = element('button', cls, label);
+  b.type = 'button';
+  if (name) {
+    b.setAttribute('aria-label', name);
+    b.title = name;
+  }
+  b.onclick = fn;
+  return b;
+}
+function reset(message) {
   account = '';
+  token = '';
   items = [];
-  preferences = undefined;
+  prefs = undefined;
+  editing = '';
+  dragging = undefined;
   selected.clear();
-  editingChat = '';
   main.hidden = true;
-  byId('feed').replaceChildren();
-  byId('supplier').replaceChildren();
-  byId('buyer').replaceChildren();
-  byId('opening').value = '';
-  byId('connection').textContent = message;
-  byId('connection').hidden = false;
+  for (const id of ['feed', 'buyer', 'supplier', 'send-status', 'chat-status']) $(id).replaceChildren();
+  $('opening').value = '';
+  toggleOpening(false);
+  $('show-hidden').setAttribute('aria-pressed', 'false');
+  $('connection').replaceChildren(message);
+  const link = element('a', '', 'OPEN ECO');
+  link.href = 'https://eco.fcuno.com/';
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  $('connection').append(link);
+  $('connection').hidden = false;
 }
-
-function isFeed(value) {
-  return uuid.test(value?.account ?? '') && Array.isArray(value?.items) && value.items.length <= 50 &&
-    value.items.every(item => uuid.test(item?.id ?? '') && Number.isInteger(item.revision) && item.revision > 0 &&
-      Object.hasOwn(tradeStates, item.status) && Object.hasOwn(events, item.event) && typeof item.buyerTrader === 'string' &&
-      typeof item.text === 'string' && item.text.length <= 3000 && Number.isFinite(Date.parse(item.updatedAt)));
+function save() {
+  if (!prefs || !account) return;
+  const snapshot = structuredClone(prefs),
+    owner = accountKey(account);
+  write = write.catch(() => {}).then(() => storage.set({ [owner]: snapshot }));
+  return write;
 }
-
 async function loadAccount(id) {
-  await storageReady;
-  const key = preferenceKey(id);
-  const saved = (await storage.get(key))[key];
-  preferences = {
-    opening: typeof saved?.opening === 'string' ? saved.opening.slice(0, 600) : '',
-    useTemplate: saved?.useTemplate === true,
-    hidden: Array.isArray(saved?.hidden) ? saved.hidden.filter(value => uuid.test(value)).slice(0, 250) : [],
-    chats: Array.isArray(saved?.chats) ? saved.chats.filter(chat => uuid.test(chat?.id ?? '') &&
-      ['buyer', 'supplier'].includes(chat.group) && typeof chat.name === 'string' && typeof chat.label === 'string').slice(0, 100) : [],
+  await ready;
+  await write;
+  const saved = (await storage.get(accountKey(id)))[accountKey(id)] || {};
+  prefs = {
+    chats: Array.isArray(saved.chats)
+      ? saved.chats
+          .filter(
+            (c) =>
+              uuid.test(c?.id) &&
+              ['buyer', 'supplier'].includes(c.group) &&
+              typeof c.name === 'string' &&
+              typeof c.label === 'string',
+          )
+          .slice(0, 100)
+      : [],
+    hidden: Array.isArray(saved.hidden) ? saved.hidden.filter((id) => uuid.test(id)).slice(0, 250) : [],
+    seen: Array.isArray(saved.seen) ? saved.seen.filter((id) => uuid.test(id)).slice(0, 250) : [],
+    ack: saved.ack || {},
+    start: saved.start || Date.now(),
+    opening:
+      typeof saved.opening === 'string' && (saved.opening || saved.start) ? saved.opening : defaultOpening,
+    useTemplate: saved.useTemplate !== false,
   };
   account = id;
-  byId('use-template').checked = preferences.useTemplate;
-  byId('opening').value = preferences.opening;
-  byId('show-hidden').setAttribute('aria-pressed', 'false');
-  byId('copy-status').textContent = '';
-  byId('chat-status').textContent = '';
+  if (!saved.start) await save();
+  $('use-template').checked = prefs.useTemplate;
+  $('opening').value = prefs.opening;
   renderChats();
 }
-
-async function refresh() {
-  if (refreshing) return refreshing;
-  refreshing = (async () => {
-    try {
-      const tabs = await chrome.tabs.query({ url: 'https://eco.fcuno.com/*' });
-      const [tab] = tabs.sort((first, second) => (second.lastAccessed ?? 0) - (first.lastAccessed ?? 0));
-      if (!tab?.id) return state('OPEN ECO');
-      // Chrome injects the bridge on navigation. A tab already open when the
-      // extension was loaded or updated may have no receiver.
-      const response = await chrome.tabs.sendMessage(tab.id, { action: 'feed' }).catch(() => null);
-      if (!response) return state('REOPEN ECO TO CONNECT');
-      if (response.status === 401) return state('SIGN IN TO ECO');
-      if (response.status === 403) return state('SPC TRADER OR ADMIN ACCESS REQUIRED');
-      if (response.status === 409) return state('OPEN THE LIVE ECO WORKSPACE');
-      if (response.status !== 200) throw new Error('Feed unavailable');
-      const feed = response.data;
-      if (feed.version !== 1) return state('UPDATE REQUIRED');
-      if (!isFeed(feed)) throw new Error('Invalid feed');
-      const changedAccount = account !== feed.account;
-      if (changedAccount) {
-        state('LOADING ENQUIRIES');
-        await loadAccount(feed.account);
-      }
-      const changed = changedAccount || JSON.stringify(items) !== JSON.stringify(feed.items);
-      items = feed.items;
-      for (const [id, revision] of selected) {
-        if (!items.some(item => item.id === id && item.revision === revision && isOpen(item))) selected.delete(id);
-      }
-      byId('connection').hidden = true;
-      main.hidden = false;
-      if (changed) renderFeed();
-    } catch {
-      state('ENQUIRIES UNAVAILABLE');
-    } finally {
-      refreshing = undefined;
-    }
-  })();
-  return refreshing;
+const statusMessage = {
+  401: 'SIGN IN TO ECO',
+  403: 'SPC TRADER OR ADMIN ACCESS REQUIRED',
+  404: 'OPEN THE LIVE ECO WORKSPACE',
+  409: 'OPEN THE LIVE ECO WORKSPACE',
+  428: 'REFRESH THE ECO TAB',
+};
+async function feed(query = {}) {
+  const response = await call({ action: 'feed', query });
+  if (response?.status !== 200) throw Error(statusMessage[response?.status] || 'ENQUIRIES UNAVAILABLE');
+  const data = response.data;
+  if (
+    data?.version !== 2 ||
+    !supportsBoard(chrome.runtime.getManifest().version, data.minimumExtensionVersion)
+  ) {
+    const error = Error('SPEED BOARD UPDATE REQUIRED');
+    error.required = /^\d+(?:\.\d+){1,3}$/.test(data?.minimumExtensionVersion)
+      ? data.minimumExtensionVersion
+      : String(data?.version ?? 'unknown');
+    throw error;
+  }
+  if (!uuid.test(data.account) || !key.test(data.token)) throw Error('ENQUIRIES UNAVAILABLE');
+  return data;
 }
-
-function savePreferences() {
-  if (account) void storage.set({ [preferenceKey(account)]: preferences });
-}
-
-const isOpen = item => item.status === 'open' && Boolean(item.text);
-const showHidden = () => byId('show-hidden').getAttribute('aria-pressed') === 'true';
-
-function renderFeed() {
-  if (!preferences) return;
-  const hidden = new Set(preferences.hidden);
-  const visible = items.filter(item => showHidden() || !hidden.has(item.id));
-  const feed = byId('feed');
-  const focused = document.activeElement?.dataset.item;
-  const rows = visible.map(item => {
-    const row = document.createElement('li');
-    row.className = 'enquiry-card';
-    row.dataset.selected = String(selected.has(item.id));
-    const title = document.createElement('span');
-    title.className = 'enquiry-text';
-    title.textContent = item.text.replaceAll('*', '') || 'DELIVERY NEEDS REVIEW';
-    const meta = document.createElement('span');
-    meta.className = 'meta';
-    const stamp = time.format(new Date(item.updatedAt)).toUpperCase();
-    meta.textContent = [item.buyerTrader.toUpperCase(), stamp, tradeStates[item.status], events[item.event]].filter(Boolean).join(' · ');
-    const children = [title, meta];
-    if (Object.hasOwn(deliveryStates, item.delivery)) {
-      const status = document.createElement('span');
-      status.className = 'meta delivery-failure';
-      status.textContent = deliveryStates[item.delivery];
-      children.push(status);
-    }
-    let content = document.createElement('div');
-    const actions = document.createElement('div');
-    actions.className = 'enquiry-actions';
-    if (isOpen(item) && !hidden.has(item.id)) {
-      const select = button('', () => {
-        if (selected.has(item.id)) selected.delete(item.id);
-        else selected.set(item.id, item.revision);
-        row.dataset.selected = String(selected.has(item.id));
-        select.setAttribute('aria-pressed', String(selected.has(item.id)));
-        selectionStatus();
-      }, 'Select ' + title.textContent);
-      select.dataset.item = item.id;
-      select.setAttribute('aria-pressed', String(selected.has(item.id)));
-      content = select;
-    }
-    content.className = 'enquiry-selection';
-    content.append(...children);
-    const hideControl = button(hidden.has(item.id) ? 'RESTORE' : '×', () => hide(item.id, !hidden.has(item.id)),
-      hidden.has(item.id) ? 'RESTORE' : 'HIDE');
-    if (!hidden.has(item.id)) {
-      hideControl.classList.add('ui-button--icon');
-      hideControl.title = 'HIDE';
-    }
-    actions.append(hideControl);
-    row.append(content, actions);
-    return row;
-  });
-  feed.replaceChildren(...rows);
-  if (focused) rows.flatMap(row => [...row.querySelectorAll('button')]).find(control => control.dataset.item === focused)?.focus();
-  byId('show-hidden').hidden = !items.some(item => hidden.has(item.id));
-  if (byId('show-hidden').hidden) byId('show-hidden').setAttribute('aria-pressed', 'false');
-  byId('hide-all').disabled = !visible.some(item => !hidden.has(item.id));
-  selectionStatus();
-}
-
-function selectionStatus() {
-  byId('copy').disabled = !selected.size;
-  byId('copy').textContent = 'COPY SELECTED' + (selected.size ? ' (' + selected.size + ')' : '');
-  for (const control of document.querySelectorAll('[data-copy-chat]')) control.disabled = !selected.size;
-}
-
-function hide(id, hidden) {
-  if (!preferences) return;
-  preferences.hidden = preferences.hidden.filter(value => value !== id);
-  if (hidden) preferences.hidden.unshift(id);
-  selected.delete(id);
-  savePreferences();
-  renderFeed();
-}
-
-async function copy(requested) {
-  const owner = account;
-  const output = byId('copy-status');
-  output.textContent = '';
-  if (!owner || !requested.length) return;
-  await refresh();
-  if (owner !== account || !preferences) return;
-  const current = requested.map(old => items.find(item => item.id === old.id && item.revision === old.revision && isOpen(item)));
-  if (current.some(item => !item)) {
-    output.textContent = 'ENQUIRY CHANGED. SELECT AGAIN.';
+async function snapshot(oldToken) {
+  let data = await feed(oldToken ? { token: oldToken } : {});
+  if (oldToken && data.account !== account) {
+    reset('CONNECTING TO ECO');
+    data = await feed();
+  }
+  if (data.token === oldToken && data.account === account) {
+    main.hidden = false;
+    $('connection').hidden = true;
     return;
   }
-  const message = [preferences.useTemplate && preferences.opening.trim(),
-    ...current.map(item => item.event === 'created' ? item.text : '*' + events[item.event] + '*\n' + item.text)]
-    .filter(Boolean).join('\n\n');
+  let next = data.items;
+  if (!next && Array.isArray(data.index) && data.index.length <= 250) {
+    const cached = new Map(items.map((i) => [i.id, i]));
+    const missing = data.index.filter(([id, k]) => uuid.test(id) && key.test(k) && cached.get(id)?.key !== k);
+    for (let i = 0; i < missing.length; i += 50) {
+      const changed = await feed({
+        ids: missing
+          .slice(i, i + 50)
+          .map(([id]) => id)
+          .join(','),
+      });
+      if (changed.account !== data.account || changed.token !== data.token) return snapshot('');
+      changed.items.forEach((row) => cached.set(row.id, row));
+    }
+    next = data.index.map(([id, k]) => (cached.get(id)?.key === k ? cached.get(id) : null));
+  }
+  if (!Array.isArray(next) || next.length > 250 || !next.every(validItem))
+    throw Error('ENQUIRIES UNAVAILABLE');
+  const same = account === data.account;
+  if (!same) {
+    reset('CONNECTING TO ECO');
+    await loadAccount(data.account);
+  }
+  if (same) {
+    const prev = new Map(items.map((i) => [i.id, i]));
+    for (const item of next) {
+      const old = prev.get(item.id);
+      const kind =
+        old?.delivery !== item.delivery && failure[item.delivery]
+          ? 'failure'
+          : !old && Date.parse(item.createdAt) > prefs.start
+            ? 'new'
+            : '';
+      if (kind) void notify(kind, item);
+    }
+  }
+  items = next;
+  token = data.token;
+  for (const [id, k] of selected) if (find(id)?.key !== k || !open(find(id))) selected.delete(id);
+  $('connection').hidden = true;
+  main.hidden = false;
+  if (!dragging) renderFeed();
+}
+function connectionWarning(level) {
+  if ($('connection').dataset.warning === level) return;
+  $('connection').dataset.warning = level;
+  window.parent.postMessage({ type: 'eco-spc-warning', level }, 'https://web.whatsapp.com');
+}
+function refresh() {
+  if (!loading)
+    loading = snapshot(token)
+      .then(() => connectionWarning(''))
+      .catch((e) => {
+        reset(e.message || 'ENQUIRIES UNAVAILABLE');
+        if (e.required) {
+          connectionWarning('update');
+          void notify('version', null, e.required);
+        } else connectionWarning(Object.values(statusMessage).includes(e.message) ? '' : 'offline');
+      })
+      .finally(() => {
+        loading = undefined;
+      });
+  return loading;
+}
+async function notify(kind, item, required) {
+  const id =
+    kind === 'version'
+      ? 'version:' + required.replaceAll('.', '-')
+      : [kind, account, item.id, kind === 'failure' ? item.delivery : ''].join(':');
+  const memo = 'notified:' + id;
+  const area = kind === 'version' ? storage : chrome.storage.session;
+  if ((await area.get(memo))[memo]) return;
+  await area.set({ [memo]: true });
+  await call({ action: 'notify', kind, notificationId: id, delivery: item?.delivery });
+}
+function remember(item) {
+  prefs.seen = [item.id, ...prefs.seen.filter((id) => id !== item.id)].slice(0, 250);
+}
+function hideItem(item) {
+  prefs.hidden = [item.id, ...prefs.hidden.filter((id) => id !== item.id)].slice(0, 250);
+  selected.delete(item.id);
+  save();
+  renderFeed();
+}
+function select(item) {
+  if (selected.has(item.id)) selected.delete(item.id);
+  else {
+    if (isPending(item) || chosen().some(isPending)) selected.clear();
+    selected.set(item.id, item.key);
+  }
+  remember(item);
+  save();
+  renderFeed(item.id);
+}
+function setSendLabel() {
+  const rows = chosen(),
+    count = rows.length;
+  const temp = count && prefs?.useTemplate && prefs.opening.trim() && !rows.some(isPending) ? ' TEMP &' : '';
+  $('send').textContent = count ? 'SEND' + temp + ' ' + count + (count === 1 ? ' ENQ' : ' ENQS') : 'SEND';
+  $('send').disabled = !count || busy;
+}
+async function act(kind, rows, name) {
+  if (busy || !account || (kind !== 'open' && !rows.length)) return;
+  const owner = account,
+    requested = refs(rows),
+    status = $(kind === 'open' ? 'chat-status' : 'send-status');
+  busy = true;
+  setSendLabel();
+  status.textContent = '';
   try {
-    await navigator.clipboard.writeText(message);
-    output.textContent = 'COPIED';
-  } catch { output.textContent = 'COULD NOT COPY'; }
-}
-
-async function chatRequest(input) {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true, url: 'https://web.whatsapp.com/*' });
-  if (!tab?.id) return null;
-  return chrome.tabs.sendMessage(tab.id, input).catch(() => null);
-}
-
-async function addChat(group) {
-  const owner = account;
-  const match = await chatRequest({ action: 'chat' });
-  if (owner !== account || !preferences) return;
-  const note = byId('chat-status');
-  const name = match?.name;
-  if (typeof name !== 'string' || !name || name.length > 250) { note.textContent = 'OPEN A WHATSAPP CHAT'; return; }
-  if (preferences.chats.some(chat => chat.group === group && chat.name === name)) { note.textContent = 'CHAT ALREADY SAVED'; return; }
-  if (preferences.chats.length >= 100) { note.textContent = 'CHAT SHORTCUT LIMIT REACHED'; return; }
-  preferences.chats.push({ id: crypto.randomUUID(), group, name, label: name });
-  savePreferences();
-  note.textContent = '';
-  renderChats();
-}
-
-async function openChat(chat) {
-  const owner = account;
-  const response = await chatRequest({ action: 'open-chat', name: chat.name });
-  if (owner === account) byId('chat-status').textContent = response?.open ? '' : 'OPEN THE EXACT CHAT IN WHATSAPP';
-  return owner === account && response?.open === true;
-}
-
-function moveChat(id, target, after) {
-  const chats = preferences?.chats;
-  if (!chats || id === target) return;
-  const source = chats.find(chat => chat.id === id);
-  const destination = chats.find(chat => chat.id === target);
-  if (!source || !destination || source.group !== destination.group) return;
-  const next = chats.filter(chat => chat.id !== id);
-  next.splice(next.indexOf(destination) + Number(after), 0, source);
-  preferences.chats = next;
-  savePreferences();
-  renderChats();
-}
-
-function clearDrop() {
-  document.querySelectorAll('[data-drop]').forEach(row => row.removeAttribute('data-drop'));
-}
-
-function renderChats() {
-  for (const group of ['supplier', 'buyer']) {
-    const chats = preferences.chats.filter(chat => chat.group === group);
-    const rows = chats.map((chat, index) => {
-      const row = document.createElement('li');
-      row.className = 'chat-row';
-      if (editingChat === chat.id) {
-        const input = document.createElement('input');
-        input.type = 'text'; input.maxLength = 250; input.value = chat.label; input.setAttribute('aria-label', 'Chat name');
-        row.append(input, button('SAVE', () => {
-          if (!input.value.trim()) { input.focus(); return; }
-          chat.label = input.value.trim(); editingChat = ''; savePreferences(); renderChats();
-        }), button('CANCEL', () => { editingChat = ''; renderChats(); }));
-        return row;
-      }
-      const up = button('↑', () => moveChat(chat.id, chats[index - 1].id, false), 'Move ' + chat.label + ' up');
-      const down = button('↓', () => moveChat(chat.id, chats[index + 1].id, true), 'Move ' + chat.label + ' down');
-      up.disabled = index === 0;
-      down.disabled = index === chats.length - 1;
-      const actions = document.createElement('details');
-      actions.className = 'chat-actions';
-      const handle = document.createElement('summary');
-      handle.textContent = '⋯';
-      handle.setAttribute('aria-label', 'Manage ' + chat.label);
-      const copyToChat = button('OPEN & COPY', async () => {
-        const requested = items.filter(item => selected.has(item.id));
-        if (requested.length && await openChat(chat)) await copy(requested);
-      });
-      copyToChat.dataset.copyChat = '';
-      copyToChat.disabled = !selected.size;
-      actions.append(handle, button('RENAME', () => {
-        editingChat = chat.id; renderChats(); byId(group).querySelector('input')?.focus();
-      }), copyToChat, up, down, button('REMOVE', () => {
-        preferences.chats = preferences.chats.filter(item => item.id !== chat.id);
-        savePreferences();
-        renderChats();
-      }));
-      row.append(button(chat.label, () => void openChat(chat)), actions);
-      row.draggable = true;
-      row.addEventListener('dragstart', event => {
-        dragging = chat;
-        event.dataTransfer.setData('text/plain', chat.id);
-        event.dataTransfer.effectAllowed = 'move';
-      });
-      row.addEventListener('dragend', () => { dragging = undefined; clearDrop(); });
-      row.addEventListener('dragover', event => {
-        if (!dragging || dragging.id === chat.id || dragging.group !== group) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = 'move';
-        clearDrop();
-        const rect = row.getBoundingClientRect();
-        row.dataset.drop = event.clientY >= rect.top + rect.height / 2 ? 'after' : 'before';
-      });
-      row.addEventListener('dragleave', event => { if (!row.contains(event.relatedTarget)) row.removeAttribute('data-drop'); });
-      row.addEventListener('drop', event => {
-        const position = row.dataset.drop;
-        if (!dragging || !position || event.dataTransfer.getData('text/plain') !== dragging.id) return;
-        event.preventDefault();
-        moveChat(dragging.id, chat.id, position === 'after');
-        dragging = undefined;
-        clearDrop();
-      });
-      return row;
+    let current;
+    if (kind === 'send' && !name) {
+      current = (await call({ action: 'inspect' }))?.name;
+      if (!current) throw Error('OPEN A WHATSAPP CHAT');
+    }
+    if (owner !== account) return;
+    await write;
+    const expectedKind = prefs.chats.find((c) => c.name === name)?.kind;
+    const result = await call({
+      action: 'trade',
+      kind,
+      name,
+      current,
+      expectedKind,
+      account: owner,
+      refs: requested,
     });
-    byId(group).replaceChildren(...rows);
+    if (owner !== account) return;
+    if (!result?.ok) throw Error(result?.error || 'WHATSAPP UNAVAILABLE');
+    for (const item of rows) {
+      remember(item);
+      if (kind === 'send') selected.delete(item.id);
+    }
+    if (rows.length) save();
+    if (kind === 'send') status.textContent = 'SENT';
+    renderFeed();
+  } catch (error) {
+    if (owner === account) status.textContent = error.message;
+  } finally {
+    busy = false;
+    setSendLabel();
   }
 }
-
-byId('show-hidden').addEventListener('click', event => {
-  event.currentTarget.setAttribute('aria-pressed', String(!showHidden()));
-  renderFeed();
-});
-byId('hide-all').addEventListener('click', () => {
-  preferences.hidden = [...new Set([...items.map(item => item.id), ...preferences.hidden])].slice(0, 250);
-  selected.clear();
-  savePreferences();
-  renderFeed();
-});
-byId('copy').addEventListener('click', () => void copy(items.filter(item => selected.has(item.id))));
-byId('use-template').addEventListener('change', event => { preferences.useTemplate = event.currentTarget.checked; savePreferences(); });
-byId('opening').addEventListener('input', event => { preferences.opening = event.currentTarget.value; savePreferences(); });
-document.querySelectorAll('[data-add]').forEach(control => control.addEventListener('click', () => void addChat(control.dataset.add)));
-document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
-if (docked) {
-  const close = byId('close-board');
-  close.hidden = false;
-  close.addEventListener('click', () => window.parent.postMessage('eco-spc-close', 'https://web.whatsapp.com'));
+function renderFeed(focusId) {
+  if (!prefs) return;
+  const warnings = duplicates(items),
+    hidden = new Set(prefs.hidden);
+  const ul = $('feed'),
+    scroll = ul.scrollTop;
+  const rows = items
+    .filter((i) => shown() || !hidden.has(i.id))
+    .map((item) => {
+      const li = element('li', 'record');
+      li.dataset.id = item.id;
+      const amend = isPending(item) && open(item);
+      li.dataset.amended = String(amend);
+      li.dataset.selected = String(selected.has(item.id));
+      li.dataset.new = String(!prefs.seen.includes(item.id) && Date.parse(item.createdAt) > prefs.start);
+      const reply = button('', () => act('reply', [item]), 'arrow', 'Reply to ' + item.buyerTrader);
+      reply.disabled = !item.canReply || !item.text || hidden.has(item.id);
+      if (!item.canReply) reply.title = 'BUYER TRADER GROUP UNAVAILABLE';
+      const icon = element('img');
+      icon.src = 'spc-enquiry-chat-button.webp';
+      icon.alt = '';
+      icon.draggable = false;
+      reply.append(icon);
+      const body = element('div', 'record-body');
+      const pick = button('', () => select(item), 'pick', 'Select ' + item.text.replaceAll('*', ''));
+      pick.setAttribute('aria-pressed', String(selected.has(item.id)));
+      pick.disabled = !open(item) || hidden.has(item.id);
+      const segments = amend
+        ? amendment(item).marked
+        : (item.text || item.vessel || 'ENQUIRY INCOMPLETE').split(/\s+\/\s+/);
+      segments.forEach((part, index) => {
+        if (index) pick.append(' / ');
+        const el = element('span', index === 0 ? 'vessel' : '');
+        for (const [n, t] of part.split('*').entries())
+          el.append(n % 2 ? element('strong', amend ? 'changed' : '', t) : document.createTextNode(t));
+        pick.append(el);
+      });
+      const meta = element('div', 'meta');
+      if (warnings.has(item.id)) meta.append(element('b', 'duplicate', warnings.get(item.id)));
+      if (item.status !== 'open') meta.append(element('b', '', item.status.toUpperCase()));
+      if (item.event === 'reoffer') meta.append(element('b', '', 'REOFFER'));
+      meta.append(
+        element('b', 'trader', item.buyerTrader.toUpperCase()),
+        '· ' + clock.format(Date.parse(item.updatedAt)).toUpperCase(),
+      );
+      if (amend)
+        meta.append(
+          button(
+            'AMENDED ✓',
+            () => {
+              prefs.ack[item.id] = item.eventRevision;
+              selected.delete(item.id);
+              remember(item);
+              save();
+              renderFeed();
+            },
+            'ack',
+            'Acknowledge amendment',
+          ),
+        );
+      if (failure[item.delivery]) meta.append(element('b', 'delivery', failure[item.delivery]));
+      body.append(pick, meta);
+      const isHidden = hidden.has(item.id);
+      const remove = button(
+        isHidden ? '↶' : '×',
+        () => {
+          if (!isHidden) return hideItem(item);
+          prefs.hidden = prefs.hidden.filter((id) => id !== item.id);
+          save();
+          renderFeed();
+        },
+        'remove',
+        isHidden ? 'RESTORE' : 'HIDE',
+      );
+      li.append(reply, body, remove);
+      li.draggable = open(item) && !isHidden;
+      li.ondragstart = (event) => {
+        const selection = chosen();
+        const grab =
+          !isPending(item) && !selection.some(isPending) && selection.length >= 2 ? selection : [item];
+        dragging = { refs: refs(grab) };
+        event.dataTransfer.effectAllowed = 'copy';
+        event.dataTransfer.setData('application/x-eco-board', 'enquiries');
+        for (const row of ul.children)
+          if (grab.some((i) => i.id === row.dataset.id)) row.dataset.dragging = '';
+        event.dataTransfer.setDragImage(li, Math.min(40, li.offsetWidth), 12);
+      };
+      li.ondragend = endDrag;
+      return li;
+    });
+  ul.replaceChildren(...(rows.length ? rows : [element('li', 'empty', 'NO ENQUIRIES')]));
+  $('delivery-alerts').replaceChildren(
+    ...items
+      .filter((i) => i.status === 'open' && !hidden.has(i.id) && failure[i.delivery])
+      .map((i) => {
+        const alert = element('div', 'delivery-alert');
+        alert.append(
+          element('b', '', failure[i.delivery]),
+          element('span', '', (i.text || i.vessel || '').replaceAll('*', '')),
+        );
+        return alert;
+      }),
+  );
+  ul.scrollTop = scroll;
+  if (focusId) ul.querySelector('[data-id="' + focusId + '"] .pick')?.focus({ preventScroll: true });
+  $('show-hidden').hidden = !items.some((i) => hidden.has(i.id));
+  if ($('show-hidden').hidden) $('show-hidden').setAttribute('aria-pressed', 'false');
+  $('hide-all').disabled = !items.some((i) => !hidden.has(i.id));
+  setSendLabel();
 }
-chrome.tabs.onUpdated.addListener((_id, change, tab) => {
-  if (change.status === 'complete' && tab.url?.startsWith('https://eco.fcuno.com/')) void refresh();
+
+function clearMarkers() {
+  document.querySelectorAll('[data-drop]').forEach((el) => delete el.dataset.drop);
+}
+function endDrag() {
+  dragging = undefined;
+  clearMarkers();
+  document.querySelectorAll('[data-dragging]').forEach((el) => delete el.dataset.dragging);
+  renderFeed();
+}
+function move(id, group, target, after) {
+  if (id === target) return;
+  const row = prefs.chats.find((c) => c.id === id);
+  if (!row) return;
+  const next = prefs.chats.filter((c) => c.id !== id);
+  let index = target ? next.findIndex((c) => c.id === target) + Number(after) : next.length;
+  if (index < 0) return;
+  if (next.some((c) => c.group === group && c.name === row.name)) {
+    $('chat-status').textContent = 'CHAT ALREADY SAVED';
+    return;
+  }
+  row.group = group;
+  next.splice(index, 0, row);
+  prefs.chats = next;
+  save();
+  renderChats();
+}
+function menuClose() {
+  clearTimeout(menuTimer);
+  document.querySelector('.chat-menu')?.remove();
+}
+function menu(row, chat, handle) {
+  const previous = row.querySelector('.chat-menu');
+  menuClose();
+  if (previous) return;
+  const actions = element('div', 'chat-menu');
+  actions.setAttribute('role', 'menu');
+  function later() {
+    clearTimeout(menuTimer);
+    menuTimer = setTimeout(menuClose, 1800);
+  }
+  actions.onmouseenter = () => clearTimeout(menuTimer);
+  actions.onmouseleave = later;
+  actions.onfocusin = () => clearTimeout(menuTimer);
+  actions.onfocusout = later;
+  actions.append(
+    button('RENAME', () => {
+      menuClose();
+      editing = chat.id;
+      renderChats();
+      $(chat.group).querySelector('input')?.focus();
+    }),
+    button('SEND SELECTED', () => {
+      menuClose();
+      void act('send', chosen(), chat.name);
+    }),
+    button('REMOVE', () => {
+      menuClose();
+      prefs.chats = prefs.chats.filter((c) => c.id !== chat.id);
+      save();
+      renderChats();
+    }),
+  );
+  actions.children[1].disabled = !selected.size || busy;
+  row.append(actions);
+  if (
+    actions.getBoundingClientRect().bottom > row.parentElement.getBoundingClientRect().bottom &&
+    row.offsetTop > actions.offsetHeight
+  )
+    actions.classList.add('up');
+  if (document.activeElement !== handle) later();
+  else {
+    handle.onblur = later;
+    handle.onmouseleave = later;
+  }
+}
+function renderChats() {
+  if (!prefs) return;
+  menuClose();
+  for (const group of ['supplier', 'buyer']) {
+    const ul = $(group),
+      scroll = ul.scrollTop;
+    const rows = prefs.chats
+      .filter((c) => c.group === group)
+      .map((chat) => {
+        const row = element('li', 'chat');
+        row.dataset.chat = chat.id;
+        if (editing === chat.id) {
+          const field = element('input');
+          field.value = chat.label;
+          field.maxLength = 250;
+          field.setAttribute('aria-label', 'Chat name');
+          const done = () => {
+            if (!field.value.trim()) return;
+            chat.label = field.value.trim();
+            editing = '';
+            save();
+            renderChats();
+          };
+          field.onkeydown = (e) => {
+            if (e.key === 'Enter') done();
+            if (e.key === 'Escape') {
+              editing = '';
+              renderChats();
+            }
+          };
+          row.append(
+            field,
+            button('SAVE', done),
+            button('CANCEL', () => {
+              editing = '';
+              renderChats();
+            }),
+          );
+          return row;
+        }
+        const handle = button('⋯', () => menu(row, chat, handle), 'handle', 'Manage ' + chat.label);
+        const badge = element('span', 'badge');
+        badge.hidden = true;
+        row.append(
+          button(chat.label, () => act('open', [], chat.name), 'target'),
+          badge,
+          handle,
+        );
+        handle.onkeydown = (e) => {
+          if (!e.altKey || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+          e.preventDefault();
+          const list = prefs.chats.filter((c) => c.group === group),
+            index = list.indexOf(chat),
+            direction = e.key;
+          if (direction === 'ArrowLeft' || direction === 'ArrowRight')
+            move(chat.id, group === 'buyer' ? 'supplier' : 'buyer', null, false);
+          else {
+            const other = list[index + (direction === 'ArrowUp' ? -1 : 1)];
+            if (other) move(chat.id, group, other.id, direction === 'ArrowDown');
+          }
+          document.querySelector('[data-chat="' + chat.id + '"] .handle')?.focus();
+        };
+        row.draggable = true;
+        row.ondragstart = (e) => {
+          dragging = { chatId: chat.id };
+          menuClose();
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('application/x-eco-board', 'chat');
+          e.dataTransfer.setDragImage(row, 16, 10);
+        };
+        row.ondragend = endDrag;
+        return row;
+      });
+    ul.replaceChildren(
+      ...(rows.length
+        ? rows
+        : [element('li', 'empty', group === 'supplier' ? 'NO SUPPLIERS SAVED' : 'NO BUYERS SAVED')]),
+    );
+    ul.scrollTop = scroll;
+  }
+  void unread();
+}
+for (const group of ['supplier', 'buyer']) {
+  const ul = $(group);
+  ul.ondragover = (e) => {
+    if (!dragging) return;
+    const row = e.target.closest('[data-chat]');
+    clearMarkers();
+    if ((dragging.refs && !row) || (dragging.chatId && row?.dataset.chat === dragging.chatId)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = dragging.refs ? 'copy' : 'move';
+    if (!row) ul.dataset.drop = 'end';
+    else if (dragging.refs) row.dataset.drop = 'send';
+    else {
+      const r = row.getBoundingClientRect();
+      row.dataset.drop = e.clientY >= r.top + r.height / 2 ? 'after' : 'before';
+    }
+  };
+  ul.ondragleave = (e) => {
+    if (!ul.contains(e.relatedTarget)) clearMarkers();
+  };
+  ul.ondrop = (e) => {
+    if (!dragging || !e.dataTransfer.types.includes('application/x-eco-board')) return;
+    const row = e.target.closest('[data-chat]'),
+      pos = row?.dataset.drop || ul.dataset.drop;
+    if (!pos) return;
+    e.preventDefault();
+    const drag = dragging;
+    endDrag();
+    if (drag.chatId) move(drag.chatId, group, row?.dataset.chat, pos === 'after');
+    else if (row && pos === 'send') {
+      const entries = drag.refs.map((r) => find(r.id));
+      if (entries.some((i, n) => !i || i.key !== drag.refs[n].key)) {
+        $('send-status').textContent = 'ENQUIRY CHANGED. SELECT AGAIN.';
+        return;
+      }
+      const chat = prefs.chats.find((c) => c.id === row.dataset.chat);
+      if (chat) void act('send', entries, chat.name);
+    }
+  };
+}
+async function unread() {
+  if (!prefs?.chats.length || !active || document.hidden) return;
+  const owner = account;
+  const result = await call({ action: 'inspect', names: prefs.chats.map((c) => c.name) }).catch(() => null);
+  if (!result || owner !== account || !prefs) return;
+  for (const chat of prefs.chats) {
+    const badge = $(chat.group).querySelector('[data-chat="' + chat.id + '"] .badge');
+    if (badge) {
+      const count = result[chat.name];
+      badge.hidden = !count;
+      badge.textContent = count || '';
+    }
+  }
+}
+for (const control of document.querySelectorAll('[data-add]'))
+  control.onclick = async () => {
+    const owner = account,
+      group = control.dataset.add;
+    const { name, kind } = (await call({ action: 'inspect' })) || {};
+    if (!prefs || owner !== account) return;
+    const status = $('chat-status');
+    if (!name) {
+      status.textContent = 'OPEN A WHATSAPP CHAT';
+      return;
+    }
+    if (prefs.chats.some((c) => c.group === group && c.name === name)) {
+      status.textContent = 'CHAT ALREADY SAVED';
+      return;
+    }
+    if (prefs.chats.length >= 100) {
+      status.textContent = 'CHAT SHORTCUT LIMIT REACHED';
+      return;
+    }
+    prefs.chats.push({ id: crypto.randomUUID(), name, label: name, group, kind });
+    save();
+    status.textContent = '';
+    renderChats();
+  };
+function toggleOpening(edit) {
+  $('opening').hidden = !edit;
+  $('edit-opening').textContent = edit ? 'DONE' : 'EDIT';
+  $('edit-opening').setAttribute('aria-expanded', String(edit));
+}
+$('edit-opening').onclick = () => {
+  toggleOpening($('opening').hidden);
+  if (!$('opening').hidden) $('opening').focus();
+};
+$('opening').oninput = () => {
+  prefs.opening = $('opening').value;
+  save();
+  setSendLabel();
+};
+$('use-template').onchange = () => {
+  prefs.useTemplate = $('use-template').checked;
+  save();
+  setSendLabel();
+};
+$('send').onclick = () => act('send', chosen());
+$('hide-all').onclick = () => {
+  prefs.hidden = [...new Set([...items.map((i) => i.id), ...prefs.hidden])].slice(0, 250);
+  selected.clear();
+  save();
+  renderFeed();
+};
+$('show-hidden').onclick = () => {
+  $('show-hidden').setAttribute('aria-pressed', String(!shown()));
+  renderFeed();
+};
+$('close-board').onclick = () => window.parent.postMessage('eco-spc-close', 'https://web.whatsapp.com');
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') menuClose();
 });
-chrome.tabs.onActivated.addListener(() => { if (!document.hidden) void refresh(); });
-setInterval(() => { if (!document.hidden) void refresh(); }, 8000);
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('.chat-menu,.handle')) menuClose();
+});
+window.addEventListener('message', (e) => {
+  if (e.origin !== 'https://web.whatsapp.com' || e.source !== parent || e.data?.type !== 'eco-spc-visibility')
+    return;
+  active = e.data.expanded === true;
+  main.hidden = true;
+  if (active) void refresh();
+});
+document.addEventListener('visibilitychange', () => {
+  main.hidden = true;
+  if (!document.hidden && active) void refresh();
+});
+setInterval(() => {
+  if (active && !document.hidden) void refresh();
+}, 2000);
+setInterval(() => {
+  if (!active && !document.hidden) void refresh();
+}, 300_000);
+setInterval(() => {
+  void unread();
+}, 4000);
+let quoteTime = 0;
+async function market() {
+  if (!active || document.hidden || Date.now() - quoteTime < 60000) return;
+  quoteTime = Date.now();
+  let q;
+  try {
+    const r = await fetch('https://spc.fcuno.com/api/market/brent', {
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(5500),
+    });
+    if (r.ok) q = verifiedQuote(await r.json());
+  } catch {}
+  const watch = $('brent'),
+    path = watch.querySelector('path'),
+    price = watch.querySelector('strong'),
+    change = watch.querySelector('small');
+  if (!q) {
+    price.textContent = 'BRENT';
+    change.textContent = 'UNAVAILABLE';
+    delete change.dataset.sign;
+    path.removeAttribute('d');
+    watch.title = 'VERIFIED ICE BRENT UNAVAILABLE';
+    return;
+  }
+  const min = Math.min(...q.points),
+    range = Math.max(...q.points) - min;
+  path.setAttribute(
+    'd',
+    q.points
+      .map(
+        (p, i) =>
+          (i ? 'L' : 'M') +
+          ((i * 168) / (q.points.length - 1) + 1).toFixed(1) +
+          ' ' +
+          (range ? 26 - (24 * (p - min)) / range : 14).toFixed(1),
+      )
+      .join(' '),
+  );
+  const signed = (n) => (n > 0 ? '+' : '') + n.toFixed(2);
+  price.textContent = '$' + q.price.toFixed(2);
+  change.textContent = signed(q.change) + ' ' + signed(q.changePercent) + '%';
+  change.dataset.sign = q.change >= 0 ? 'up' : 'down';
+  watch.title =
+    'ICE BRENT ' +
+    q.contract +
+    ' · ' +
+    q.delayedMinutes +
+    ' MIN DELAY · ' +
+    new Date(q.updatedAt).toLocaleString();
+}
+void market();
+setInterval(() => void market(), 60000);
 void refresh();

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fixtureSchedule } from '../src/lib/fixtureSchedule.ts';
+import { formatEnquiryEta, parseEnquiry } from '../src/lib/parser.ts';
 
 test('STEM uses the enquiry day in Hong Kong and keeps both ETA endpoints', () => {
   const createdAt = '2026-12-14T16:00:00Z';
@@ -25,4 +26,24 @@ test('STEM preserves explicit years, keeps earlier arrivals unreviewed and rejec
   assert.equal(from('30 DEC')?.etaReviewed, false);
   for (const eta of ['', '31 FEB 2027', '31 - 24 DEC', '24 - 31', '9/12']) assert.equal(from(eta), null, eta);
   assert.equal(fixtureSchedule({ createdAt: 'bad timestamp', eta: '1 DEC' }), null);
+});
+
+test('year-first ETA ranges retain both endpoints from enquiry review through STEM', () => {
+  const createdAt = '2026-11-15T00:00:00Z';
+  for (const [source, display, eta, etaEnd] of [
+    ['2026-12-24 - 2026-12-31', '24 - 31 DEC', '2026-12-24', '2026-12-31'],
+    ['2026-11-26 to 2026-12-03', '26 NOV - 3 DEC', '2026-11-26', '2026-12-03'],
+    ['2026-12-31 – 2027-01-04', '31 DEC - 4 JAN', '2026-12-31', '2027-01-04'],
+  ]) {
+    const parsed = parseEnquiry(`Vessel: SYNTHETIC MERIDIAN\nPort: Singapore\nETA: ${source}\nVLSFO: 450 MT`, [], []);
+    for (const value of [source, parsed.eta]) {
+      assert.equal(formatEnquiryEta(value), display);
+      assert.deepEqual(fixtureSchedule({ createdAt, eta: value }), {
+        date: '2026-11-15', eta, etaEnd, etaKind: 'range', etaReviewed: false,
+      });
+    }
+  }
+  for (const eta of ['2026-12-24 or 2026-12-31', '2026-12-31 - 2026-12-24', '2026-11-31 - 2026-12-03']) {
+    assert.equal(fixtureSchedule({ createdAt, eta }), null, eta);
+  }
 });

@@ -41,7 +41,9 @@ import {
   announceFeedbackUpdate,
 } from "./lib/adminApi";
 import FeedbackPageSelect from "./FeedbackPageSelect";
-import { Field } from "./ui";
+import { Field, Modal } from "./ui";
+import { HistoryTable } from "./FixtureHistory";
+import { useTestWorkspace } from "./TestWorkspace";
 import { feedbackPages } from "./workspaceNavigation";
 import "./administration.css";
 
@@ -787,12 +789,16 @@ export function FeedbackAdmin() {
 }
 
 export function AuditLog() {
+  const { dataMode } = useTestWorkspace();
+  const [deleted, setDeleted] = useState(false);
   const list = useList<AuditItem>("audit");
   const [selected, setSelected] = useState<AuditItem | null>(null);
   return (
     <>
       <div className="admin-heading">
         <h2>Audit Log</h2>
+        {dataMode === "live" && <button type="button" className="ui-button ui-button--secondary"
+          onClick={() => setDeleted(true)}>DELETED FIXTURES</button>}
         <Refresh
           busy={list.loading}
           onClick={() => {
@@ -801,6 +807,11 @@ export function AuditLog() {
           }}
         />
       </div>
+      {deleted && dataMode === "live" && <Modal title="DELETED FIXTURES" onClose={() => setDeleted(false)} wide>
+        <div className="fixture-history-layout fixture-audit">
+          <HistoryTable visible deleted />
+        </div>
+      </Modal>}
       <ListToolbar list={list} label="Audit" />
       <p className="admin-meta">
         Server-recorded access and administration events · Hong Kong time

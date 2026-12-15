@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ListFilter, Search } from 'lucide-react';
 import { fixtureHistoryPageSize, fixtureHistoryYears, type FixtureHistoryItem, type FixtureHistoryPage, type FixtureImportHold, type FixtureTraderFilter } from '../shared/fixtureHistory';
 import { useAccess } from './auth';
+import { fixtureApi } from './lib/commercialEnquiryApi';
 import { useTestWorkspace } from './TestWorkspace';
 import { canTrade } from './lib/model';
 import RecordsPage from './RecordsPage';
@@ -15,7 +16,7 @@ const columns = ['DATE', 'SUPPLIER TRADER', 'BUYER TRADER', 'VESSEL', 'ETA', 'HS
 const dateFormatter = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
 const presentDate = (value?: string | null) => value ? dateFormatter.format(new Date(value)) : '—';
 const emptyTraderFilter = { office: '', trader: '' };
-const emptyFilters = { year: 0, month: 0, page: 0, supplier: emptyTraderFilter, buyer: emptyTraderFilter, deleted: false, missing: false };
+const emptyFilters = { year: 0, month: 0, page: 0, supplier: emptyTraderFilter, buyer: emptyTraderFilter, missing: false };
 const traderColumns = { supplier: 'SUPPLIER TRADER', buyer: 'BUYER TRADER' } as const;
 type TraderColumn = keyof typeof traderColumns;
 type TraderFilter = typeof emptyTraderFilter;
@@ -42,7 +43,7 @@ function FixtureRow({ item, supplier, buyer, onEdit, onStem }: {
   const vessel = <>
     <span>{item.vessel}</span>
     {item.imo && <span className="fixture-imo">{item.imo}</span>}
-    {status && <span className={item.cancelled && !item.deleted ? 'fixture-cancelled' : undefined}>{status}</span>}
+    {status && <span className={status === 'PENDING' ? 'badge amber fixture-pending-status' : status === 'CANCELLED' ? 'fixture-cancelled' : undefined}>{status}</span>}
     {missingPrice && <span className="fixture-missing-price">MISSING RECORD · BUY PRICE</span>}
   </>;
   const trader = (party?: FixtureTraderFilter, manage?: () => void) => {
@@ -54,7 +55,9 @@ function FixtureRow({ item, supplier, buyer, onEdit, onStem }: {
   };
   const edit = item.canEdit ? onEdit : undefined;
   return <tr data-record-id={item.id} onDoubleClick={edit}>
-    <td className="record-sheet__date">{presentDate(item.date)}</td>
+    <td className="record-sheet__date">{presentDate(item.date)}
+      {status === 'PENDING' && <span className="badge amber fixture-pending-status">PENDING</span>}
+    </td>
     {trader(supplier, onStem)}{trader(buyer)}
     <td>{hold ? <span className={vesselClass}>{vessel}<FixtureHoldLink hold={hold} /></span>
       : edit ? <button type="button" className={`text-button ${vesselClass}`} title={item.vessel}
@@ -88,7 +91,8 @@ function TraderFilters({ column, options, value, onChange, onClose }: {
   </div>;
 }
 
-function HistoryTable({ canReview, userId, visible }: { canReview: boolean; userId: string; visible: boolean }) {
+export function HistoryTable({ visible, deleted = false }: { visible: boolean; deleted?: boolean }) {
+  const { user } = useAccess();
   const [stem, setStem] = useState<FixtureHistoryItem>();
   const grid = useRef<HTMLDivElement>(null);
   const pendingGroup = useRef<HTMLTableSectionElement>(null);
@@ -105,7 +109,7 @@ function HistoryTable({ canReview, userId, visible }: { canReview: boolean; user
     ...(filter.supplier.trader && { supplierTrader: filter.supplier.trader }),
     ...(filter.buyer.office && { buyerOffice: filter.buyer.office }),
     ...(filter.buyer.trader && { buyerTrader: filter.buyer.trader }),
-    ...(filter.deleted && { deleted: '1' }),
+    ...(deleted && { deleted: '1' }),
     ...(filter.missing && { missing: '1' }),
   }).toString();
   const requestKey = query + '#' + attempt;
@@ -120,21 +124,9 @@ function HistoryTable({ canReview, userId, visible }: { canReview: boolean; user
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();
-    void (async () => {
-      try {
-        const response = await fetch('/api/access/fixture-history?' + query, {
-          credentials: 'same-origin', cache: 'no-store', headers: { 'X-Eco-Data-Mode': 'live' },
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]),
-        });
-        if (!response.ok) throw new Error('Fixtures unavailable');
-        const page = await response.json() as FixtureHistoryPage;
-        if (!Array.isArray(page?.items) || page.items.length > fixtureHistoryPageSize || !Number.isSafeInteger(page.total) ||
-            page.total < page.items.length) throw new Error('Invalid fixture page');
-        if (!controller.signal.aborted) setResult({ key: requestKey, data: page });
-      } catch {
-        if (!controller.signal.aborted) setResult({ key: requestKey, data: null });
-      }
-    })();
+    void fixtureApi.history(query, controller.signal).catch(() => null).then(data => {
+      if (!controller.signal.aborted) setResult({ key: requestKey, data });
+    });
     return () => controller.abort();
   }, [query, requestKey, visible]);
 
@@ -164,7 +156,7 @@ function HistoryTable({ canReview, userId, visible }: { canReview: boolean; user
 
   function row(item: FixtureHistoryItem | FixtureImportHold) {
     if ('reviewHold' in item) return <FixtureRow key={item.id} item={item} />;
-    const ownStem = item.status === 'pending' && !item.deleted && item.buyerTraderId === userId;
+    const ownStem = item.status === 'pending' && !item.deleted && item.buyerTraderId === user?.id;
     return <FixtureRow key={item.id} item={item} supplier={suppliers.get(item.supplierTraderId)}
       buyer={buyers.get(item.buyerTraderId)} onEdit={() => setSelected(item)} onStem={ownStem ? () => setStem(item) : undefined} />;
   }
@@ -197,16 +189,11 @@ function HistoryTable({ canReview, userId, visible }: { canReview: boolean; user
           setFilter(current => ({ ...current, month, page: 0 }));
         }}><option value={0}>ALL MONTHS</option>{months.map((label, i) => <option key={label} value={i + 1}>{label}</option>)}</select>
         <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={() => setAttempt(value => value + 1)}>REFRESH</button>
-        {canReview && <button type="button" className="ui-button ui-button--secondary" aria-pressed={filter.missing} onClick={() => {
+        {user?.isAdmin && !deleted && <button type="button" className="ui-button ui-button--secondary" aria-pressed={filter.missing} onClick={() => {
           setTraderFilter(undefined);
           setSearch('');
           setFilter(current => ({ ...emptyFilters, missing: !current.missing }));
         }}>MISSING RECORD</button>}
-        {(filter.deleted || traderOptions?.canSeeDeleted) && <button type="button" className="ui-button ui-button--secondary" aria-pressed={filter.deleted} onClick={() => {
-          setTraderFilter(undefined);
-          setFilter(current => ({ ...current, supplier: emptyTraderFilter, buyer: emptyTraderFilter,
-            deleted: !current.deleted, missing: false, page: 0 }));
-        }}>DELETED</button>}
       </div>
       {traderFilter && <TraderFilters column={traderFilter} options={traderOptions?.[traderFilter] ?? []} value={filter[traderFilter]}
         onChange={value => setFilter(current => ({ ...current, [traderFilter]: value, page: 0 }))} onClose={closeFilter} />}
@@ -251,7 +238,7 @@ export default function FixtureHistory({ open, visible }: { open: OpenModal; vis
   if (!user) return null;
   const hasLegacy = state.outcomes.some(outcome => outcome.kind === 'fixture' && (!canTrade(actor) || outcome.owner === actor.id));
   return <div className="fixture-history-layout">
-    <HistoryTable key={namespace} canReview={user.isAdmin} userId={user.id} visible={visible} />
+    <HistoryTable key={namespace} visible={visible} />
     {hasLegacy && <details className="fixture-history__legacy">
       <summary>BROWSER FIXTURES</summary>
       <RecordsPage open={open} kind="fixture" />

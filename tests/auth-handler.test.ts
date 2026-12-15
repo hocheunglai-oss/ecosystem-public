@@ -54,9 +54,12 @@ test('fixture history is authenticated, private and bounded to live filters', as
   assert.deepEqual(await result.json(), { items: [], total: 0 });
   assert.deepEqual(f.calls, ['fixtures:{"year":2025,"month":9,"page":2,"search":"SYNTHETIC"}']);
   f.calls.length = 0;
-  const filtered = await handleAuth(request(`${table}?view=register&supplierOffice=SG&supplierTrader=${user.id}&buyerOffice=HK&buyerTrader=${user.id}&deleted=1`, undefined, live), config, f.gateway);
+  assert.equal((await handleAuth(request(table + '?view=register&deleted=1', undefined, live), config, f.gateway)).status, 403);
+  assert.deepEqual(f.calls, []);
+  const recovery = fixture({ ...user, isAdmin: true });
+  const filtered = await handleAuth(request(`${table}?view=register&supplierOffice=SG&supplierTrader=${user.id}&buyerOffice=HK&buyerTrader=${user.id}&deleted=1`, undefined, live), config, recovery.gateway);
   assert.equal(filtered.status, 200);
-  assert.deepEqual(JSON.parse(f.calls[0].slice('fixtures:'.length)), { year: 0, month: 0, page: 0, search: '',
+  assert.deepEqual(JSON.parse(recovery.calls[0].slice('fixtures:'.length)), { year: 0, month: 0, page: 0, search: '',
     supplierOffice: 'SG', supplierTrader: user.id, buyerOffice: 'HK', buyerTrader: user.id, deleted: true, view: 'register' });
   f.calls.length = 0;
   const admin = fixture({ ...user, isAdmin: true });

@@ -1,5 +1,6 @@
 import { amendment } from './enquiry.js';
 import {
+  batch,
   defaultOpening,
   duplicates,
   key,
@@ -32,6 +33,7 @@ const clock = new Intl.DateTimeFormat('en-GB', {
 });
 const selected = new Map();
 const removed = new Set();
+const queue = [];
 const removalPrefix = (owner) => 'eco-spc-removed:' + owner + ':';
 let account = '',
   token = '',
@@ -76,7 +78,9 @@ function reset(message) {
   items = [];
   prefs = undefined;
   editing = '';
+  dragging?.port?.disconnect();
   dragging = undefined;
+  queue.length = 0;
   selected.clear();
   main.hidden = true;
   removed.clear();
@@ -212,7 +216,7 @@ async function snapshot(oldToken) {
   for (const [id, k] of selected) if (find(id)?.key !== k || !open(find(id))) selected.delete(id);
   $('connection').hidden = true;
   main.hidden = false;
-  if (!dragging) renderFeed();
+  renderFeed();
 }
 function connectionWarning(level) {
   if ($('connection').dataset.warning === level) return;
@@ -290,45 +294,73 @@ function setSendLabel() {
   $('send').textContent = count ? 'SEND' + temp + ' ' + count + (count === 1 ? ' ENQ' : ' ENQS') : 'SEND';
   $('send').disabled = !count || busy;
 }
-async function act(kind, rows, name) {
-  if (busy || !account || (kind !== 'open' && !rows.length)) return;
-  const owner = account,
-    requested = refs(rows);
+function showQueue() {
+  for (const row of document.querySelectorAll('.chat[data-chat]')) {
+    row.setAttribute('aria-busy', String(queue.some(job => job.chat?.id === row.dataset.chat)));
+  }
+}
+
+// Only a saved destination can wait. An active-chat send or a reply depends on the current view.
+async function act(kind, rows, chat) {
+  if (!account || (kind !== 'open' && !rows.length)) return;
+  const namedSend = kind === 'send' && chat;
+  if (busy && !namedSend) return actionError('FINISH THE CURRENT WHATSAPP ACTION');
+  const message = namedSend ? batch(rows, prefs.ack, prefs.useTemplate ? prefs.opening : '') : undefined;
+  if (namedSend && queue.some(job => job.chat?.name === chat.name && job.message === message)) return;
+  queue.push({ owner: account, kind, rows, chat: chat && { ...chat }, message });
+  showQueue();
+  if (busy) return;
   busy = true;
   setSendLabel();
   actionError();
   try {
-    let current;
-    if (kind === 'send' && !name) {
-      current = (await call({ action: 'inspect' }))?.name;
-      if (!current) throw Error('OPEN A WHATSAPP CHAT');
+    while (queue.length) {
+      const job = queue[0];
+      try {
+        await perform(job);
+      } catch (error) {
+        if (job.owner === account) actionError(job.chat ? job.chat.label + ' · ' + error.message : error.message);
+      }
+      if (queue[0] === job) queue.shift();
+      showQueue();
     }
-    if (owner !== account) return;
-    await write;
-    const expectedKind = prefs.chats.find((c) => c.name === name)?.kind;
-    const result = await call({
-      action: 'trade',
-      kind,
-      name,
-      current,
-      expectedKind,
-      account: owner,
-      refs: requested,
-    });
-    if (owner !== account) return;
-    if (!result?.ok) throw Error(result?.error || 'WHATSAPP UNAVAILABLE');
-    for (const item of rows) {
-      remember(item);
-      if (kind === 'send') selected.delete(item.id);
-    }
-    if (rows.length) save();
-    renderFeed();
-  } catch (error) {
-    if (owner === account) actionError(error.message);
   } finally {
     busy = false;
     setSendLabel();
   }
+}
+
+async function perform({ owner, kind, rows, chat, message }) {
+  let current;
+  if (kind === 'send' && !chat) {
+    current = (await call({ action: 'inspect' }))?.name;
+    if (!current) throw Error('OPEN A WHATSAPP CHAT');
+  }
+  await write;
+  if (owner !== account || !active || document.hidden) return;
+  if (chat && !prefs.chats.some(c => c.id === chat.id && c.name === chat.name && c.kind === chat.kind))
+    throw Error('CHECK THE WHATSAPP CHAT');
+  if (rows.some(row => removed.has(row.id) || find(row.id)?.key !== row.key))
+    throw Error('ENQUIRY CHANGED. SELECT AGAIN.');
+  const result = await call({
+    action: 'trade',
+    kind,
+    name: chat?.name,
+    current,
+    expectedKind: chat?.kind,
+    account: owner,
+    refs: refs(rows),
+    message,
+  });
+  if (owner !== account) return;
+  if (!result?.ok) throw Error(result?.error || 'WHATSAPP UNAVAILABLE');
+  for (const item of rows) {
+    if (find(item.id)?.key !== item.key) continue;
+    remember(item);
+    if (kind === 'send') selected.delete(item.id);
+  }
+  if (rows.length) save();
+  renderFeed();
 }
 const outcomes = { stem: 'S', lost: 'L', postponed: 'P', cancelled: 'C' };
 
@@ -350,7 +382,7 @@ function leadingControl(item) {
 }
 
 function renderFeed(focusId) {
-  if (!prefs) return;
+  if (!prefs || dragging) return;
   const visibleItems = items.filter((item) => !removed.has(item.id));
   const warnings = duplicates(visibleItems);
   const ul = $('feed'),
@@ -407,12 +439,15 @@ function renderFeed(focusId) {
     const remove = button('×', () => removeRows([item]), 'remove', 'Remove from board');
     li.append(leadingControl(item), body, remove);
     li.draggable = open(item);
+    li.onclick = event => {
+      if (open(item) && !event.target.closest('button')) select(item);
+    };
     li.ondragstart = (event) => {
       if (!open(item)) return event.preventDefault();
       const selection = chosen();
       const grab =
         !isPending(item) && !selection.some(isPending) && selection.length >= 2 ? selection : [item];
-      dragging = { refs: refs(grab) };
+      beginDrag({ refs: refs(grab) });
       event.dataTransfer.effectAllowed = 'copy';
       event.dataTransfer.setData('application/x-eco-board', 'enquiries');
       for (const row of ul.children) if (grab.some((i) => i.id === row.dataset.id)) row.dataset.dragging = '';
@@ -431,7 +466,13 @@ function renderFeed(focusId) {
 function clearMarkers() {
   document.querySelectorAll('[data-drop]').forEach((el) => delete el.dataset.drop);
 }
+function beginDrag(data) {
+  dragging = data;
+  if (busy) dragging.port = chrome.runtime.connect({ name: 'board-drag' });
+}
 function endDrag() {
+  if (!dragging) return;
+  dragging.port?.disconnect();
   dragging = undefined;
   clearMarkers();
   document.querySelectorAll('[data-dragging]').forEach((el) => delete el.dataset.dragging);
@@ -481,7 +522,7 @@ function menu(row, chat, handle) {
     }),
     button('SEND SELECTED', () => {
       menuClose();
-      void act('send', chosen(), chat.name);
+      void act('send', chosen(), chat);
     }),
     button('REMOVE', () => {
       menuClose();
@@ -548,7 +589,7 @@ function renderChats() {
         const badge = element('span', 'badge');
         badge.hidden = true;
         row.append(
-          button(chat.label, () => act('open', [], chat.name), 'target'),
+          button(chat.label, () => act('open', [], chat), 'target'),
           badge,
           handle,
         );
@@ -568,7 +609,7 @@ function renderChats() {
         };
         row.draggable = true;
         row.ondragstart = (e) => {
-          dragging = { chatId: chat.id };
+          beginDrag({ chatId: chat.id });
           menuClose();
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('application/x-eco-board', 'chat');
@@ -584,6 +625,7 @@ function renderChats() {
     );
     ul.scrollTop = scroll;
   }
+  showQueue();
   void unread();
 }
 for (const group of ['supplier', 'buyer']) {
@@ -621,7 +663,7 @@ for (const group of ['supplier', 'buyer']) {
         return;
       }
       const chat = prefs.chats.find((c) => c.id === row.dataset.chat);
-      if (chat) void act('send', entries, chat.name);
+      if (chat) void act('send', entries, chat);
     }
   };
 }
@@ -694,10 +736,12 @@ window.addEventListener('message', (e) => {
   if (e.origin !== 'https://web.whatsapp.com' || e.source !== parent || e.data?.type !== 'eco-spc-visibility')
     return;
   active = e.data.expanded === true;
+  if (!active) queue.splice(1);
   main.hidden = true;
   if (active) void refresh();
 });
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) queue.splice(1);
   main.hidden = true;
   if (!document.hidden && active) void refresh();
 });

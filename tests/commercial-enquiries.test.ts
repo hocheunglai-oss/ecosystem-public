@@ -118,6 +118,11 @@ test('fixture register uses separate editor RPCs and rejects altered authority a
   assert.deepEqual(allowed.calls, [{ name: 'eco_get_fixture_editor', args: { p_id: id } },
     { name: 'eco_mutate_fixture_register', args: { p_input: input } }]);
   const rejected = fixture();
+  const restore = { action: 'restore', id, version: input.version, requestId: randomUUID(), dataMode: 'live' };
+  assert.equal((await handleCommercialEnquiries(put(restore), config, rejected.gateway)).status, 403);
+  const admin = fixture({ ...user, isAdmin: true });
+  assert.equal((await handleCommercialEnquiries(put(restore), config, admin.gateway)).status, 200);
+  assert.deepEqual(admin.calls, [{ name: 'eco_mutate_fixture_register', args: { p_input: restore } }]);
   for (const bad of [{ ...input, version: 'invalid' }, { ...input, buyerTraderId: user.id },
     { ...input, fields: { ...input.fields, etaEnd: '2026-11-26' } }, { ...input, fields: { ...input.fields, imo: '123456' } }]) {
     assert.equal((await handleCommercialEnquiries(put(bad), config, rejected.gateway)).status, 400);

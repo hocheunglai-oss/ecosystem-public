@@ -5,6 +5,17 @@ const waOrigin = 'https://web.whatsapp.com/';
 const ecoOrigin = 'https://eco.fcuno.com/';
 const running = new Set();
 const sending = new Set();
+// A native WhatsApp click would release the pointer in the middle of the trader's next drag.
+const drags = new Map();
+chrome.runtime.onConnect.addListener(port => {
+  const sender = port.sender;
+  if (port.name !== 'board-drag' || sender?.url !== panel || !sender.tab?.id) return;
+  const id = sender.tab.id;
+  drags.set(id, port);
+  port.onDisconnect.addListener(() => {
+    if (drags.get(id) === port) drags.delete(id);
+  });
+});
 let receiptWrite = Promise.resolve();
 function holdSend(key, fingerprint, milliseconds) {
   const update = receiptWrite.then(async () => {
@@ -98,7 +109,17 @@ async function trade(tabId, input) {
   }
   async function click(check, values) {
     await nativeInput();
-    const point = await page(check, values);
+    const deadline = Date.now() + 10_000;
+    let point;
+    do {
+      if (drags.has(id)) {
+        while (drags.has(id) && Date.now() < deadline) await delay(50);
+        if (drags.has(id)) fail('FINISH THE CURRENT WHATSAPP ACTION');
+        if (check === 'send-point') await currentRows(input.account, input.refs);
+      }
+      await active(id);
+      point = await page(check, values);
+    } while (drags.has(id));
     if (!Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return false;
     const target = { tabId: id };
     const mouse = { x: point.x, y: point.y, button: 'left', clickCount: 1 };
@@ -181,6 +202,7 @@ async function trade(tabId, input) {
     const message = reply
       ? '*' + rows[0].text.replaceAll('*', '') + '*\n'
       : batch(ownerRows, prefs.ack || {}, prefs.useTemplate ? prefs.opening || '' : '');
+    if (input.kind === 'send' && input.name && message !== input.message) fail('SELECT ENQUIRIES AGAIN');
     if (!message || message.length > 60000) fail('SELECT ENQUIRIES AGAIN');
     const memoKey = 'board-send:' + input.account;
     const fingerprint = [

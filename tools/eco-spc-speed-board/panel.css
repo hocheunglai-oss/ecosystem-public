@@ -311,6 +311,10 @@ li {
   height: 3px;
   background: var(--select-border);
 }
+.chat[aria-busy='true'] {
+  box-shadow: inset 3px 0 var(--select-border);
+  background: var(--selected);
+}
 .chat[data-drop='send'] {
   outline: 2px solid var(--select-border);
   outline-offset: -2px;
@@ -373,6 +377,9 @@ li {
   border: 1px solid var(--ui-line);
   border-radius: 6px;
   background: var(--ui-surface);
+}
+.record[draggable='true'] {
+  cursor: pointer;
 }
 .record[data-closed='true'] {
   background: color-mix(in srgb, var(--ui-surface) 92%, black);

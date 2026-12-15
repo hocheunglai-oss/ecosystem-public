@@ -65,6 +65,7 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
       if (preview || request.headers.get('x-eco-data-mode') !== 'live' || request.headers.get('sec-fetch-site') === 'cross-site') {
         throw new ApiError(403, 'Access denied.');
       }
+      if (historyQuery.deleted && !user.isAdmin) throw new ApiError(403, 'Access denied.');
       return response(await gateway.listFixtureHistory(historyQuery));
     }
     if (path === '/api/access/port-fixtures') {

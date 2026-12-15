@@ -221,12 +221,16 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number, re
     dates.push(namedEndpoint(match[3], match[1], match[4]))
     if (Number(match[2]) > Number(match[3])) warnings.push('The delivery date range ends before it starts.')
   }
-  const isoEndpoints = Array.from(context.matchAll(/\b([1-9]\d{3})[./-](\d{1,2})[./-](\d{1,2})\b/g), match =>
+  const isoDates = [...context.matchAll(/\b([1-9]\d{3})[./-](\d{1,2})[./-](\d{1,2})\b/g)]
+  const isoEndpoints = isoDates.map(match =>
     ({ year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) }))
   dates.push(...isoEndpoints, ...numericEndpoints)
   for (const match of context.matchAll(/(?:([1-9]\d{3})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/g)) dates.push({ year: match[1] ? Number(match[1]) : undefined, month: Number(match[2]), day: Number(match[3]) })
   const years = [...new Set(dates.flatMap(date => date.year ? [date.year] : []))]
   const endpoints = namedEndpoints.length ? namedEndpoints : isoEndpoints.length ? isoEndpoints : numericEndpoints
+  const isoSeparator = isoDates.length === 2 && dates.length === 2
+    ? context.slice(isoDates[0].index + isoDates[0][0].length, isoDates[1].index).trim() : ''
+  if (/^or$/i.test(isoSeparator)) warnings.push(deliveryRangeWarning)
   if (endpoints.length === 2 && !/\bor\b/i.test(context)) {
     const [first, last] = endpoints
     if (first.year && last.year && Date.UTC(last.year, last.month - 1, last.day) < Date.UTC(first.year, first.month - 1, first.day)) {
@@ -250,7 +254,7 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number, re
   if (warnings.length || !parsedEta) return { eta: '', warnings: [...new Set(warnings)] }
   const movements = /^(?:eta|ata) (\d{1,2} [a-z]{3}), (?:etb \d{1,2} [a-z]{3}, )?(?:etd|ets) (\d{1,2} [a-z]{3})$/i.exec(parsedEta)
   let eta = movements ? `${movements[1]} - ${movements[2]}` : parsedEta
-  if (years.length > 1) {
+  if (years.length > 1 || /^(?:[-–—−~]|to)$/i.test(isoSeparator)) {
     // Preserve the two explicit calendar dates even on a combined port/ETA line.
     if (endpoints.length === 2 && endpoints.every(endpoint => endpoint.year)) {
       eta = endpoints.map(({ day, month, year }) => [day, monthNames[month - 1], year].join(' ')).join(' - ')

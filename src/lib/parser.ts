@@ -1,7 +1,7 @@
 import { extractEnquiryPort, isEnquiryBuyerLabel, isEnquiryPortLabel, parseEnquiryWorksheetGuess } from '../vendor/fcuno/lib/enquiryWorksheetParser.ts'
 import { normalizeIndexedEnquiryPort, normalizePortKey } from '../vendor/fcuno/lib/enquiryPortIndex.ts'
 import { normalizeSpcPort, parseSpcEnquiryText, spcFuelInputValue } from '../vendor/fcuno/lib/spcEnquiryText.ts'
-import { detectAttentionTerms, detectSpcCautionTerms, formatSpcCautionWarning, normalizeRepeatedMassRanges } from '../vendor/fcuno/lib/enquiryShortener.ts'
+import { detectAttentionTerms, detectSpcCautionTerms, formatSpcCautionWarning, normalizeHsfoViscosity, normalizeRepeatedMassRanges } from '../vendor/fcuno/lib/enquiryShortener.ts'
 import { parseProductQuantity } from '../../shared/productQuantity.ts'
 import type { EnquiryProduct } from './model.ts'
 
@@ -166,6 +166,11 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number, re
       (datedText.test(endpoint) || /^\d{1,2}(?:\s+AGW)?$/i.test(endpoint))
     return [continuation ? line + ' ' + tail : line]
   })
+  // On an arrival / empty berth / sailing form, ETS is not a delivery deadline.
+  if (labels.length === 3 && /^eta\b/i.test(labels[0]) &&
+    parts.some((part, index) => /^etb\s*[:=]?$/i.test(part) && /^ets\b/i.test(parts[index + 1] ?? ''))) {
+    labels.pop()
+  }
   const dateLines = (labels.length ? labels : parts.filter(part =>
     !emailHeader.test(part) && !/^(?:remarks?|notes?|buyer|client|a\/?c|acct|account|iso)\b/i.test(part) && datedText.test(part))).join('\n')
   const context = resolveNumericDates(dateLines, referenceDay)
@@ -328,14 +333,16 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
   if (!port) warnings.push(guess.port ? `Port “${guess.port}” needs manual selection.` : 'Select the delivery port.')
 
   const fields = { hsfo: '', vlsfo: '', lsmgo: '' }
-  const mentionedGrades = [...new Set(gradesIn(source))]
-  const quantitySource = normalizeRepeatedMassRanges(source
+  const fuelText = normalizeHsfoViscosity(source, 'validate')
+  const mentionedGrades = [...new Set(gradesIn(fuelText))]
+  const quantitySource = normalizeRepeatedMassRanges(fuelText
     .replace(/(\d[\d,.]*)\s+\/\s+(?=\d)/g, (match, value: string, index: number) =>
-      (new RegExp(`${monthToken}\\s*$`, 'i').test(source.slice(0, index)) || /\b\d{4}[./-]\d{1,2}[./-]$/.test(source.slice(0, index))) ? match : `${value}-`))
+      (new RegExp(`${monthToken}\\s*$`, 'i').test(fuelText.slice(0, index)) || /\b\d{4}[./-]\d{1,2}[./-]$/.test(fuelText.slice(0, index))) ? match : `${value}-`))
     // ISO identifiers/editions are specifications and cannot supply a fuel amount.
     .replace(/\bISO\s*8217(?:\s*[:\-]?\s*(?:19|20)\d{2})?\b/gi, ' ')
     .replace(viscosityPattern, ' ')
     .replace(flowRatePattern, ' ')
+    .replace(/\b(HSFO|VLSFO|LSMGO)[ \t]*\n\s*(?=-\s*\d)/gi, '$1 ')
   const spcQuantities = quantitySource === source ? spc : parseSpcEnquiryText(quantitySource)
   const quantitySegments = quantitySource.split(/\n|\s+\/\s+/)
   const quantityLines = quantitySegments.filter(line => /\b(?:quantit(?:y|ies)|qty|qtty|VLSFO|VSLFO|LSMFO|LSFO|HSFO|HFO|IFO|RMK(?:\s*\d{2,3})?|LSMGO|MGO|DMA|DMB|MDO|LSGO)\b/i.test(line))

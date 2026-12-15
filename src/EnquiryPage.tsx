@@ -10,8 +10,7 @@ import { useAccess } from './auth';
 import { useTestWorkspace } from './TestWorkspace';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 import { useCommercialEnquiries } from './useCommercialEnquiries';
-import { FixtureHandoff, PendingFixtureCancellation } from './FixtureDialogs';
-import type { FixtureAssignment } from '../shared/fixtureWorkflow';
+import { FixtureHandoff } from './FixtureDialogs';
 import { EnquiryDecisionDialog } from './EnquiryDecisionDialog';
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
@@ -125,8 +124,9 @@ function sentEnquiryText(fields: Omit<Parameters<typeof formatEnquiry>[0], 'buye
   return text.includes('[CONFIRM ') ? fields.vessel : text.replace(/\*([^*]+)\*/g, '$1');
 }
 
+const queueDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Hong_Kong', dateStyle: 'medium' });
 function QueueSummary({ vessel, context, status, stamp, unread }: { vessel: string; context?: string; status?: string; stamp?: string; unread?: boolean }) {
-  const updated = stamp && date(stamp);
+  const updated = stamp && queueDate.format(new Date(stamp));
   return <span className="center-queue-summary" title={[vessel, context, status, updated].filter(Boolean).join(' · ')}>
     <strong>{vessel}</strong>
     {context && <> <span className="center-queue-context">{context}</span></>}
@@ -153,8 +153,6 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   const [retrying, setRetrying] = useState(false);
   const [decision, setDecision] = useState<{ enquiry: CommercialEnquirySummary; action: CommercialEnquiryDecision['action'] }>();
   const [handoff, setHandoff] = useState<CommercialEnquirySummary>();
-  const [pendingCancellation, setPendingCancellation] = useState<{ enquiry: CommercialEnquirySummary; fixture: FixtureAssignment }>();
-  const [assignments, setAssignments] = useState<Record<string, FixtureAssignment>>({});
   const [remote, setRemote] = useState<{ key: string; item: CommercialEnquiry | null } | null>(null);
   const [detailError, setDetailError] = useState('');
   const [detailReload, setDetailReload] = useState(0);
@@ -351,46 +349,38 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   }
   function sharedRow(item: CommercialEnquirySummary) {
     const own = item.ownerId === actor.id;
-    const assigned = assignments[item.id];
-    const fixture = assigned && assigned.revision > (item.fixture?.revision ?? 0) ? assigned : item.fixture;
     const canManage = own && liveEnabled;
     const singapore = item.status === 'confirmed' && item.port?.countryCode === 'SG';
     const open = !item.outcome;
     const sending = item.queue?.delivery === 'sending';
-    const canAssign = canManage && singapore && open && !sending && (!fixture || fixture.status === 'pending');
-    const canCancelStem = canManage && singapore && open && fixture && !fixture.confirmed && (fixture.status === 'pending' || fixture.status === 'cancelled');
-    const canDecide = canManage && !fixture && !sending && (item.status === 'draft' || singapore);
+    const canDecide = canManage && !sending && (item.status === 'draft' || singapore);
     const needsDeliveryReview = item.queue?.delivery === 'manual_review';
     const canAmend = canDecide && singapore && !needsDeliveryReview;
     const canRetry = canDecide && open && item.queue?.delivery === 'failed_before_send'
       && hasEnquiryImo(item.imo) && Boolean(item.vessel.trim() && reviewEnquiryEta(item.eta).eta && item.products.length)
       && item.products.every(product => Boolean(parseProductQuantity(product.quantityText)));
     const isDraft = item.status === 'draft';
-    const label = fixture ? fixture.status + ' · ' + fixture.supplierTrader
-      : item.outcome || (singapore && item.queue?.delivery === 'sent' ? '(SENT TO SPC)' : item.queue ? deliveryLabel(item.queue) : item.status);
+    const label = item.outcome || (singapore && item.queue?.delivery === 'sent' ? '(SENT TO SPC)' : item.queue ? deliveryLabel(item.queue) : item.status);
     const currentDraft = drafts.current.get(key);
     const name = (isDraft && currentDraft?.savedId === item.id ? currentDraft.fields.vessel : '') || item.vessel || 'Enquiry';
     const text = isDraft ? name : sentEnquiryText({ vessel: name, imo: item.imo, portName: item.port?.portName ?? '', eta: item.eta, products: item.products });
     const summary = <QueueSummary vessel={text} context={own ? (isDraft ? item.port?.portName : undefined) : item.ownerName}
-      status={!isDraft || item.outcome ? label : ''} stamp={own ? item.updatedAt : undefined} />;
+      status={!isDraft || item.outcome ? label : ''} stamp={own ? (isDraft ? item.updatedAt : item.createdAt) : undefined} />;
     return <article key={item.id} className={'center-incoming-row' + (selection.id === item.id || drafts.current.get(key)?.savedId === item.id ? ' is-selected' : '')}
       data-commercial-id={item.id} data-delivery={item.queue?.delivery}>
       {own ? <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{summary}</button>
         : <div className="center-incoming-open">{summary}</div>}
-      {(canAssign || canCancelStem || canDecide) && <div className="center-lifecycle" aria-label={name + ' actions'}>
+      {canDecide && <div className="center-lifecycle" aria-label={name + ' actions'}>
         {canRetry && <button type="button" disabled={retrying} onClick={() => void retryDelivery(item)}>RETRY</button>}
-        {canDecide && open && needsDeliveryReview && <button type="button" onClick={() => void openDecision(item, 'confirm-not-sent')}>REVIEW DELIVERY</button>}
+        {open && needsDeliveryReview && <button type="button" onClick={() => void openDecision(item, 'confirm-not-sent')}>REVIEW DELIVERY</button>}
         {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>AMEND</button>}
-        {canAssign && <button type="button" onClick={() => setHandoff({ ...item, fixture })}>{fixture ? 'EDIT' : 'STEM'}</button>}
-        {canDecide && singapore && open && <>
+        {singapore && open && <>
+          <button type="button" onClick={() => setHandoff(item)}>STEM</button>
           <button type="button" onClick={() => void openDecision(item, 'lost')}>LOST</button>
           <button type="button" onClick={() => void openDecision(item, 'postpone')}>POSTPONE</button>
         </>}
         {canAmend && item.outcome === 'postponed' && <button type="button" onClick={() => chooseRecord(item.id, 'reoffer')}>REOFFER</button>}
-        {canDecide && <button type="button" onClick={() => void openDecision(item, 'cancel')}>CANCEL</button>}
-        {canCancelStem && <button type="button" onClick={() => setPendingCancellation({ enquiry: item, fixture })}>
-          {fixture.status === 'cancelled' ? 'REINSTATE' : 'CANCEL STEM'}
-        </button>}
+        <button type="button" onClick={() => void openDecision(item, 'cancel')}>CANCEL</button>
       </div>}
     </article>;
   }
@@ -482,17 +472,12 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     <div className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
       {decision && <EnquiryDecisionDialog enquiry={decision.enquiry} action={decision.action}
         onClose={() => setDecision(undefined)} onSaved={finishDecision} />}
-      {handoff && <FixtureHandoff enquiry={handoff} onClose={() => setHandoff(undefined)} onSaved={fixture => {
-        setAssignments(current => ({ ...current, [handoff.id]: fixture }));
+      {handoff && <FixtureHandoff enquiry={handoff} onClose={() => setHandoff(undefined)} onSaved={() => {
+        commercial.remove(handoff.id);
+        if (recordId === handoff.id || drafts.current.get(key)?.savedId === handoff.id) newEnquiry();
         setHandoff(undefined);
         void commercial.reload();
       }} />}
-      {pendingCancellation && <PendingFixtureCancellation fixture={pendingCancellation.fixture} vessel={pendingCancellation.enquiry.vessel}
-        onClose={() => setPendingCancellation(undefined)} onSaved={fixture => {
-          setAssignments(current => ({ ...current, [pendingCancellation.enquiry.id]: fixture }));
-          setPendingCancellation(undefined);
-          void commercial.reload();
-        }} />}
       <div className="center-main">
         <div className="center-tabs" role="tablist" aria-label="Enquiries">
           {(["Enquiry", "Intelligence", "Credit"] as Tab[]).map((item) => (
@@ -553,7 +538,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
             {!unreadOnly && <section className="center-queue-confirmed" aria-label="Sent enquiries">
               <div className="center-queue-divider" role="separator" aria-label="Incoming and confirmed enquiries" />
               <h3>Sent enquiries</h3>
-              {live && commercial.rows.filter(item => item.status !== 'draft').map(sharedRow)}
+              {live && commercial.rows.filter(item => item.status !== 'draft' && !item.fixture).map(sharedRow)}
               {active.filter(enquiry => enquiry.status !== 'draft').map(queueRecord)}
             </section>}
           </div>

@@ -1,21 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CommercialEnquirySummary } from '../shared/commercialEnquiries';
-import {
-  fixtureEtaRange, fixtureEtaTo, isFixtureDate, type FixtureAssignment, type FixtureOptions,
-} from '../shared/fixtureWorkflow';
+import type { FixtureAssignment, FixtureOptions } from '../shared/fixtureWorkflow';
+import { fixtureSchedule } from './lib/fixtureSchedule';
 import { fixtureApi } from './lib/commercialEnquiryApi';
 import { Field, Modal } from './ui';
 
-const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-const hongKongDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Hong_Kong', year: 'numeric', month: '2-digit', day: '2-digit' });
-function knownEnquiryEta(value: string) {
-  const written = value.trim().toUpperCase();
-  if (isFixtureDate(value)) return value;
-  const known = /^(\d{1,2}) (JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC) ((?:19|20)\d{2})$/.exec(written);
-  if (!known) return '';
-  const date = `${known[3]}-${String(months.indexOf(known[2]) + 1).padStart(2, '0')}-${known[1].padStart(2, '0')}`;
-  return isFixtureDate(date) ? date : '';
-}
 function useFixtureOptions() {
   const [options, setOptions] = useState<FixtureOptions>();
   const [error, setError] = useState('');
@@ -39,36 +28,59 @@ export function useSubmission() {
   };
 }
 
-export function FixtureHandoff({ enquiry, onClose, onSaved }: {
-  enquiry: CommercialEnquirySummary;
-  onClose: () => void;
-  onSaved: (assignment: FixtureAssignment) => void;
+type StemActions = { onClose: () => void; onSaved: () => void };
+type PendingStem = Awaited<ReturnType<typeof fixtureApi.pending>>;
+
+export function PendingFixture({ id, vessel, onClose, onSaved }: StemActions & { id: string; vessel: string }) {
+  const [pending, setPending] = useState<PendingStem>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const abort = new AbortController();
+    void fixtureApi.pending(id, abort.signal).then(result => {
+      if (!abort.signal.aborted) setPending(result);
+    }).catch(failure => { if (!abort.signal.aborted) setError((failure as Error).message); });
+    return () => abort.abort();
+  }, [id]);
+  if (!pending) return <Modal title="STEM" onClose={onClose}><div className="fixture-dialog">
+    {error ? <p role="alert">{error}</p> : <p role="status">LOADING…</p>}
+  </div></Modal>;
+  if (pending.fixture.status === 'cancelled') {
+    return <PendingFixtureCancellation fixture={pending.fixture} vessel={vessel} onClose={onClose} onSaved={onSaved} />;
+  }
+  return <FixtureHandoff enquiry={{ id: pending.enquiryId, vessel, fixture: pending.fixture }} onClose={onClose} onSaved={onSaved} />;
+}
+
+export function FixtureHandoff({ enquiry, onClose, onSaved }: StemActions & {
+  enquiry: Pick<CommercialEnquirySummary, 'id' | 'vessel' | 'createdAt' | 'eta'> | { id: string; vessel: string; fixture: FixtureAssignment };
 }) {
   const selection = useFixtureOptions();
-  const prior = enquiry.fixture;
+  const prior = 'fixture' in enquiry ? enquiry.fixture : undefined;
+  const [schedule] = useState(() => 'fixture' in enquiry ? enquiry.fixture : fixtureSchedule(enquiry));
   const [supplierTraderId, setSupplierTraderId] = useState(prior?.supplierTraderId ?? '');
-  const [date, setDate] = useState(() => prior?.date ?? hongKongDate.format(new Date()));
-  const [eta, setEta] = useState(() => prior?.eta ?? knownEnquiryEta(enquiry.eta));
-  const [etaTo, setEtaTo] = useState(() => prior ? fixtureEtaTo(prior) : knownEnquiryEta(enquiry.eta));
-  const [etaReviewed, setEtaReviewed] = useState(prior?.etaReviewed ?? false);
+  const [etaReviewed, setEtaReviewed] = useState(schedule?.etaReviewed ?? false);
+  const [cancelling, setCancelling] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submission = useSubmission();
-  const early = Boolean(eta && eta < date);
-  const range = fixtureEtaRange(eta || null, etaTo);
-  const valid = isFixtureDate(date) && isFixtureDate(eta) && (!early || etaReviewed) && Boolean(range)
+  const early = schedule && schedule.eta < schedule.date;
+  const valid = schedule && (!early || etaReviewed) && supplierTraderId !== prior?.supplierTraderId
     && selection.options?.traders.some(trader => trader.id === supplierTraderId);
 
   async function save() {
-    if (!valid || busy || !range) return;
+    if (!valid || busy || !schedule) return;
     setBusy(true); setError('');
+    const { date, eta, etaEnd, etaKind } = schedule;
     const input = { action: 'assign' as const, dataMode: 'live' as const, enquiryId: enquiry.id,
-      expectedRevision: prior?.revision ?? 0, supplierTraderId, date, eta,
-      ...range, etaReviewed: early && etaReviewed };
-    try { onSaved(await fixtureApi.assign({ ...input, requestId: submission(input) })); }
-    catch (failure) { setError((failure as Error).message); }
+      expectedRevision: prior?.revision ?? 0, supplierTraderId, date, eta, etaEnd, etaKind, etaReviewed };
+    try {
+      await fixtureApi.assign({ ...input, requestId: submission(input) });
+      onSaved();
+    } catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   }
+
+  if (prior && cancelling) return <PendingFixtureCancellation fixture={prior} vessel={enquiry.vessel}
+    onClose={() => setCancelling(false)} onSaved={onSaved} />;
 
   return <Modal title="STEM" onClose={() => { if (!busy) onClose(); }}>
     <form className="fixture-dialog" onSubmit={event => { event.preventDefault(); void save(); }}>
@@ -80,26 +92,19 @@ export function FixtureHandoff({ enquiry, onClose, onSaved }: {
         <option value="">SELECT SUPPLIER TRADER</option>
         {selection.options?.traders.map(trader => <option key={trader.id} value={trader.id}>{trader.name} · {trader.office}</option>)}
       </select></Field>
-      <div className="form-grid">
-        <Field label="DATE"><input aria-label="DATE" required type="date" value={date} disabled={busy} onChange={event => { setDate(event.target.value); setEtaReviewed(false); }} /></Field>
-        <Field label="ETA FROM" hint={enquiry.eta}><input aria-label="ETA FROM" required type="date" value={eta} disabled={busy}
-          onChange={event => {
-            if (eta && etaTo === eta) setEtaTo(event.target.value);
-            setEta(event.target.value); setEtaReviewed(false);
-          }} /></Field>
-        <Field label="ETA TO"><input aria-label="ETA TO" type="date" min={eta || undefined} value={etaTo} disabled={busy}
-          onChange={event => setEtaTo(event.target.value)} /></Field>
-      </div>
-      {early && <label className="fixture-dialog__check"><input type="checkbox" checked={etaReviewed} disabled={busy}
+      {!schedule && <p role="alert" className="record-sheet__error">CHECK THE ENQUIRY ETA BEFORE STEM.</p>}
+      {early && !schedule.etaReviewed && <label className="fixture-dialog__check"><input type="checkbox" checked={etaReviewed} disabled={busy}
         onChange={event => setEtaReviewed(event.target.checked)} /> CONFIRM ETA BEFORE FIXTURE DATE</label>}
-      <footer className="modal-actions"><button className="ui-button ui-button--primary" disabled={!valid || busy}>{busy ? 'SAVING…' : 'SAVE'}</button></footer>
+      <footer className="modal-actions">
+        {prior && <button type="button" className="ui-button ui-button--danger" disabled={busy} onClick={() => setCancelling(true)}>CANCEL STEM</button>}
+        <button className="ui-button ui-button--primary" disabled={!valid || busy}>{busy ? 'SAVING…' : 'SAVE'}</button>
+      </footer>
     </form>
   </Modal>;
 }
 
-
-export function PendingFixtureCancellation({ fixture, vessel, onClose, onSaved }: {
-  fixture: FixtureAssignment; vessel: string; onClose: () => void; onSaved: (assignment: FixtureAssignment) => void;
+function PendingFixtureCancellation({ fixture, vessel, onClose, onSaved }: StemActions & {
+  fixture: FixtureAssignment; vessel: string;
 }) {
   const reinstating = fixture.status === 'cancelled';
   const [busy, setBusy] = useState(false);
@@ -112,7 +117,7 @@ export function PendingFixtureCancellation({ fixture, vessel, onClose, onSaved }
       action: reinstating ? 'reinstate' as const : 'cancel' as const };
     try {
       const result = await fixtureApi.changeCancellation({ ...input, requestId: submission(input) });
-      if (result) onSaved(result);
+      if (result) onSaved();
     } catch (failure) {
       setError((failure as Error).message);
     } finally { setBusy(false); }

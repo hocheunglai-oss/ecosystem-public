@@ -104,6 +104,12 @@ function fixtureAssignment(value: unknown): FixtureAssignment {
     etaKind: value.etaKind as FixtureAssignment['etaKind'], etaReviewed: value.etaReviewed };
 }
 export const fixtureApi = {
+  pending: async (id: string, signal?: AbortSignal) => {
+    const value = await request(new URLSearchParams({ id }), undefined, signal, 'fixtures');
+    const fixture = fixtureAssignment(value);
+    if (!record(value) || !uuid(value.enquiryId) || fixture.id !== id || fixture.confirmed || fixture.status === 'deleted') throw unavailable();
+    return { enquiryId: value.enquiryId, fixture };
+  },
   options: async (signal?: AbortSignal): Promise<FixtureOptions> => {
     const value = await request(new URLSearchParams({ options: '1' }), undefined, signal, 'fixtures');
     if (!record(value) || !Array.isArray(value.traders) || value.traders.some(trader => !record(trader) || !uuid(trader.id) || !strings(trader, ['name', 'office']))

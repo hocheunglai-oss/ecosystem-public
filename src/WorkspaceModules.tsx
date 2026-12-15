@@ -50,7 +50,7 @@ export function WorkspaceModule({ id, visible, open, onOpen, onClose, context, o
       content = <EnquiryPage open={open} onOpen={onOpen} context={context} />;
       break;
     case "fixtures":
-      content = <FixtureHistory open={open} />;
+      content = <FixtureHistory open={open} visible={visible} />;
       break;
     case "lost":
       content = dataMode === "live" ? <LiveLostRecords onOpen={onOpen} /> : <RecordsPage open={open} kind="lost" />;

@@ -19,9 +19,9 @@ const enquiryId = '60000000-0000-4000-8000-000000000005';
 const bookingId = '60000000-0000-4000-8000-000000000006';
 const enquiry = {
   id: enquiryId, ownerId: member.id, ownerName: member.displayName, reference: 'ECO-00000001', revision: 1, status: 'confirmed',
-  vessel: 'SYNTHETIC SPLIT', imo: '', eta: '12 OCT 2026', products: [{ grade: 'VLSFO', quantityText: '200-300' }],
+  vessel: 'SYNTHETIC SPLIT', imo: '', eta: '12 - 14 OCT', products: [{ grade: 'VLSFO', quantityText: '200-300' }],
   port: { id: 'port-singapore', countryCode: 'SG', countryName: 'Singapore', portName: 'Singapore' },
-  createdAt: '2026-10-10T00:00:00Z', updatedAt: '2026-10-10T00:00:00Z', confirmedAt: '2026-10-10T00:00:00Z', queue: null,
+  createdAt: '2026-10-09T16:01:00Z', updatedAt: '2026-10-11T00:00:00Z', confirmedAt: '2026-10-10T00:00:00Z', queue: null,
 };
 const italianTrader = { id: '60000000-0000-4000-8000-000000000007', name: 'SECOND TRADER', code: 'IT', office: 'ITALY' };
 const directory = new Map([[member.id, { id: member.id, name: member.displayName, code: 'HK', office: 'HONG KONG' }],
@@ -61,6 +61,7 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
       const bookingVersion = () => String(booking.revision).padStart(32, '0');
       let fail = false;
       let removedPreviewRequests = 0;
+      let assignmentFailed = false;
       const errors = [];
       await context.route('**/api/**', async route => {
         const request = route.request();
@@ -84,10 +85,13 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
           assert.equal(url.searchParams.get('view'), 'register');
           const rows = booking && (!booking.deleted || actor.id === seller.id) ? [{
             id: booking.id, vessel: booking.vessel, imo: booking.imo, date: booking.date, eta: booking.eta, etaEnd: booking.etaEnd,
-            buyerTraderId: member.id, supplierTraderId: seller.id, status: booking.status, deleted: booking.deleted,
+            buyerTraderId: member.id, supplierTraderId: booking.supplierTraderId, status: booking.status, deleted: booking.deleted,
             cancelled: booking.cancelled, canEdit: actor.id === seller.id, vlsfo: booking.status === 'pending'
               ? enquiry.products[0].quantityText : String(booking.lines.reduce((sum, line) => sum + line.quantity, 0)),
           }, ...records] : records;
+          if (booking?.status === 'pending' && !booking.cancelled) {
+            rows[1] = { ...rows[1], status: 'pending', buyerTraderId: italianTrader.id };
+          }
           const visible = rows.filter(row => Boolean(row.deleted) === deleted).map(row =>
             actor.isAdmin && row.id === records[0].id ? { ...row, missingBuyPrice: true } : row);
           const parties = column => [...new Set(visible.map(row => row[column + 'TraderId']))].map(id => directory.get(id));
@@ -113,10 +117,13 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
           assert.equal(request.headers()['x-eco-data-mode'], 'live');
           if (url.searchParams.has('options')) return route.fulfill({ json: {
             accounts,
-            traders: [{ id: seller.id, name: seller.displayName, office: 'SINGAPORE' }],
+            traders: [directory.get(seller.id), italianTrader],
             quantityReview,
           } });
           if (request.method() === 'GET') {
+            if (url.searchParams.get('id') === bookingId && actor.id === member.id && booking.status === 'pending') {
+              return route.fulfill({ json: booking });
+            }
             if (url.searchParams.has('edit')) {
               assert.equal(actor.id, seller.id);
               assert.equal(url.searchParams.get('edit'), bookingId);
@@ -136,9 +143,23 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
           if (body.action === 'assign') {
             assert.equal(actor.id, member.id);
             assert.equal(body.enquiryId, enquiryId);
-            assert.equal(body.supplierTraderId, seller.id);
+            assert.equal(body.expectedRevision, booking?.revision ?? 0);
+            assert.equal(body.date, '2026-10-10');
+            assert.equal(body.etaKind, 'range');
             assert.equal(body.eta, '2026-10-12');
             assert.equal(body.etaEnd, '2026-10-14');
+            if (booking) {
+              assert.equal(booking.status, 'pending');
+              assert.notEqual(body.supplierTraderId, booking.supplierTraderId);
+              booking = { ...booking, supplierTraderId: body.supplierTraderId, supplierTrader: directory.get(body.supplierTraderId).name,
+                revision: booking.revision + 1 };
+              return route.fulfill({ json: booking });
+            }
+            assert.equal(body.supplierTraderId, seller.id);
+            if (!assignmentFailed) {
+              assignmentFailed = true;
+              return route.fulfill({ status: 503, json: { message: 'Try again' } });
+            }
             booking = { ...body, id: bookingId, revision: 1, status: 'pending', vessel: enquiry.vessel, imo: '',
               supplierTrader: seller.displayName, supplierOffice: 'SINGAPORE', supplierOfficeCode: 'SG',
               buyerTrader: member.displayName, buyerOffice: 'HONG KONG', buyerOfficeCode: 'HK', reference: enquiry.reference,
@@ -156,6 +177,7 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
             assert.equal(body.version, bookingVersion());
             switch (body.action) {
               case 'update':
+                assert.equal(booking.status, 'confirmed');
                 draft = body.fields;
                 assert.equal(draft.etaEnd, '2026-10-15');
                 assert.equal(draft.imo, '9876543');
@@ -166,8 +188,10 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
                 if (!body.quantityReviewed) return route.fulfill({ status: 422, json: { message: 'Review unusually high or low quantities' } });
                 assert.deepEqual(fields.lines.map(line => [line.grade, line.quantity, line.supplierId, line.accountId, line.price]),
                   [['VLSFO', '250', supplierId, 'SINGAPORE', '500'], ['VLSFO', '25', secondSupplierId, 'ITALY', '490']]);
+                assert.equal(booking.status, 'pending');
+                assert.equal(fields.etaEnd, '2026-10-15');
                 draft = fields;
-                booking = { ...booking, status: 'confirmed', confirmedAt: '2026-10-10T04:00:00Z',
+                booking = { ...booking, imo: fields.imo, etaEnd: fields.etaEnd, status: 'confirmed', confirmedAt: '2026-10-10T04:00:00Z',
                   lines: fields.lines.map(line => ({ ...line, quantity: Number(line.quantity), buyPrice: Number(line.price),
                     account: line.accountId, supplierAvailable: true, supplier: suppliers.find(supplier => supplier.id === line.supplierId).name })) };
                 break;
@@ -292,28 +316,69 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         actor = member;
         await page.reload();
         const enquiries = await openTrading('Enquiries');
+        await expect(enquiries.locator('[data-commercial-id] time')).toHaveText('10 Oct 2026');
         await enquiries.getByRole('button', { name: 'STEM', exact: true }).click();
         const stem = page.getByRole('dialog', { name: 'STEM', exact: true });
         await stem.getByLabel('SUPPLIER TRADER', { exact: true }).selectOption(seller.id);
-        await stem.getByLabel('DATE', { exact: true }).fill('2026-10-10');
-        await expect(stem.getByLabel('ETA FROM', { exact: true })).toHaveValue('2026-10-12');
-        await expect(stem.getByLabel('ETA', { exact: true })).toHaveCount(0);
-        await stem.getByLabel('ETA TO', { exact: true }).fill('2026-10-14');
+        await expect(stem.locator('input')).toHaveCount(0);
+        await expect(stem.locator('select')).toHaveCount(1);
         await shot('fixture-handoff');
         await stem.getByRole('button', { name: 'SAVE', exact: true }).click();
-        await expect(enquiries).toContainText(/pending.*lana test/i);
-        await enquiries.getByRole('button', { name: 'CANCEL STEM', exact: true }).click();
+        await expect(stem.getByRole('alert')).toBeVisible();
+        await expect(enquiries.locator('[data-commercial-id]')).toHaveCount(1);
+        await stem.getByRole('button', { name: 'SAVE', exact: true }).click();
+        await expect(stem).toBeHidden();
+        await expect(enquiries.locator('[data-commercial-id]')).toHaveCount(0);
+        await page.reload();
+        const reopened = await openTrading('Enquiries');
+        await expect(reopened.getByRole('region', { name: 'Incoming enquiries' })).toHaveAttribute('aria-busy', 'false');
+        await expect(reopened.locator('[data-commercial-id]')).toHaveCount(0);
+        await reopened.getByRole('button', { name: 'Close workspace', exact: true }).click();
+        const buyerLedger = await openTrading('Fixtures');
+        const buyerRow = buyerLedger.locator('tr[data-record-id="' + bookingId + '"]');
+        await expect(buyerRow).toContainText('PENDING');
+        await expect(buyerRow).toContainText('10 Oct 2026');
+        await expect(buyerRow).toContainText('12 Oct 2026 – 14 Oct 2026');
+        await expect(buyerLedger.getByRole('button', { name: /^EDIT STEM / })).toHaveCount(1);
+        const manage = buyerRow.getByRole('button', { name: 'EDIT STEM SYNTHETIC SPLIT' });
+        for (const [id, label] of [[italianTrader.id, 'SECOND (IT)'], [seller.id, 'LANA (SG)']]) {
+          await manage.click();
+          await expect(stem.getByRole('button', { name: 'SAVE', exact: true })).toBeDisabled();
+          await stem.getByLabel('SUPPLIER TRADER', { exact: true }).selectOption(id);
+          await stem.getByRole('button', { name: 'SAVE', exact: true }).click();
+          await expect(manage).toHaveText(label);
+        }
+        await manage.click();
+        await expect(stem.getByLabel('SUPPLIER TRADER', { exact: true })).toHaveValue(seller.id);
+        await stem.getByRole('button', { name: 'CANCEL STEM', exact: true }).click();
         const pendingCancel = page.getByRole('dialog', { name: 'CANCEL STEM', exact: true });
         await expect(pendingCancel.getByLabel('REASON')).toHaveCount(0);
         await pendingCancel.getByRole('button', { name: 'CONFIRM CANCELLATION' }).click();
-        await expect(enquiries).toContainText(/cancelled.*lana test/i);
-        await enquiries.getByRole('button', { name: 'REINSTATE', exact: true }).click();
+        await expect(buyerRow).toContainText('CANCELLED');
+        await expect(buyerLedger.locator('.fixture-pending')).toHaveCount(0);
+        await buyerRow.getByRole('button', { name: 'REINSTATE SYNTHETIC SPLIT' }).click();
         await page.getByRole('dialog', { name: 'REINSTATE', exact: true }).getByRole('button', { name: 'REINSTATE', exact: true }).click();
-        await expect(enquiries).toContainText(/pending.*lana test/i);
+        await expect(buyerRow).toContainText('PENDING');
         actor = seller;
         await page.reload();
         const ledger = await openTrading('Fixtures');
         const bookingRow = ledger.locator('tr[data-record-id="' + bookingId + '"]');
+        const pinned = ledger.locator('.fixture-pending');
+        await expect(pinned.locator('tr')).toHaveCount(2);
+        const divider = pinned.locator('tr').last().locator('td').first();
+        await expect(divider).toHaveCSS('border-bottom-width', '2px');
+        assert.notEqual(await divider.evaluate(cell => getComputedStyle(cell).borderBottomColor),
+          await pinned.locator('tr').first().locator('td').first().evaluate(cell => getComputedStyle(cell).borderBottomColor));
+        await expect(ledger.getByRole('button', { name: /^EDIT STEM / })).toHaveCount(0);
+        const table = ledger.getByRole('region', { name: 'Fixture table' });
+        await table.evaluate(node => { node.scrollTop = 560; });
+        await expect.poll(() => table.evaluate(node => {
+          const first = node.querySelector('.fixture-pending');
+          const head = node.querySelector('th');
+          return node.scrollTop > 500 && Math.abs(first.getBoundingClientRect().top - head.getBoundingClientRect().bottom) < 1;
+        })).toBe(true);
+        await shot('fixture-pinned');
+        await table.evaluate(node => { node.scrollTop = 0; });
         async function openEditor() {
           const vessel = bookingRow.getByRole('button', { name: 'EDIT SYNTHETIC SPLIT', exact: true });
           if (width >= 760) await bookingRow.locator('td').first().dblclick();
@@ -330,6 +395,7 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         await supply.getByLabel('IMO', { exact: true }).fill('9876543');
         await supply.getByLabel('ETA TO', { exact: true }).fill('2026-10-15');
         await supply.getByLabel('Quantity 1').fill('250');
+        await expect(supply.getByLabel('Supplier 1').locator('option').nth(1)).toHaveText(suppliers[0].name);
         await supply.getByLabel('Supplier 1').selectOption(supplierId);
         await supply.getByLabel('Account 1').selectOption('SINGAPORE');
         await supply.getByLabel('Buy price 1').fill('500');
@@ -354,22 +420,26 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
           });
         });
         assert.deepEqual(overflow, [], 'Editor fields stay inside the form');
-        await shot('fixture-editor');
-        await supply.getByRole('button', { name: 'SAVE', exact: true }).click();
-        await expect(supply).toBeHidden();
-        await expect(bookingRow.locator('.fixture-imo')).toHaveText('9876543');
-        await expect(bookingRow).toContainText('12 Oct 2026 – 15 Oct 2026');
-        await expect(bookingRow).not.toContainText('FROM');
-
-        supply = await openEditor();
-        await expect(supply.getByLabel('Barging 2')).toHaveValue('1,500');
+        await expect(supply.getByRole('button', { name: 'SAVE', exact: true })).toHaveCount(0);
         await expect(supply.getByRole('button', { name: 'CONFIRM', exact: true })).toBeDisabled();
         await supply.getByLabel('CONFIRM UNUSUAL QUANTITIES').check();
+        await shot('fixture-editor');
         await supply.getByRole('button', { name: 'CONFIRM', exact: true }).click();
         await expect(supply).toBeHidden();
         await expect(bookingRow).toContainText('275');
-
+        await expect(bookingRow.locator('.fixture-imo')).toHaveText('9876543');
+        await expect(bookingRow).toContainText('12 Oct 2026 – 15 Oct 2026');
+        await expect(bookingRow).not.toContainText('FROM');
+        await expect(pinned).toHaveCount(0);
         supply = await openEditor();
+        await expect(supply.getByLabel('Barging 2')).toHaveValue('1,500');
+        await expect(supply.getByRole('button', { name: 'CONFIRM', exact: true })).toHaveCount(0);
+        await supply.getByLabel('Barging 2').fill('1,600');
+        await supply.getByLabel('CONFIRM UNUSUAL QUANTITIES').check();
+        await supply.getByRole('button', { name: 'SAVE', exact: true }).click();
+        await expect(supply).toBeHidden();
+        supply = await openEditor();
+        await expect(supply.getByLabel('Barging 2')).toHaveValue('1,600');
         await supply.getByRole('button', { name: 'FIXTURE CANCELLED', exact: true }).click();
         await expect(supply.getByRole('button', { name: 'CONFIRM CANCELLATION' })).toBeEnabled();
         await expect(supply.getByLabel('REASON')).toHaveCount(0);

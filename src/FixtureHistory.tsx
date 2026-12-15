@@ -8,6 +8,7 @@ import RecordsPage from './RecordsPage';
 import { useDemo } from './store';
 import type { OpenModal } from './types';
 import FixtureEditor from './FixtureEditor';
+import { PendingFixture } from './FixtureDialogs';
 
 const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const columns = ['DATE', 'SUPPLIER TRADER', 'BUYER TRADER', 'VESSEL', 'ETA', 'HSFO', 'VLSFO', 'LSMGO'] as const;
@@ -29,7 +30,8 @@ function FixtureHoldLink({ hold }: { hold: FixtureImportHold['reviewHold'] }) {
   const href = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(hold.workbook)}/edit#gid=${hold.tab}&range=${range}`;
   return <a href={href} target="_blank" rel="noreferrer">MISSING RECORD · {field}</a>;
 }
-function FixtureRow({ item, supplier, buyer, onEdit }: {
+function FixtureRow({ item, supplier, buyer, onEdit, onStem }: {
+  onStem?: () => void;
   item: FixtureHistoryItem | FixtureImportHold; supplier?: FixtureTraderFilter; buyer?: FixtureTraderFilter; onEdit?: () => void;
 }) {
   const number = (value?: string | null) => <td className="record-sheet__number">{value ?? '—'}</td>;
@@ -43,13 +45,17 @@ function FixtureRow({ item, supplier, buyer, onEdit }: {
     {status && <span className={item.cancelled && !item.deleted ? 'fixture-cancelled' : undefined}>{status}</span>}
     {missingPrice && <span className="fixture-missing-price">MISSING RECORD · BUY PRICE</span>}
   </>;
-  const trader = (party?: FixtureTraderFilter) => <td title={party && [party.name, party.office].filter(Boolean).join(' · ')}>
-    {party ? shortTrader(party.name, party.code) : '—'}
-  </td>;
+  const trader = (party?: FixtureTraderFilter, manage?: () => void) => {
+    const name = party ? shortTrader(party.name, party.code) : '—';
+    return <td title={party && [party.name, party.office].filter(Boolean).join(' · ')}>
+      {manage ? <button type="button" className="text-button fixture-stem" onClick={manage}
+        onDoubleClick={event => event.stopPropagation()} aria-label={(item.cancelled ? 'REINSTATE ' : 'EDIT STEM ') + item.vessel}>{name}</button> : name}
+    </td>;
+  };
   const edit = item.canEdit ? onEdit : undefined;
   return <tr data-record-id={item.id} onDoubleClick={edit}>
     <td className="record-sheet__date">{presentDate(item.date)}</td>
-    {trader(supplier)}{trader(buyer)}
+    {trader(supplier, onStem)}{trader(buyer)}
     <td>{hold ? <span className={vesselClass}>{vessel}<FixtureHoldLink hold={hold} /></span>
       : edit ? <button type="button" className={`text-button ${vesselClass}`} title={item.vessel}
         aria-label={`EDIT ${item.vessel}`} onClick={edit}>{vessel}</button>
@@ -82,7 +88,10 @@ function TraderFilters({ column, options, value, onChange, onClose }: {
   </div>;
 }
 
-function HistoryTable({ canReview }: { canReview: boolean }) {
+function HistoryTable({ canReview, userId, visible }: { canReview: boolean; userId: string; visible: boolean }) {
+  const [stem, setStem] = useState<FixtureHistoryItem>();
+  const grid = useRef<HTMLDivElement>(null);
+  const pendingGroup = useRef<HTMLTableSectionElement>(null);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search.trim());
   const [filter, setFilter] = useState(emptyFilters);
@@ -109,6 +118,7 @@ function HistoryTable({ canReview }: { canReview: boolean }) {
   const buyers = new Map(traderOptions?.buyer.map(trader => [trader.id, trader]));
 
   useEffect(() => {
+    if (!visible) return;
     const controller = new AbortController();
     void (async () => {
       try {
@@ -126,7 +136,38 @@ function HistoryTable({ canReview }: { canReview: boolean }) {
       }
     })();
     return () => controller.abort();
-  }, [query, requestKey]);
+  }, [query, requestKey, visible]);
+
+  const items = busy ? [] : data?.items ?? [];
+  // The register orders active pending bookings first, before applying pagination.
+  const historyStart = items.findIndex(item => item.status !== 'pending' || item.deleted || item.cancelled);
+  const split = historyStart < 0 ? items.length : historyStart;
+  useEffect(() => {
+    const viewport = grid.current;
+    const group = pendingGroup.current;
+    const header = group?.previousElementSibling;
+    if (!viewport || !group || !header) return;
+    // When the pending queue is tall, let its first rows scroll away so history stays reachable.
+    const size = () => {
+      const head = header.getBoundingClientRect().height;
+      const height = group.getBoundingClientRect().height;
+      const pinned = Math.min(height, (viewport.clientHeight - head) / 2);
+      group.style.top = (head + pinned - height) + 'px';
+      viewport.style.scrollPaddingTop = (head + pinned) + 'px';
+    };
+    const observer = new ResizeObserver(size);
+    observer.observe(viewport);
+    observer.observe(header);
+    observer.observe(group);
+    return () => { observer.disconnect(); viewport.style.removeProperty('scroll-padding-top'); };
+  }, [split]);
+
+  function row(item: FixtureHistoryItem | FixtureImportHold) {
+    if ('reviewHold' in item) return <FixtureRow key={item.id} item={item} />;
+    const ownStem = item.status === 'pending' && !item.deleted && item.buyerTraderId === userId;
+    return <FixtureRow key={item.id} item={item} supplier={suppliers.get(item.supplierTraderId)}
+      buyer={buyers.get(item.buyerTraderId)} onEdit={() => setSelected(item)} onStem={ownStem ? () => setStem(item) : undefined} />;
+  }
 
   const first = filter.page * fixtureHistoryPageSize + 1;
   const last = first + (data?.items.length ?? 0) - 1;
@@ -169,7 +210,7 @@ function HistoryTable({ canReview }: { canReview: boolean }) {
       </div>
       {traderFilter && <TraderFilters column={traderFilter} options={traderOptions?.[traderFilter] ?? []} value={filter[traderFilter]}
         onChange={value => setFilter(current => ({ ...current, [traderFilter]: value, page: 0 }))} onClose={closeFilter} />}
-      <div className="record-sheet__grid" role="region" aria-label="Fixture table" tabIndex={0} aria-busy={busy}>
+      <div ref={grid} className="record-sheet__grid" role="region" aria-label="Fixture table" tabIndex={0} aria-busy={busy}>
         <table>
           <thead><tr>{columns.map((label, i) => {
             const column = label === 'SUPPLIER TRADER' ? 'supplier' : label === 'BUYER TRADER' ? 'buyer' : undefined;
@@ -180,9 +221,8 @@ function HistoryTable({ canReview }: { canReview: boolean }) {
                   if (traderFilter === column) closeFilter(); else setTraderFilter(column);
                 }}>{label} <ListFilter size={14} aria-hidden="true" /></button> : label}</th>;
           })}</tr></thead>
-          <tbody>{!busy && data?.items.map(item => 'reviewHold' in item ? <FixtureRow key={item.id} item={item} />
-            : <FixtureRow key={item.id} item={item} supplier={suppliers.get(item.supplierTraderId)}
-              buyer={buyers.get(item.buyerTraderId)} onEdit={() => setSelected(item)} />)}</tbody>
+          {split > 0 && <tbody ref={pendingGroup} className="fixture-pending">{items.slice(0, split).map(row)}</tbody>}
+          <tbody>{items.slice(split).map(row)}</tbody>
         </table>
         {!busy && settled && !data && <p className="record-sheet__empty" role="alert">FIXTURES UNAVAILABLE. TRY REFRESH.</p>}
         {!busy && data && data.items.length === 0 && <p className="record-sheet__empty">NO MATCHING FIXTURES.</p>}
@@ -197,11 +237,13 @@ function HistoryTable({ canReview }: { canReview: boolean }) {
         </div>
       </footer>
     </section>
+    {stem && <PendingFixture key={stem.id} id={stem.id} vessel={stem.vessel} onClose={() => setStem(undefined)}
+      onSaved={() => { setStem(undefined); setAttempt(value => value + 1); }} />}
     {selected && <FixtureEditor key={selected.id} item={selected} onClose={() => setSelected(undefined)} onChanged={changed} />}
   </>;
 }
 
-export default function FixtureHistory({ open }: { open: OpenModal }) {
+export default function FixtureHistory({ open, visible }: { open: OpenModal; visible: boolean }) {
   const { user, preview } = useAccess();
   const { namespace, dataMode } = useTestWorkspace();
   const { state, actor } = useDemo();
@@ -209,7 +251,7 @@ export default function FixtureHistory({ open }: { open: OpenModal }) {
   if (!user) return null;
   const hasLegacy = state.outcomes.some(outcome => outcome.kind === 'fixture' && (!canTrade(actor) || outcome.owner === actor.id));
   return <div className="fixture-history-layout">
-    <HistoryTable key={namespace} canReview={user.isAdmin} />
+    <HistoryTable key={namespace} canReview={user.isAdmin} userId={user.id} visible={visible} />
     {hasLegacy && <details className="fixture-history__legacy">
       <summary>BROWSER FIXTURES</summary>
       <RecordsPage open={open} kind="fixture" />

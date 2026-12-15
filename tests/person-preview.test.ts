@@ -13,6 +13,16 @@ test('person preview options expose only presentation fields from active directo
   assert.ok(options.slice(1).every(option=>option.fictional));
   assert.doesNotMatch(JSON.stringify(options),/email|phone|password|capabilities/);
 });
+test('credit managers keep their designation without inheriting administrative or SPC access', () => {
+  const credit = { ...person, officeId: 'CREDIT', officeName: 'Credit', isAdmin: true, isSpcTrader: true };
+  const [manager, member] = personPreviewOptions([credit, { ...credit, id: 'member', isManager: false }], admin);
+  assert.equal(manager.role, 'manager');
+  assert.equal(member.role, 'credit');
+  const user = projectPreviewUser(admin, { ...manager, officeName: 'Credit', readOnly: true });
+  assert.equal(user.id, admin.id);
+  assert.equal(user.officeId, 'CREDIT');
+  assert.ok(user.isManager && !user.isAdmin && !user.isSpcTrader);
+});
 test('unknown or forged target IDs are rejected and selection cannot change cached options',()=>{
   const options=personPreviewOptions([person],admin);
   assert.throws(()=>selectedPreviewPerson(options,'unknown'),/available user/);

@@ -330,12 +330,16 @@ test('only durable admin operation failure is marked safe for starting a new req
 });
 
 test('preview preserves real identity and projects only the selected role and office', async () => {
-  const admin={...user,isAdmin:true,isManager:true,isSpcTrader:true};const f=fixture(admin);
-  const response=await handleAuth(request('preview',{role:'credit',officeId:'CREDIT'}),config,f.gateway);
-  assert.equal(response.status,200);const result=await response.json() as AccessSession;
-  assert.deepEqual(result.user,admin);assert.equal(result.effectiveUser.id,admin.id);assert.equal(result.effectiveUser.email,admin.email);
-  assert.equal(result.effectiveUser.isAdmin,false);assert.equal(result.effectiveUser.isManager,false);assert.equal(result.effectiveUser.isSpcTrader,false);assert.equal(result.effectiveUser.officeId,'CREDIT');
-  assert.equal(result.preview!.readOnly,true);
+  const admin={...user,isAdmin:true,isManager:true,isSpcTrader:true};
+  for (const role of ['credit', 'manager']) {
+    const f=fixture(admin);
+    const response=await handleAuth(request('preview',{role,officeId:'CREDIT'}),config,f.gateway);
+    assert.equal(response.status,200);const result=await response.json() as AccessSession;
+    assert.deepEqual(result.user,admin);assert.equal(result.effectiveUser.id,admin.id);assert.equal(result.effectiveUser.email,admin.email);
+    assert.equal(result.effectiveUser.isAdmin,false);assert.equal(result.effectiveUser.isManager,role==='manager');
+    assert.equal(result.effectiveUser.isSpcTrader,false);assert.equal(result.effectiveUser.officeId,'CREDIT');
+    assert.equal(result.preview!.readOnly,true);assert.equal(result.preview!.role,role);
+  }
 });
 test('preview rejects trader access, unknown roles, identity injection and invalid credit office', async () => {
   for(const path of ['preview','preview/options']){

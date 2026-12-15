@@ -13,7 +13,10 @@ const owner = {
   isSpcTrader: false, isManager: false, passwordChangeSuggested: false, revision: 1,
 };
 const offices = [{id:'hk',name:'HONG KONG'}, {id:'sg',name:'SINGAPORE'}, {id:'CREDIT',name:'CREDIT'}];
-const roles = [['trader','Normal trader'],['spc-trader','SPC Trader'],['manager','Manager'],['credit','Credit']];
+const roles = [
+  ['trader','Normal trader','sg'], ['spc-trader','SPC Trader','sg'], ['manager','Manager','sg'],
+  ['credit','Credit','CREDIT'], ['manager','Credit Manager','CREDIT'],
+];
 const group = 'Synthetic Route – Mixed Case And A Long Group Name For Mobile';
 const cases = [];
 const queueRow = { id:'10000000-0000-4000-8000-000000000099', ownerId:owner.id, ownerName:owner.displayName,
@@ -33,6 +36,8 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
       const problems = [];
       page.on('pageerror', error => problems.push(error.message));
       let actor = null, preview = null, privateReads = 0, queueReads = 0;
+      const member = {...owner, id:'10000000-0000-4000-8000-000000000019', displayName:'SYNTHETIC MEMBER',
+        email:'member@example.test', officeId:'CREDIT', officeName:'CREDIT', isAdmin:false};
       await installStagingCookies(context,base);
       await context.addInitScript(value=>localStorage.setItem('ecosystem.theme.v1',value),theme);
       await context.route('**/api/**', route => {
@@ -46,7 +51,17 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           return respond({user:actor,preview});
         }
         if (path === '/api/access/preview/end') { preview=null; return respond({user:actor,preview}); }
-        if (path === '/api/access/users') return respond({users:[actor],offices});
+        if (path === '/api/access/users') {
+          assert.equal(preview,null);
+          if (req.method()==='GET') return respond({users:[actor,member],offices});
+          const input=req.postDataJSON();
+          assert.equal(input.id,member.id);
+          assert.equal(input.officeId,'CREDIT');
+          assert.equal(input.isManager,true);
+          assert.ok(!input.isAdmin && !input.isSpcTrader);
+          member.isManager=true;
+          return respond({user:member});
+        }
         if (path === '/api/access/phone-requests') return respond({requests:[]});
         if (path === '/api/enquiries/dispatcher') {
           assert.equal(req.method(),'GET'); assert.equal(preview,null);
@@ -101,7 +116,29 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         assert.equal(await account.locator('.live-dot').evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(57, 196, 51)');
         await expect(account.getByText(group,{exact:true})).toBeVisible();
         await expect(account.getByRole('button',{name:'Connect dispatcher',exact:true})).toBeVisible();
-        await shot('assigned-group'); await close();
+        await shot('assigned-group');
+        await account.getByRole('button',{name:'User Management',exact:true}).click();
+        await account.getByRole('navigation',{name:'Offices'}).getByRole('button',{name:/^CREDIT/}).click();
+        const entry=account.locator('.users-access-list button').filter({hasText:member.displayName});
+        await entry.click();
+        const office=account.getByRole('combobox',{name:'Office',exact:true});
+        const manager=account.getByRole('checkbox',{name:'Credit Manager',exact:true});
+        await expect(manager).not.toBeChecked();
+        await manager.check();
+        await office.selectOption('sg');
+        await expect(account.getByRole('checkbox',{name:'Manager',exact:true})).toBeChecked();
+        await office.selectOption('CREDIT');
+        await expect(manager).toBeChecked();
+        await manager.scrollIntoViewIfNeeded();
+        await shot('credit-manager-edit');
+        await account.getByRole('button',{name:'Save changes',exact:true}).click();
+        await expect(entry).toContainText('Credit Manager');
+        await account.locator('.users-access-editor').getByRole('button',{name:'Close',exact:true}).click();
+        await entry.scrollIntoViewIfNeeded();
+        await shot('credit-manager-badge');
+        await account.getByRole('button',{name:'Add user',exact:true}).click();
+        await expect(manager).not.toBeChecked();
+        await close();
         const navigation=page.getByRole('navigation',{name:'Workspace navigation'});
         await navigation.getByRole('button',{name:'Ports & Suppliers',exact:true}).click();
         await navigation.getByRole('button',{name:'Countries & Ports',exact:true}).click();
@@ -109,12 +146,22 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(location.getByRole('heading',{name:'Singapore',exact:true})).toBeVisible();
         await expect(location.getByRole('button',{name:/^(Port Index|Country Index|Add location)$/i})).toHaveCount(0);
         await shot('singapore-only'); await close();
-        for (const [role,label] of roles) {
+        for (const [role,label,officeId] of roles) {
           const footer=page.locator('.home-display-controls');
           await footer.getByRole('button',{name:'View as',exact:true}).click();
           await footer.getByRole('combobox',{name:'Preview office',exact:true}).selectOption('sg');
           await footer.getByRole('button',{name:label,exact:true}).click();
-          await expect(page.getByRole('status',{name:'Role preview'}).first()).toContainText(role==='credit'?'CREDIT':'SINGAPORE');
+          const banner=page.getByRole('status',{name:'Role preview'}).first();
+          await expect(banner).toContainText(officeId==='CREDIT'?label:'SINGAPORE');
+          assert.deepEqual(preview,{role,officeId,officeName:officeId==='CREDIT'?'CREDIT':'SINGAPORE',readOnly:true});
+          if (label==='Credit Manager') {
+            await expect(page.locator('.hud-identity')).toContainText(label);
+            await footer.getByRole('button',{name:'View as',exact:true}).click();
+            await expect(footer.getByRole('button',{name:label,exact:true})).toHaveAttribute('aria-pressed','true');
+            await expect(footer.getByRole('button',{name:'Manager',exact:true})).toHaveAttribute('aria-pressed','false');
+            await shot('credit-manager-preview');
+            await footer.getByRole('button',{name:'View as',exact:true}).click();
+          }
           const dialog=await enquiries();
           await expect(dialog.getByRole('button',{name:'NEW ENQUIRY',exact:true})).toBeDisabled();
           await expect(dialog.locator('[data-commercial-id]')).toHaveCount(0);
@@ -126,23 +173,33 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           await close();
           await page.getByRole('button',{name:'Back to '+owner.displayName,exact:true}).first().click();
         }
-        for (const [role] of roles) {
-          actor={...owner,id:'10000000-0000-4000-8000-00000000000'+(roles.findIndex(([r])=>r===role)+2),
+        const footer=page.locator('.home-display-controls');
+        await footer.getByRole('button',{name:'View as',exact:true}).click();
+        await footer.getByRole('button',{name:'USER',exact:true}).click();
+        await footer.getByRole('combobox',{name:'Preview user'}).selectOption(member.id);
+        await footer.getByRole('button',{name:'VIEW AS USER'}).click();
+        await expect(page.getByRole('status',{name:'Role preview'}).first()).toContainText(member.displayName+' · Credit Manager');
+        await page.getByRole('button',{name:'Back to '+owner.displayName,exact:true}).first().click();
+        for (const [index,[role,label,officeId]] of roles.entries()) {
+          actor={...owner,id:'10000000-0000-4000-8000-00000000000'+(index+2),
             displayName:'SYNTHETIC '+role.toUpperCase(),isAdmin:false,isSpcTrader:role==='spc-trader',isManager:role==='manager',
-            officeId:role==='credit'?'CREDIT':'sg',officeName:role==='credit'?'CREDIT':'SINGAPORE'};
+            officeId,officeName:officeId==='CREDIT'?'CREDIT':'SINGAPORE'};
           await invalidateFixtureAuthority(page,{user:actor,preview});
           await expect(page.locator('.hud-identity')).toContainText(actor.displayName);
+          if (label==='Credit Manager') await expect(page.locator('.hud-identity span')).toHaveText(label);
           await expect(page.getByRole('button',{name:'View as',exact:true})).toHaveCount(0);
           const read=page.waitForResponse(response=>new URL(response.url()).searchParams.get('scope')==='workbench');
           const dialog=await enquiries(); await read;
           await expect(dialog.getByText('SHARED SYNTHETIC QUEUE',{exact:true})).toHaveCount(role==='spc-trader'?1:0);
           await expect(dialog.getByRole('button',{name:'Singapore queue',exact:true})).toHaveCount(0);
           await close();
-          const privateDetails=await details(); await expect(privateDetails.getByText('Synthetic Member Group',{exact:true})).toBeVisible();
+          const privateDetails=await details();
+          await expect(privateDetails.getByRole('button',{name:'User Management',exact:true})).toHaveCount(0);
+          await expect(privateDetails.getByText('Synthetic Member Group',{exact:true})).toBeVisible();
           await expect(privateDetails.getByRole('button',{name:'Connect dispatcher',exact:true})).toHaveCount(0); await close();
         }
         assert.ok(queueReads>=1); assert.deepEqual(problems,[]);
-        cases.push({engine,width,theme,passed:true}); console.log(`PASS ${engine} ${width} ${theme} · four roles and private groups`);
+        cases.push({engine,width,theme,passed:true}); console.log(`PASS ${engine} ${width} ${theme} · five presets and private groups`);
       } finally { await context.close(); }
     }
   } finally { await browser.close(); }

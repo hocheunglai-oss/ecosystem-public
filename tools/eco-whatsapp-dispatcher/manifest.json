@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ECO WhatsApp Dispatcher",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Delivers confirmed ECO Singapore enquiries to their assigned WhatsApp groups.",
   "permissions": ["storage", "debugger"],
   "host_permissions": ["https://eco.fcuno.com/*", "https://web.whatsapp.com/*"],

@@ -35,11 +35,14 @@ import {
 } from "./lib/model";
 import {
   acknowledgeEnquiryCautions,
+  specialEnquiryRemarks,
   compareEnquiryPreview,
   enquiryViscosities,
   enquiryVesselName,
   formatEnquiry,
   isDeliveryDateWarning,
+  isPortSelectionWarning,
+  normalizeSuggestedPort,
   parseEnquiry,
   productsFromFields,
   retainEnquiryEtaYears,
@@ -139,8 +142,8 @@ export default function EnquiryPage({ open, onOpen, context }: { open: OpenModal
   const { realUser, preview } = useAccess();
   const { dataMode, generation } = useTestWorkspace();
   const accessScope = JSON.stringify([realUser?.id, realUser?.isAdmin, realUser?.isSpcTrader,
-    realUser?.isManager, realUser?.isActive, realUser?.activated, realUser?.officeId]);
-  return <EnquiryWorkspace key={`${accessScope}:${dataMode}:${generation}:${JSON.stringify(preview)}`} open={open} onOpen={onOpen} context={context} />;
+    realUser?.isManager, realUser?.isActive, realUser?.activated, realUser?.officeId, dataMode, generation, preview]);
+  return <EnquiryWorkspace key={accessScope} open={open} onOpen={onOpen} context={context} />;
 }
 
 function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: OpenWorkspace; context?: WorkspaceNavigationContext }) {
@@ -231,6 +234,10 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     },
     [key],
   );
+  function restoreProducts(fields: ParsedEnquiry, products: ParsedEnquiry['products']) {
+    fields.hsfo = fields.vlsfo = fields.lsmgo = '';
+    for (const product of products) fields[product.grade.toLowerCase() as 'hsfo' | 'vlsfo' | 'lsmgo'] = product.quantityText;
+  }
   function initial(): Draft {
     const cached = drafts.current.get(key);
     const shared = live && remote?.key === key ? remote.item : null;
@@ -242,13 +249,13 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       const captured = shared.source.parsed;
       const originalCapture = workingText === shared.source.rawText ? captured : null;
       const original = originalCapture ?? captureParserSnapshot(workingText, fields, [], state.ports);
+      const { reviewed } = shared;
       const { eta, warnings, preview } = reviewSavedEnquiryEta(shared, fields.eta);
-      Object.assign(fields, { vessel: shared.reviewed.vessel, imo: shared.reviewed.imo, buyerId: '',
-        buyerText: shared.reviewed.buyerText ?? '', portId: shared.reviewed.portId ?? '', eta,
-        hsfo: '', vlsfo: '', lsmgo: '', remarks: shared.reviewed.remarks, warnings });
-      for (const product of shared.reviewed.products) fields[product.grade.toLowerCase() as 'hsfo' | 'vlsfo' | 'lsmgo'] = product.quantityText;
+      Object.assign(fields, { vessel: reviewed.vessel, imo: reviewed.imo, buyerId: '',
+        buyerText: reviewed.buyerText ?? '', portId: reviewed.portId ?? '', eta, remarks: reviewed.remarks, warnings });
+      restoreProducts(fields, reviewed.products);
       const savedPort = state.ports.find(item => item.id === fields.portId);
-      const savedFields = parserFields({ ...fields, eta: shared.reviewed.eta }, fields.buyerText, savedPort?.name ?? original.fields.portText);
+      const savedFields = parserFields({ ...fields, eta: reviewed.eta }, fields.buyerText, savedPort?.name ?? original.fields.portText);
       // An edited source can still have fields from its original automatic parse.
       // Protect values that differ from both the receipt and working-text parses.
       const fieldValue = (value: string) => value.trim().toUpperCase();
@@ -257,10 +264,10 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
         return savedValue !== fieldValue(original.fields[field]) &&
           (!captured || savedValue !== fieldValue(captured.fields[field]));
       });
-      return { ...empty(), raw: workingText, parsedRaw: workingText, fields,
-        savedId: shared.id, shared, referenceDay, rmk: shared.reviewed.rmk,
+      return { raw: workingText, parsedRaw: workingText, fields,
+        savedId: shared.id, shared, referenceDay, rmk: reviewed.rmk,
         preview,
-        viscosity: shared.reviewed.viscosity, original, manualFields,
+        viscosity: reviewed.viscosity, original, manualFields,
         originalRevision: crypto.randomUUID(), parseOrigin: originalCapture ? 'initial' : 'reparsed' };
     }
     if (!saved && !incoming) return empty();
@@ -279,12 +286,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
         remarks: saved.remarks ?? fields.remarks,
       });
       if (saved.products?.length) {
-        fields.hsfo = "";
-        fields.vlsfo = "";
-        fields.lsmgo = "";
-        for (const product of saved.products)
-          fields[product.grade.toLowerCase() as "hsfo" | "vlsfo" | "lsmgo"] =
-            product.quantityText;
+        restoreProducts(fields, saved.products);
       } else if (!productsFromFields(fields).length && saved.quantity > 0) {
         fields[
           /HSFO|RMK/i.test(saved.grade)
@@ -297,7 +299,6 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     }
     const restoredFields = saved ? parserFields(fields, fields.buyerText, state.ports.find(place => place.id === fields.portId)?.name ?? original.fields.portText) : null;
     return {
-      ...empty(),
       raw,
       parsedRaw: raw,
       referenceDay,
@@ -353,20 +354,20 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const singapore = item.status === 'confirmed' && item.port?.countryCode === 'SG';
     const open = !item.outcome;
     const sending = item.queue?.delivery === 'sending';
-    const canDecide = canManage && !sending && (item.status === 'draft' || singapore);
+    const isDraft = item.status === 'draft';
+    const canDecide = canManage && !sending && (isDraft || singapore);
     const needsDeliveryReview = item.queue?.delivery === 'manual_review';
     const canAmend = canDecide && singapore && !needsDeliveryReview;
     const canRetry = canDecide && open && item.queue?.delivery === 'failed_before_send'
       && hasEnquiryImo(item.imo) && Boolean(item.vessel.trim() && reviewEnquiryEta(item.eta).eta && item.products.length)
       && item.products.every(product => Boolean(parseProductQuantity(product.quantityText)));
-    const isDraft = item.status === 'draft';
     const label = item.outcome || (singapore && item.queue?.delivery === 'sent' ? '(SENT TO SPC)' : item.queue ? deliveryLabel(item.queue) : item.status);
     const currentDraft = drafts.current.get(key);
     const name = (isDraft && currentDraft?.savedId === item.id ? currentDraft.fields.vessel : '') || item.vessel || 'Enquiry';
     const text = isDraft ? name : sentEnquiryText({ vessel: name, imo: item.imo, portName: item.port?.portName ?? '', eta: item.eta, products: item.products });
     const summary = <QueueSummary vessel={text} context={own ? (isDraft ? item.port?.portName : undefined) : item.ownerName}
       status={!isDraft || item.outcome ? label : ''} stamp={own ? (isDraft ? item.updatedAt : item.createdAt) : undefined} />;
-    return <article key={item.id} className={'center-incoming-row' + (selection.id === item.id || drafts.current.get(key)?.savedId === item.id ? ' is-selected' : '')}
+    return <article key={item.id} className={'center-incoming-row' + (selection.id === item.id || currentDraft?.savedId === item.id ? ' is-selected' : '')}
       data-commercial-id={item.id} data-delivery={item.queue?.delivery}>
       {own ? <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{summary}</button>
         : <div className="center-incoming-open">{summary}</div>}
@@ -376,8 +377,8 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
         {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>AMEND</button>}
         {singapore && open && <>
           <button type="button" onClick={() => setHandoff(item)}>STEM</button>
-          <button type="button" onClick={() => void openDecision(item, 'lost')}>LOST</button>
-          <button type="button" onClick={() => void openDecision(item, 'postpone')}>POSTPONE</button>
+          {(['lost', 'postpone'] as const).map(action =>
+            <button key={action} type="button" onClick={() => void openDecision(item, action)}>{action.toUpperCase()}</button>)}
         </>}
         {canAmend && item.outcome === 'postponed' && <button type="button" onClick={() => chooseRecord(item.id, 'reoffer')}>REOFFER</button>}
         <button type="button" onClick={() => void openDecision(item, 'cancel')}>CANCEL</button>
@@ -404,12 +405,15 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const latest = drafts.current.get(key)?.shared;
     setDecision({ enquiry: latest?.id === item.id && latest.revision >= item.revision ? latest : item, action });
   }
+  function discardDrafts(id: string) {
+    for (const [key, draft] of drafts.current)
+      if (draft.savedId === id) drafts.current.delete(key);
+  }
   function finishDecision(item: CommercialEnquiry) {
     setDecision(undefined);
     sharedSaved(item);
     const selected = recordId === item.id || drafts.current.get(key)?.savedId === item.id;
-    for (const [savedKey, value] of drafts.current)
-      if (value.savedId === item.id) drafts.current.delete(savedKey);
+    discardDrafts(item.id);
     if (selected) {
       clearSelection();
       setSelection({ kind: 'record', id: item.id });
@@ -425,8 +429,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       )
     )
       return;
-    for (const [cacheKey, draft] of drafts.current)
-      if (draft.savedId === enquiry.id) drafts.current.delete(cacheKey);
+    discardDrafts(enquiry.id);
     drafts.current.delete(`record:${enquiry.id}`);
     chooseRecord(enquiry.id);
     setEpoch((value) => value + 1);
@@ -702,25 +705,29 @@ function Composer({
   ) : undefined;
   const shared = draft.shared;
   const finalWrite = draft.pendingSave && draft.pendingSave.input.action !== 'save';
-  const acceptsDraft = !preview && canTrade(actor) && !operation &&
+  const trader = !preview && canTrade(actor);
+  const acceptsDraft = trader && !operation &&
     (dataMode === 'live' ? !shared || shared.status === 'draft' && !shared.outcome : !saved || saved.status === 'draft');
-  const acceptsAmendment = !preview && canTrade(actor) && shared && (
+  const acceptsAmendment = trader && shared && (
     operation === 'amend' && !shared.outcome || operation === 'reoffer' && shared.outcome === 'postponed');
   const editable = !sending && !finalWrite && Boolean(acceptsDraft || acceptsAmendment);
+  const availablePorts = buyerCreditAvailable ? state.ports : state.ports.filter(place => supplierPortForLocation(place)?.countryCode === 'SG');
   const canonicalPort = port ? supplierPortForLocation(port) : undefined;
   const singapore = dataMode === 'live' && canonicalPort?.countryCode === 'SG';
   const currentSnapshot = parserFields(fields, buyer?.name || fields.buyerText, port?.name || (buyerCreditAvailable ? unmatchedPort : ''));
+  const reviewing = !pending && hasContent(draft);
   const etaReview = reviewEnquiryEta(fields.eta, referenceDay);
   const reviewWarnings = [...new Set([
     ...acknowledgeEnquiryCautions(fields.warnings, rmk, viscosity).filter(warning =>
       (!etaReview.eta || !isDeliveryDateWarning(warning)) &&
+      (!port || !isPortSelectionWarning(warning)) &&
       (dataMode !== 'live' || warning !== 'Buyer is not matched. Select an entity or request a new customer.')),
     ...etaReview.warnings,
-    ...(!validImo && !imoSuggestion && !pending && hasContent(draft)
+    ...(!validImo && !imoSuggestion && reviewing
       ? [fields.imo.trim() ? 'Enter a seven-digit IMO.' : 'IMO is missing.'] : []),
     ...(viscosity.length > 1 ? ['Select one VLSFO viscosity.'] : []),
     ...(viscosity.length === 1 && !parseProductQuantity(fields.vlsfo) ? ['Confirm the VLSFO quantity in MT.'] : []),
-    ...(!buyerCreditAvailable && !singapore && !pending && hasContent(draft) ? ['Specify Singapore in the enquiry text.'] : []),
+    ...(!buyerCreditAvailable && !singapore && reviewing && !fields.warnings.some(isPortSelectionWarning) ? ['Select the delivery port.'] : []),
   ])];
   const etaWarning = reviewWarnings.find(isDeliveryDateWarning);
   const fingerprint = JSON.stringify([raw, currentSnapshot, draft.preview, rmk, viscosity, dataMode, generation]);
@@ -731,17 +738,15 @@ function Composer({
   const history = dataMode === 'test' ? enquiryImoHistory(state, fields.imo, savedId) : { wins: [], losses: [] };
   function hasContent(input: Draft) {
     const { fields, raw, preview } = input;
-    return input.rmk || input.viscosity.length > 0 || [
-      raw, preview, fields.vessel, fields.imo, fields.buyerText, fields.buyerId, fields.portId, fields.eta,
-      fields.remarks, fields.hsfo, fields.vlsfo, fields.lsmgo,
-    ].some(value => value?.trim());
+    return input.rmk || input.viscosity.length > 0 || Boolean(raw.trim() || preview?.trim() ||
+      fields.buyerId || fields.portId || parserFieldKeys.some(key => key !== 'portText' && fields[key].trim()));
   }
   function standard(input: Draft) {
     if (!hasContent(input)) return '';
     const { fields } = input;
     const place = directories.current.ports.find(item => item.id === fields.portId);
     return formatEnquiry({
-      ...fields, products: productsFromFields(fields), buyerName: fields.buyerText, portName: place?.name || input.original?.fields.portText || '',
+      ...fields, products: productsFromFields(fields), buyerName: fields.buyerText, portName: place?.name || (buyerCreditAvailable ? input.original?.fields.portText : '') || '',
       rmk: input.rmk, vlsfoMaxRemarks: input.viscosity,
     });
   }
@@ -754,17 +759,8 @@ function Composer({
     draft.preview !== null &&
     draft.preview !== generated &&
     !compareEnquiryPreview(
-      stripCommercialDetails(formatted),
-      {
-        vessel: fields.vessel,
-        imo: fields.imo,
-        buyerId: fields.buyerId,
-        portId: fields.portId,
-        products,
-        eta: fields.eta,
-        rmk,
-        vlsfoMaxRemarks: viscosity,
-      },
+      formatted,
+      { ...fields, products, rmk, vlsfoMaxRemarks: viscosity },
       state.companies,
       state.ports,
     ).matches;
@@ -786,10 +782,7 @@ function Composer({
       products.every((product) => (parseProductQuantity(product.quantityText)?.max ?? Infinity) <= 1_000_000) &&
       stripCommercialDetails(formatted).trim(),
   );
-  function update<K extends keyof ParsedEnquiry>(
-    key: K,
-    value: ParsedEnquiry[K],
-  ) {
+  function update(key: Exclude<ParserField, 'portText'> | 'buyerId' | 'portId', value: string) {
     const protectedKey = key === 'buyerId' ? 'buyerText' : key === 'portId' ? 'portText' : key;
     editDraft(current => {
       const parsed = reparse(current);
@@ -797,20 +790,19 @@ function Composer({
         ...parsed,
         fields: { ...parsed.fields, [key]: value },
         imoSuggestion: key === 'vessel' || key === 'imo' ? undefined : parsed.imoSuggestion,
-        manualFields: parserFieldKeys.includes(protectedKey as ParserField)
-          ? [...new Set([...(parsed.manualFields ?? []), protectedKey as ParserField])]
-          : parsed.manualFields,
+        manualFields: [...new Set<ParserField>([...(parsed.manualFields ?? []), protectedKey])],
         preview: null,
       };
     });
   }
+  const remarks = fields.remarks.split(/\s*\/\s*|\n/).filter(Boolean);
+  const hasRemark = (term: string) => remarks.some(part => part.toUpperCase() === term);
   function toggleRemark(term: string) {
-    const parts = fields.remarks.split(/\s*\/\s*|\n/).filter(Boolean);
     update(
       "remarks",
-      (parts.some((part) => part.toUpperCase() === term)
-        ? parts.filter((part) => part.toUpperCase() !== term)
-        : [...parts, term]
+      (hasRemark(term)
+        ? remarks.filter((part) => part.toUpperCase() !== term)
+        : [...remarks, term]
       ).join(" / "),
     );
   }
@@ -928,7 +920,7 @@ function Composer({
   });
 
   function clear() {
-    editDraft(current => ({ ...current, raw: '', parsedRaw: '', fields: blank(), preview: null, rmk: false, viscosity: [],
+    editDraft(current => ({ ...current, ...empty(), savedId: current.savedId,
       aiRequest: undefined, imoSuggestion: undefined, original: undefined, originalRevision: undefined, manualFields: [], reportedEvidence: undefined }));
   }
 
@@ -955,33 +947,32 @@ function Composer({
       notify("Copy unavailable.", true);
     }
   }
-  function canApplySuggestion(item: ParserSuggestion) {
-    if (draft.manualFields?.includes(item.field)) return false;
-    if (item.field === 'imo') return !validImo && hasEnquiryImo(item.value);
-    const proposed = item.field === 'portText' ? parseEnquiry('PORT: ' + item.value, [], state.ports).portId : undefined;
-    if (proposed && proposed === fields.portId) return false;
-    if (buyerCreditAvailable) return true;
-    if (item.field === 'buyerText') return false;
-    if (item.field !== 'portText') return true;
-    const location = state.ports.find(item => item.id === proposed);
-    return Boolean(location && supplierPortForLocation(location)?.countryCode === 'SG' &&
-      parseEnquiry(raw, [], state.ports).portId === proposed);
-  }
-
   function applySuggestions(items: ParserSuggestion[], warnings: string[], requestId: string) {
     if (!editable || pending) return;
-    const allowed = items.filter(item => item.field !== 'imo' && canApplySuggestion(item));
-    const proposedImo = items.find(item => item.field === 'imo' && canApplySuggestion(item));
     const proposed = { ...currentSnapshot };
-    for (const item of allowed) proposed[item.field] = item.value;
+    const allowed: ParserSuggestion[] = [];
+    let proposedImo;
+    for (const item of items) {
+      const { field, value } = item;
+      if (draft.manualFields?.includes(field) || (field === 'buyerText' && !buyerCreditAvailable)) continue;
+      if (field === 'imo') {
+        if (!validImo && hasEnquiryImo(value)) proposedImo = item;
+      } else {
+        proposed[field] = field === 'portText' ? normalizeSuggestedPort(value) : value;
+        allowed.push(item);
+      }
+    }
     const text = [`Vessel: ${proposed.vessel}`, `IMO: ${proposed.imo}`, `Buyer: ${proposed.buyerText}`, `Port: ${proposed.portText}`, `ETA: ${proposed.eta}`,
-      ...(['hsfo', 'vlsfo', 'lsmgo'] as const).filter(key => proposed[key]).map(key => `${key.toUpperCase()}: ${proposed[key]} MT`)].join('\n');
-    const checked = parseEnquiry(text, state.companies, state.ports);
+      ...productsFromFields(proposed).map(product => `${product.grade}: ${product.quantityText} MT`)].join('\n');
+    const checked = parseEnquiry(text, state.companies, availablePorts);
     const next = { ...fields };
     let applied = 0;
     for (const item of allowed) {
-      if (item.field === 'portText') { if (!checked.portId) continue; next.portId = checked.portId; }
-      else if (item.field === 'buyerText') { next.buyerText = proposed.buyerText; next.buyerId = checked.buyerId; }
+      if (item.field === 'portText') {
+        if (!checked.portId || checked.portId === fields.portId) continue;
+        if (!buyerCreditAvailable && (port || parseEnquiry(normalizeSuggestedPort(raw), [], state.ports).portId !== checked.portId)) continue;
+        next.portId = checked.portId;
+      } else if (item.field === 'buyerText') { next.buyerText = proposed.buyerText; next.buyerId = checked.buyerId; }
       else { const value = checked[item.field]; if (!value && proposed[item.field]) continue; next[item.field] = value; }
       applied++;
     }
@@ -1082,7 +1073,6 @@ function Composer({
             )}
             <div className="center-command-bar">
               <ParserFixPanel rawText={raw} current={currentSnapshot} sourceRevision={sourceRevision}
-                canApply={canApplySuggestion}
                 disabled={!editable || pending} onApply={applySuggestions} onBusyChange={setAiBusy}
                 onReceipt={attempt => setDraft(current => current.raw === attempt.raw ? { ...current, aiRequest: attempt } : current)} />
               <button
@@ -1132,34 +1122,13 @@ function Composer({
                 aria-label="Account activity"
               >
                 {peers.map((peer) => {
-                  const ownName = fields.vessel
-                    .replace(/^M[VT][ .\/]+/i, "")
-                    .replace(/[^A-Z0-9]/gi, "")
-                    .toUpperCase();
-                  const relations = [
-                    ...new Set(
-                      peer.enquiries
-                        .map((enquiry) => {
-                          if (
-                            /^\d{7}$/.test(fields.imo.trim()) &&
-                            /^\d{7}$/.test(enquiry.imo.trim())
-                          )
-                            return fields.imo.trim() === enquiry.imo.trim()
-                              ? "SAME VESSEL"
-                              : "DIFFERENT VESSEL";
-                          const otherName = enquiry.vessel
-                            .replace(/^M[VT][ .\/]+/i, "")
-                            .replace(/[^A-Z0-9]/gi, "")
-                            .toUpperCase();
-                          return ownName && otherName
-                            ? ownName === otherName
-                              ? "SAME VESSEL"
-                              : "DIFFERENT VESSEL"
-                            : "";
-                        })
-                        .filter(Boolean),
-                    ),
-                  ];
+                  const vesselKey = (name: string) => name.replace(/^M[VT][ .\/]+/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+                  const relations = [...new Set(peer.enquiries.map(enquiry => {
+                    const useImo = validImo && hasEnquiryImo(enquiry.imo);
+                    const own = useImo ? fields.imo.trim() : vesselKey(fields.vessel);
+                    const other = useImo ? enquiry.imo.trim() : vesselKey(enquiry.vessel);
+                    return own && other ? (own === other ? 'SAME VESSEL' : 'DIFFERENT VESSEL') : '';
+                  }).filter(Boolean))];
                   return (
                     <p key={peer.trader.id}>
                       <strong>
@@ -1309,22 +1278,22 @@ function Composer({
                     onClick={() => update('imo', imoSuggestion.value)}>CONFIRM IMO</button>
                 </div>}
                 <Field label="Port">
-                  {!buyerCreditAvailable ? <input className="enquiry-release-field" value={port?.name || unmatchedPort} disabled /> : <>
                   <SearchableSelect
                     key={`port:${draft.parsedRaw}`}
                     label="Port"
                     value={fields.portId}
                     disabled={!editable || pending}
                     placeholder="Search port"
-                    unmatched={!port ? unmatchedPort : undefined}
-                    options={state.ports.map((port) => ({
+                    acceptSingleMatch
+                    unmatched={port?.name || unmatchedPort}
+                    options={availablePorts.map((port) => ({
                       value: port.id,
                       label: port.name,
                       keywords: `${port.code} ${port.country}`,
                     }))}
                     onChange={(value) => update("portId", value)}
                   />
-                  {!port && unmatchedPort && <span className="enquiry-unmatched">Port not found · <button className="text-button" type="button" onClick={() => onOpen("ports", { returnTo: "enquiry" })}>Countries & Ports</button></span>}</>}
+                  {buyerCreditAvailable && !port && unmatchedPort && <span className="enquiry-unmatched">Port not found · <button className="text-button" type="button" onClick={() => onOpen("ports", { returnTo: "enquiry" })}>Countries & Ports</button></span>}
                 </Field>
                 <Field label="ETA">
                   <input
@@ -1396,15 +1365,12 @@ function Composer({
                     {term}
                   </button>
                 ))}
-                {["COQ REQUIRED", "30D QUALITY TIME BAR", "BIMCO TERMS"].map(
+                {specialEnquiryRemarks.map(
                   (term) => (
                     <button
                       key={term}
                       type="button"
-                      aria-pressed={fields.remarks
-                        .toUpperCase()
-                        .split(/\s*\/\s*|\n/)
-                        .includes(term)}
+                      aria-pressed={hasRemark(term)}
                       onClick={() => toggleRemark(term)}
                     >
                       {term === "BIMCO TERMS" ? "BIMCO" : term}

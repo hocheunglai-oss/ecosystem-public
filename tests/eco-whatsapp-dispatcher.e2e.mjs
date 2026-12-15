@@ -12,7 +12,8 @@ const chromeUrl = 'chrome-extension://synthetic/connect.html';
 const waUrl = 'https://web.whatsapp.com/';
 const job = { id: 'example-job', claimToken: 'example-claim', groupName: group, message: text };
 
-function fakeWhatsApp({ duplicate, draft, pending }) {
+const shorter = '*AMENDED*\nTEST MERIDIAN (9876543) / SG 20 - 27 NOV / VLSFO 490 MT';
+function fakeWhatsApp({ duplicate, draft, pending, prior, plain }) {
   return `<!doctype html><meta charset="utf-8"><style>
     #side { float:left; width:300px } #main { margin-left:310px } [role=row] { margin:6px; padding:12px }
     [role=textbox] { min-height:26px; padding:4px; border:1px solid; white-space:pre-wrap }
@@ -27,6 +28,13 @@ function fakeWhatsApp({ duplicate, draft, pending }) {
     <button id="send" aria-label="Send">Send</button></div></div>
   <script>
     const box=document.querySelector('#composer');
+    const prior=${JSON.stringify(prior || '')};
+    if(prior){
+      const row=document.createElement('div');row.className='message-out';
+      const body=document.createElement('span');body.className=${JSON.stringify(plain ? '' : 'selectable-text')};body.innerText=prior.replaceAll('*','');
+      const stamp=document.createElement('span');stamp.textContent=' 12:26 PM';stamp.setAttribute('aria-label','Sent');
+      row.append(body,stamp);document.querySelector('#messages').append(row);
+    }
     search.addEventListener('input',()=>{for(const row of document.querySelectorAll('[role=row]'))row.hidden=!search.innerText;});
     exact.addEventListener('click',()=>{box.setAttribute('aria-label','Type a message to group Test Group');box.textContent=${JSON.stringify(draft || '')};});
     window.sends=0;
@@ -40,6 +48,9 @@ const browser = await chromium.launch({ headless: true });
 try {
   for (const [label, options, expected, extra] of [
     ['exact group and fresh acknowledgement', {}, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['shorter amendment with an earlier two-grade message', { prior: shorter+' / LSMGO 210-260 MT' }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['exact prior amendment still requires review', { prior: shorter }, ['heartbeat','claim','review'], { sends: 0 }],
+    ['exact prior message with only a time footer', { prior: shorter, plain: true }, ['heartbeat','claim','review'], { sends: 0 }],
     ['same-name duplicate', { duplicate: true }, ['heartbeat','claim','failed-before-send'], { sends: 0 }],
     ['existing draft', { draft: 'Existing draft' }, ['heartbeat','claim','failed-before-send'], { sends: 0, draft: 'Existing draft' }],
     ['pending receipt stays uncertain', { pending: true }, ['heartbeat','claim','reserve','review'], { sends: 1 }],
@@ -64,7 +75,7 @@ try {
           assert.equal(request.headers.Authorization, 'Bearer '+code);
           const input = JSON.parse(request.body);
           actions.push(input.action);
-          return { ok: true, json: async () => input.action === 'claim' ? { job } :
+          return { ok: true, json: async () => input.action === 'claim' ? { job: options.prior ? { ...job, message: shorter } : job } :
             input.action === 'reserve' ? { accepted: true, sendWindowMs: 10000 } : { accepted: true } };
         },
         setTimeout: (fn, ms) => setTimeout(fn, Math.max(35,ms/12)), AbortSignal, JSON, URL, performance,

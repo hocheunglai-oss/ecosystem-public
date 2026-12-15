@@ -306,6 +306,16 @@ export function normalizeEnquiryLabels(raw: string) {
     .replace(/^[\t ]*bunkering[\t ]+point[\t ]*[:：=]/gim, 'PORT:')
 }
 
+// Only correct these observed spellings on an explicit AI FIX with quoted port evidence.
+// The initial parser still leaves unknown ports for the trader to select.
+export function normalizeSuggestedPort(text: string) {
+  return text.replace(/\b(?:SINGAPROE|SINGAPO)\b/gi, 'Singapore')
+}
+
+export function isPortSelectionWarning(warning: string) {
+  return /^(Select the delivery port|Several delivery ports|Port “)/.test(warning)
+}
+
 /** Uses the FCUNO/SPC parsers locally; it never sends enquiries or fetches credit. */
 export function parseEnquiry(raw: string, companies: ParserCompany[], ports: ParserPort[], referenceDay?: string): ParsedEnquiry {
   const source = normalizeEnquiryLabels(String(raw || '').replace(/[–—−]/g, '-').replace(/\r\n?/g, '\n').replace(/\*([^*\n]+)\*/g, '$1'))

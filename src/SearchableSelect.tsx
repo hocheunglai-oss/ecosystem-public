@@ -11,6 +11,7 @@ export default function SearchableSelect({
   disabled = false,
   placeholder = "",
   unmatched = "",
+  acceptSingleMatch = false,
 }: {
   label: string;
   value: string;
@@ -19,6 +20,7 @@ export default function SearchableSelect({
   disabled?: boolean;
   placeholder?: string;
   unmatched?: string;
+  acceptSingleMatch?: boolean;
 }) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -51,6 +53,12 @@ export default function SearchableSelect({
       .getElementById(`${id}-option-${active}`)
       ?.scrollIntoView({ block: "nearest" });
   }, [active, expanded, id]);
+  function startSearch() {
+    if (disabled || expanded) return;
+    setExpanded(true);
+    setQuery("");
+    setActive(-1);
+  }
   function choose(option: Option) {
     onChange(option.value);
     setQuery("");
@@ -78,20 +86,8 @@ export default function SearchableSelect({
             ? query
             : uppercaseText(selected?.label || query || unmatched)
         }
-        onFocus={() => {
-          if (!disabled) {
-            setExpanded(true);
-            setQuery("");
-            setActive(-1);
-          }
-        }}
-        onClick={() => {
-          if (!disabled && !expanded) {
-            setExpanded(true);
-            setQuery("");
-            setActive(-1);
-          }
-        }}
+        onFocus={startSearch}
+        onClick={startSearch}
         onBlur={(event) => {
           if (!root.current?.contains(event.relatedTarget)) setExpanded(false);
         }}
@@ -99,15 +95,14 @@ export default function SearchableSelect({
           setQuery(event.target.value);
           setExpanded(true);
           setActive(-1);
-          if (value) onChange("");
+          const exact = acceptSingleMatch && options.length === 1 && options[0].label.toLowerCase() === event.target.value.trim().toLowerCase();
+          const next = exact ? options[0].value : "";
+          if (next !== value) onChange(next);
         }}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            if (!expanded) {
-              setExpanded(true);
-              setQuery("");
-            }
+            startSearch();
             setActive((current) =>
               Math.min(
                 filtered.length - 1,
@@ -117,6 +112,7 @@ export default function SearchableSelect({
           } else if (event.key === "Enter" && expanded) {
             event.preventDefault();
             if (filtered[active]) choose(filtered[active]);
+            else if (acceptSingleMatch && filtered.length === 1) choose(filtered[0]);
           } else if (event.key === "Escape" && expanded) {
             event.preventDefault();
             event.stopPropagation();

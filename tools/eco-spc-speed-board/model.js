@@ -1,28 +1,10 @@
+import { amendment, parts, token } from './enquiry.js';
+
 export const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const key = /^[0-9a-f]{32}$/;
 export const open = (item) => item.status === 'open' && Boolean(item.text);
 export const pending = (item, ack) => item.event === 'amend' && item.eventRevision > (ack[item.id] || 0);
 export const defaultOpening = 'Good day, please quote for the following enquiries.';
-const grades = /^(HSFO|RMK|VLSFO|LSMGO)\b/;
-const plain = (text) => text.replaceAll('*', '').trim();
-const token = (text) =>
-  plain(text)
-    .toUpperCase()
-    .replace(/[\s–—-]+/g, '');
-
-function parts(text) {
-  const [ship = '', date = '', ...rest] = text.split(/\s+\/\s+/);
-  const identity = plain(ship).match(/^(.*?)\s+\((\d{7})\)$/);
-  const fuels = new Map(),
-    terms = [];
-  for (const part of rest) {
-    const grade = plain(part).match(grades)?.[0];
-    if (grade) fuels.set(grade === 'RMK' ? 'HSFO' : grade, part);
-    else terms.push(part);
-  }
-  return { ship, vessel: identity?.[1] || ship, imo: identity?.[2] || '', date, fuels, terms };
-}
-
 export function duplicates(items) {
   const labels = new Map(),
     groups = new Map();
@@ -56,69 +38,12 @@ export function duplicates(items) {
   return new Map([...labels].map(([id, rank]) => [id, warnings[rank]]));
 }
 
-export function amendment(item) {
-  const before = parts(item.previousText),
-    after = parts(item.text);
-  const changes = [],
-    changed = new Set();
-  function mark(label, part) {
-    if (!changes.includes(label)) changes.push(label);
-    if (part) changed.add(part);
-  }
-  if (item.previousText) {
-    if (token(before.vessel) !== token(after.vessel)) mark('VESSEL NAME', after.ship);
-    if (before.imo !== after.imo) mark('IMO', after.ship);
-    if (token(before.date) !== token(after.date)) mark('DATE', after.date);
-    for (const [grade, line] of after.fuels) {
-      if (!before.fuels.has(grade)) mark('GRADE ADDED', line);
-      else if (token(before.fuels.get(grade)) !== token(line)) {
-        const quantities = (s) => plain(s).match(/([\d.,]+(?:\s*[-–]\s*[\d.,]+)?)\s*MT\b/i)?.[1];
-        mark(quantities(before.fuels.get(grade)) !== quantities(line) ? 'QUANTITY' : 'SPECIFICATION', line);
-      }
-    }
-    for (const grade of before.fuels.keys()) if (!after.fuels.has(grade)) mark('GRADE REMOVED');
-    if (before.terms.join('/') !== after.terms.join('/')) {
-      mark('REMARKS');
-      for (const term of after.terms) if (!before.terms.includes(term)) changed.add(term);
-    }
-  }
-  const segments = item.text.split(/\s+\/\s+/);
-  const bold = (value) => '*' + plain(value) + '*';
-  const marked = segments.map((part) => {
-    if (!changed.has(part)) return plain(part);
-    if (part === after.ship) {
-      const vessel = token(before.vessel) === token(after.vessel) ? after.vessel : bold(after.vessel);
-      const imo = before.imo === after.imo ? after.imo : bold(after.imo);
-      return vessel + (imo ? ' (' + imo + ')' : '');
-    }
-    if (part === after.date) return 'SG ' + bold(after.date.replace(/^SG\s+/i, ''));
-    const grade = plain(part).match(grades)?.[0];
-    const prior = before.fuels.get(grade === 'RMK' ? 'HSFO' : grade);
-    if (prior) {
-      const pattern = /^(.*?)([\d.,]+(?:\s*[-–]\s*[\d.,]+)?\s*MT)$/i;
-      const old = plain(prior).match(pattern),
-        now = plain(part).match(pattern);
-      if (now && old) {
-        const prefix = now[1].trim();
-        return (
-          (old[1].trim() === prefix ? prefix : bold(prefix)) +
-          ' ' +
-          (old[2] === now[2] ? now[2] : bold(now[2]))
-        );
-      }
-    }
-    return bold(part);
-  });
-  return { heading: (changes.join(' / ') || 'ENQUIRY') + ' AMENDED', marked, text: marked.join(' / ') };
-}
-
 export function batch(items, ack, opening) {
   if (!items.length || items.some((item) => !open(item))) return '';
   const amended = items.find((item) => pending(item, ack));
   if (amended) {
     if (items.length !== 1) return '';
-    const change = amendment(amended);
-    return change.heading + '\n' + change.text;
+    return amendment(amended).message;
   }
   const bodies = [...new Set(items.map((item) => item.text))];
   return [opening.trim(), ...bodies].filter(Boolean).join('\n\n');

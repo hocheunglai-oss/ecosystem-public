@@ -372,7 +372,38 @@ li {
   margin: 0 0 4px;
   border: 1px solid var(--ui-line);
   border-radius: 6px;
-  background: var(--ui-raised);
+  background: var(--ui-surface);
+}
+.record[data-closed='true'] {
+  background: color-mix(in srgb, var(--ui-surface) 92%, black);
+}
+.record[data-closed='false'] + .record[data-closed='true'] {
+  position: relative;
+  margin-top: 17px;
+}
+.record[data-closed='false'] + .record[data-closed='true']::before {
+  content: '';
+  position: absolute;
+  inset: -10px 0 auto;
+  border-top: 2px solid var(--ui-muted);
+}
+.outcome {
+  display: grid;
+  place-items: center;
+  margin: 1px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--ui-muted);
+  color: var(--ui-ink);
+  font-size: 16px;
+  font-weight: 750;
+}
+.change-heading {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--changed);
+  font-weight: 800;
 }
 .record[data-new='true'] {
   background: var(--new);
@@ -422,7 +453,7 @@ li {
 .changed,
 .ack {
   color: var(--changed);
-  font-weight: 750;
+  font-weight: 800;
 }
 .meta {
   display: flex;

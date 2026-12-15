@@ -51,6 +51,20 @@ test('route access uses the user session and connecting requires a live same-ori
   assert.equal((await handleWhatsAppDispatch(post({ action: 'connect' }, live), config, gateway(new ApiError(403, 'Access denied.')), noWorker)).status, 403);
 });
 
+test('each amendment describes changes against the last delivered version only', async () => {
+  const first = { ...job, products: [{ grade: 'LSMGO', quantityText: '210-260' }], viscosity: [], specialTerms: [] };
+  const second = { ...first, products: [{ grade: 'VLSFO', quantityText: '490' }, ...first.products] };
+  const third = { ...second, products: second.products.slice(0, 1) };
+  async function amend(previous: typeof first, current: typeof first) {
+    const response = await handleWhatsAppDispatch(post({ action: 'claim' }, { authorization: 'Bearer ' + code }),
+      config, gateway(), async () => ({ job: { ...current, event: 'amend', previous } }));
+    assert.equal(response.status, 200);
+    return (await response.json()).job.message;
+  }
+  assert.equal(await amend(first, second), '*AMENDED (ADDITIONAL GRADE)*\nSYNTHETIC TRADER (9319466) / SG 20 OCT / *VLSFO 490 MT* / LSMGO 210-260 MT');
+  assert.equal(await amend(second, third), '*AMENDED (LSMGO CANCELLED)*\nSYNTHETIC TRADER (9319466) / SG 20 OCT / VLSFO 490 MT');
+});
+
 test('device claims project verified fields only and stop incomplete jobs before WhatsApp', async () => {
   const account = gateway();
   const auth = { authorization: 'Bearer ' + code };

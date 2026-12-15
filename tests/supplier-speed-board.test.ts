@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 // The board runs this module directly in Chrome.
+import { amendment } from '../tools/eco-spc-speed-board/enquiry.js';
 import {
-  amendment,
   batch,
   duplicates,
   pending,
@@ -48,18 +48,32 @@ test('amendments go alone until the current trader acknowledges the specific com
     previousText: normal.text.replace('9 DEC', '8 DEC').replace('90 MT', '50 MT'),
   };
   assert.equal(pending(edit, { a: 2 }), true);
-  assert.equal(amendment(edit).heading, 'DATE / QUANTITY AMENDED');
+  assert.equal(amendment(edit).heading, 'AMENDED (ETA, VLSFO QUANTITY)');
   assert.equal(
     batch([edit], {}, 'Opening'),
-    'DATE / QUANTITY AMENDED\nEXAMPLE (9876543) / SG *9 DEC* / VLSFO *90 MT* / COQ REQUIRED',
+    '*AMENDED (ETA, VLSFO QUANTITY)*\nEXAMPLE (9876543) / SG *9 DEC* / VLSFO *90 MT* / COQ REQUIRED',
   );
   assert.equal(batch([edit, normal], {}, 'Opening'), '');
   assert.equal(batch([edit], { a: 3 }, 'Opening'), 'Opening\n\n' + normal.text);
   assert.equal(batch([normal, { ...normal, id: 'b' }], {}, ''), normal.text);
   assert.equal(batch([{ ...normal, status: 'cancelled' }], {}, ''), '');
   const rename = { ...edit, previousText: normal.text.replace('EXAMPLE', 'OLD NAME') };
-  assert.match(amendment(rename).text, /^\*EXAMPLE\* \(9876543\)/);
+  assert.match(amendment(rename).marked[0], /^\*EXAMPLE\* \(9876543\)/);
 });
+test('amendment headings describe specific grades and keep cancelled quantities out of the message', () => {
+  const vessel = 'TEST SHIP (9876543) / SG 9 DEC / ';
+  const previousText = vessel + 'VLSFO 250 MT / LSMGO 40 MT';
+  assert.equal(amendment({ previousText, text: vessel + 'VLSFO 250 MT' }).message,
+    '*AMENDED (LSMGO CANCELLED)*\n' + vessel + 'VLSFO 250 MT');
+  assert.equal(amendment({ previousText, text: vessel + 'LSMGO 20-30 MT' }).message,
+    '*AMENDED (LSMGO QUANTITY, VLSFO CANCELLED)*\n' + vessel + 'LSMGO *20-30 MT*');
+  assert.equal(amendment({ previousText, text: vessel + '*HSFO 90 MT* / VLSFO *180CST MAX* 250 MT / LSMGO 40 MT / *COQ REQUIRED*' }).message,
+    '*AMENDED (ADDITIONAL GRADE, VLSFO SPECIFICATION, ADDITIONAL REMARKS)*\n' + vessel +
+    '*HSFO 90 MT* / *VLSFO 180CST MAX* 250 MT / LSMGO 40 MT / *COQ REQUIRED*');
+  assert.equal(amendment({ previousText, text: previousText.replace('TEST SHIP (9876543)', 'TEST NEW (9876544)') }).message,
+    '*AMENDED (VESSEL NAME, IMO)*\n*TEST NEW* (*9876544*) / SG 9 DEC / VLSFO 250 MT / LSMGO 40 MT');
+});
+
 test('Brent requires an attributed, fresh, delayed ICE quote and a valid series', () => {
   const now = Date.now();
   const q = {

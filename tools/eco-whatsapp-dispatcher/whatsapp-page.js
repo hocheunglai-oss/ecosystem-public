@@ -2,7 +2,7 @@
 function whatsappPage() {
   const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
   const groupKey = value => clean(String(value ?? '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')).normalize('NFC').toLowerCase();
-  const messageKey = value => clean(String(value ?? '').replace(/\*/g, ''));
+  const messageKey = value => clean(String(value ?? '').replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069*]/g, ''));
   const visible = element => {
     if (!element) return false;
     const rect = element.getBoundingClientRect();
@@ -47,7 +47,17 @@ function whatsappPage() {
       const owns = row.closest('.message-out,[data-id^="true_"]') || labels.some(label => /^(you|你|您):?$/.test(label));
       const acknowledged = labels.some(label => /^(?:\d{1,2}:\d{2}\s*(?:[ap]m)?\s*)?(sent|delivered|read|已发送|已傳送|已送达|已送達|已读|已讀)$/.test(label)) ||
         row.querySelector('[data-icon="msg-check"],[data-icon="msg-dblcheck"],[data-icon="msg-dblcheck-ack"],[data-icon="wds-ic-read"],[data-testid="msg-check"],[aria-label="wds-ic-read"]');
-      return visible(row) && owns && acknowledged && messageKey(row.innerText).includes(messageKey(message));
+      if (!visible(row) || !owns || !acknowledged) return false;
+      // A later amendment can remove the final grade. Never accept a prefix of the earlier message.
+      const bodies = row.querySelectorAll('[data-testid="msg-text"], .selectable-text, [data-pre-plain-text]');
+      const expected = messageKey(message);
+      if (!bodies.length) {
+        const line = messageKey(row.innerText);
+        return line === expected || line.replace(/\s+\d{1,2}:\d{2}(?:\s*[ap]m)?$/i, '') === expected;
+      }
+      return [...bodies].some(body =>
+        !body.closest('[data-testid="quoted-message"], [data-testid="quoted-msg"]') &&
+        messageKey(body.innerText) === expected);
     });
   }
   function selectText(element) {

@@ -141,8 +141,8 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(dialog.getByRole('button',{name:'Send to SPC',exact:true})).toBeEnabled();
       const buyer=dialog.getByLabel('Buyer',{exact:true}),port=dialog.getByLabel('Port',{exact:true});
       await expect(buyer).toBeDisabled();await expect(buyer).toHaveValue('COMING IN ECO 2.0');
-      await expect(port).toBeDisabled();await expect(port).toHaveValue(/singapore/i);
-      await expect(dialog.getByRole('combobox',{name:'Port',exact:true})).toHaveCount(0);
+      await expect(port).toBeEditable();await expect(port).toHaveValue(/singapore/i);
+      await expect(dialog.getByRole('combobox',{name:'Port',exact:true})).toHaveCount(1);
       assert.notEqual(await buyer.evaluate(node=>getComputedStyle(node).backgroundColor),await dialog.getByLabel('Vessel',{exact:true}).evaluate(node=>getComputedStyle(node).backgroundColor));
       await expect(dialog.getByRole('button',{name:'Feedback for ecosystem',exact:true})).toHaveCSS('background-color','rgb(0, 111, 238)');
       const clear=dialog.getByRole('button',{name:'CLEAR',exact:true});
@@ -383,6 +383,29 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect.poll(()=>state.records.get(legacyId).reviewed.portId).toBe(sg.id);
       assert.deepEqual(state.records.get(legacyId).source, source);
       assert.equal(state.records.get(legacyId).status, 'draft');
+
+      await dialog.getByRole('button',{name:'NEW ENQUIRY',exact:true}).click();
+      const typo = 'SYNTHETIC SHIP / 9319466 / ETA SINGAPROE ETA : 18TH~29TH/DEC IAGW / LS180CST 38MT / LSMGO 8.5MT';
+      await rawInput.fill(typo);
+      await expect(standard).toHaveValue(/\[CONFIRM PORT\] 18 - 29 DEC/);
+      await finalSpec.click();
+      state.suggestions = [{field:'portText',value:'singaproe',evidence:'singaproe'}];
+      await fix.click();
+      await expect(port).toHaveValue(/singapore/i);
+      await expect(standard).toHaveValue(/SG 18 - 29 DEC \/ VLSFO \*180CST MAX\* 38 MT \/ LSMGO 8\.5 MT/);
+      await expect(rawInput).toHaveValue(typo);
+      await expect(dialog.getByRole('button',{name:'Send to SPC',exact:true})).toBeEnabled();
+      await shot('port-ai');
+      const unknown = typo.replace('SINGAPROE','UNKNOWN');
+      await rawInput.fill(unknown);
+      await expect(standard).toHaveValue(/\[CONFIRM PORT\]/);
+      await port.click();
+      await expect(dialog.getByRole('option',{name:/singapore/i})).toHaveCount(1);
+      await port.fill('Singapore');
+      await port.press('Tab');
+      await expect(standard).toHaveValue(/SG 18 - 29 DEC/);
+      await expect(rawInput).toHaveValue(unknown);
+      await expect.poll(()=>[...state.records.values()].some(item=>item.workingText===unknown && item.reviewed?.portId===sg.id)).toBe(true);
 
       // A late old-owner detail response must not repopulate the next account's UI.
       let releaseDetail,detailStarted=false;

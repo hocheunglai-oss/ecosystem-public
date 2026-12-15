@@ -278,10 +278,18 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       const postpone=page.getByRole('dialog',{name:'POSTPONE ENQUIRY',exact:true});
       await postpone.getByRole('button',{name:'POSTPONE ENQUIRY',exact:true}).click();
       await expect(activeCard).toContainText(/postponed/i);
+      const postponed = dialog.getByRole('region', {name:'Postponed enquiries',exact:true});
+      await expect(postponed.locator('[data-commercial-id="'+id+'"]')).toHaveCount(1);
+      await expect(dialog.getByRole('region', {name:'Sent enquiries',exact:true}).locator('[data-commercial-id="'+id+'"]')).toHaveCount(0);
+      assert.ok(await postponed.evaluate(node => node.previousElementSibling?.getAttribute('aria-label') === 'Sent enquiries'));
+      await activeCard.scrollIntoViewIfNeeded();
+      await shot('postponed');
       await activeCard.getByRole('button',{name:'REOFFER',exact:true}).click();
       await dialog.getByRole('button',{name:'SEND REOFFER',exact:true}).click();
       await expect(activeCard.getByRole('button',{name:'LOST',exact:true})).toBeVisible();
 
+      await expect(postponed).toHaveCount(0);
+      await expect(dialog.getByRole('region',{name:'Sent enquiries',exact:true}).locator('[data-commercial-id="'+id+'"]')).toHaveCount(1);
       // A manual autosave can commit before its response is lost. Retry the same receipt.
       await dialog.getByRole('button',{name:'NEW ENQUIRY',exact:true}).click();
       const manualRaw='MT SYNTHETIC RETRY / SINGAPORE / 3-10TH DEC / VLSFO 230 MTS / LSMGO 40 MTS';

@@ -22,6 +22,8 @@ export default defineConfig(({ mode }) => {
   // Load server-only ECO variables for the local API; none are injected into client code.
   const accessEnvironment = { ...process.env, ...loadEnv(mode, process.cwd(), 'ECO_'), ...loadEnv(mode, process.cwd(), 'OPENAI_') };
   return {
+  // The entry has no modulepreload links. Keep Vite's dynamic import preloading and native fallback.
+  build: { modulePreload: { polyfill: false } },
   plugins: [react(), pdfPreviewAssets(), {
     name: 'eco-access-api',
     configureServer(server) {

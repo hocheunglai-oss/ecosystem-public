@@ -45,7 +45,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
    for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261215050807');
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261215082817');
   });
   await t.test('own draft survives new sessions; admin cannot read private details; queue is a strict projection',async()=>{
    await seed();const input=payload();const saved=await mutate(1,input);assert.equal(saved.item.status,'draft');assert.equal(saved.item.revision,1);assert.equal(saved.item.source.rawText,input.source.rawText);assert.equal(saved.item.reference,'ECO-00000001');
@@ -251,6 +251,8 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    await assert.rejects(read(1,{id:draft.id}),/Fixture not found/);
    const boardItem = async () => JSON.parse(await as(2,'select public.eco_read_supplier_board()')).items.find(item=>item.id===newEnquiry.id);
    assert.equal(await boardItem(),undefined);
+   await assert.rejects(editor(2),/editing is unavailable/);
+   await assert.rejects(edit(2,{action:'restore',version:(await editor(0)).version}),/editing is unavailable/);
    await edit(0,{action:'restore',version:(await editor(0)).version});
    assert.equal((await boardItem()).status,'stem');
    assert.equal((await read(1,{id:draft.id})).lines[0].quantity,25);
@@ -481,7 +483,10 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    await edit(1,{action:'delete',version:withdrawn.version});
    assert.equal((await list(1, "0,0,'synthetic group',0")).total,0);
    const removed = async i => call(i,'eco_list_fixture_register',{year:0,month:0,search:'synthetic group',page:0,deleted:true});
-   assert.equal((await removed(1)).items[0].id,group);
+   assert.equal((await removed(0)).items[0].id,group);
+   assert.equal((await removed(1)).total,0);
+   await assert.rejects(editor(1),/editing is unavailable/);
+   await assert.rejects(edit(1,{action:'restore',version:(await editor(0)).version}),/editing is unavailable/);
    assert.equal((await removed(2)).total,0);
    await edit(0,{action:'restore',version:(await editor(0)).version});
    assert.equal((await list(1, "0,0,'synthetic group',0")).items[0].cancelled,true);

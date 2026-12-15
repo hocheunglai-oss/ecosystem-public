@@ -56,6 +56,7 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
     }
     if (query && 'scope' in query && query.scope === 'singapore' && !actor.isAdmin && !actor.isSpcTrader) throw new ApiError(403,'Access denied.');
     if (fixtures) {
+      if (input?.action === 'restore' && !actor.isAdmin) throw new ApiError(403,'Access denied.');
       if (query && 'edit' in query) return respond(await gateway.authenticatedRpc('eco_get_fixture_editor', { p_id: query.edit }));
       if (input && (input.action === 'reinstate' || (input.action === 'cancel' && !('reason' in input)))) {
         return respond(await gateway.authenticatedRpc('eco_change_fixture_cancellation', { p_input: input }));

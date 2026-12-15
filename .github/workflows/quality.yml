@@ -119,7 +119,7 @@ jobs:
     runs-on: ${{ (matrix.group == 'water-motion-webkit' || matrix.group == 'administration') && 'macos-15' || 'ubuntu-24.04' }}
     # Native media checks use Chromium on Linux and WebKit on macOS. Both
     # preserve every width/theme case and all real playback assertions.
-    timeout-minutes: ${{ (matrix.group == 'knowledge' || matrix.group == 'administration') && 35 || 20 }}
+    timeout-minutes: ${{ (matrix.group == 'knowledge' || matrix.group == 'administration' || matrix.group == 'enquiries') && 35 || 20 }}
     strategy:
       fail-fast: false
       matrix:

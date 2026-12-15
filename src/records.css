@@ -75,6 +75,7 @@
 }
 
 .fixture-history-layout { display: flex; flex-direction: column; gap: 12px; height: 100%; min-height: 0; }
+.fixture-audit { padding: 16px; height: min(74dvh, 860px); }
 .fixture-history { flex: 1; gap: 8px; --record-cell: var(--ui-field); }
 .fixture-history :is(th,td) { height: 28px; min-width: 72px; padding: 3px 8px; }
 .fixture-history :is(th,td):nth-child(4) { min-width: 180px; max-width: 440px; }
@@ -92,21 +93,36 @@
 .fixture-imo, .fixture-missing-price { color: var(--ui-muted); }
 #root .fixture-cancelled { color: var(--ui-danger); font-weight: 700; }
 .fixture-history .record-sheet__pagination > div { width: auto; margin-left: auto; }
+#root .fixture-pending-status { display: inline-flex; align-items: center; padding: 2px 8px; border: 1px solid currentColor; font-size: var(--ui-text-label); font-weight: 700; line-height: 1.15; }
+#root .record-sheet__date .fixture-pending-status { display: none; }
+@media (max-width: 700px) {
+ #root .fixture-vessel .fixture-pending-status { display: none; }
+ #root .record-sheet__date .fixture-pending-status { display: flex; width: fit-content; margin: 2px auto 3px; }
+}
 .fixture-dialog { padding: 16px; overflow-wrap: anywhere; }
 .fixture-dialog fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .fixture-dialog__check { display: flex; align-items: center; gap: 8px; }
-.fixture-editor__booking { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px 16px; max-width: 760px; }
+.fixture-editor { container-type: inline-size; }
+.fixture-editor__booking { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(0,.85fr) repeat(3,minmax(0,1fr)); gap: 12px; margin-bottom: 12px; }
+.fixture-editor__delete { margin-inline-end: auto; }
 .fixture-editor__booking .field, .fixture-editor__lines .field { min-width: 0; margin: 0; }
-.fixture-editor__metadata { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-block: 12px; }
+.fixture-editor__metadata { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin: 0 0 16px; padding: 12px; background: var(--ui-raised); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-control); }
+.fixture-editor__metadata > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 4px; place-items: start; }
 .fixture-editor__metadata dt { font-size: var(--ui-text-meta); color: var(--ui-muted); }
-.fixture-editor__metadata dd { margin: 0; }
+.fixture-editor__metadata dd { margin: 0; font-weight: 600; }
+@container (max-width: 860px) {
+ .fixture-editor__booking { grid-template-columns: repeat(6,minmax(0,1fr)); }
+ .fixture-editor__booking .field { grid-column: span 2; }
+ .fixture-editor__booking .field:nth-child(-n+2) { grid-column: span 3; }
+ .fixture-editor__metadata { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
 .fixture-editor__lines { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 12px 0; }
 .fixture-editor__lines :is(td,th) { padding: 5px; text-align: start; border: 1px solid var(--ui-line); }
 .fixture-editor__lines th { background: var(--ui-raised); white-space: normal; }
 .fixture-editor__lines th:nth-child(3) { width: 23%; }
 .fixture-editor__lines th:last-child { width: 56px; }
 .fixture-editor__lines :is(input,select), .fixture-editor__booking :is(input,select) { width: 100%; min-width: 0; }
-@media (min-width: 701px) {
+@container (min-width: 701px) {
  .fixture-editor__lines { border-bottom: 1px solid var(--ui-line); }
  .fixture-editor__lines .field > span { display: none; }
 }
@@ -114,7 +130,10 @@
  .fixture-history :is(th,td) { min-height: 44px; padding-block: 0; }
  .fixture-history th.record-sheet__date { left: auto; }
  .fixture-history :is(th button,.fixture-stem,.fixture-vessel,.fixture-review-vessel a) { min-height: 44px; }
+}
+@container (max-width: 700px) {
  .fixture-editor__booking { grid-template-columns: repeat(2,minmax(0,1fr)); }
+ .fixture-editor__booking .field:nth-child(n) { grid-column: auto; }
  .fixture-editor__booking .field:first-child { grid-column: 1 / -1; }
  .fixture-editor__lines, .fixture-editor__lines :is(thead,tbody,td) { display: block; }
  .fixture-editor__lines thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -122,7 +141,7 @@
  .fixture-editor__lines td { border: 0; }
  .fixture-editor__lines td:nth-child(3) { grid-column: 1 / -1; }
 }
-@media (max-width: 380px) {
+@container (max-width: 330px) {
  .fixture-editor__booking { grid-template-columns: minmax(0,1fr); }
  .fixture-editor__lines td:nth-child(4) { grid-column: 1 / -1; }
 }

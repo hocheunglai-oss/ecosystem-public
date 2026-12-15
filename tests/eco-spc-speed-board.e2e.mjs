@@ -63,7 +63,7 @@ for (const [width, colorScheme] of [
   });
   try {
     const worker = browser.serviceWorkers()[0] || (await browser.waitForEvent('serviceworker'));
-    let account = actor,
+    let delayDetails, account = actor,
       role = 401,
       minimum = '1.1.0',
       token = 'a'.repeat(32),
@@ -135,6 +135,7 @@ for (const [width, colorScheme] of [
       if (q.has('reply')) data.group = routeName;
       else if (q.has('ids')) {
         reads.details++;
+        if (delayDetails) await delayDetails;
         data.items = records.filter((i) => q.get('ids').split(',').includes(i.id));
       } else if (q.has('token')) {
         reads.delta++;
@@ -169,6 +170,10 @@ for (const [width, colorScheme] of [
     await expect(row(4).locator('.change-heading')).toHaveText('AMENDED (ETA, VLSFO QUANTITY)');
     await expect(row(4).locator('.changed')).toHaveText(['9 DEC','90 MT']);
     const bg = n => row(n).evaluate(el => getComputedStyle(el).backgroundColor);
+    await row(2).click({ position: { x: 2, y: 2 } });
+    await expect(row(2).locator('.pick')).toHaveAttribute('aria-pressed', 'true');
+    await row(2).locator('.meta').click();
+    await expect(row(2).locator('.pick')).toHaveAttribute('aria-pressed', 'false');
     const green = await bg(1);
     const red = await bg(4);
     assert.equal(await row(6).evaluate(el => getComputedStyle(el,'::before').borderTopWidth), '2px');
@@ -327,10 +332,62 @@ for (const [width, colorScheme] of [
         window.withholdReceipt = true;
       });
       await row(3).dragTo(supplier);
-      await expect(board.getByRole('alert')).toHaveText('CHECK WHATSAPP FOR DELIVERY');
+      await expect(board.getByRole('alert')).toContainText('CHECK WHATSAPP FOR DELIVERY');
       await row(3).dragTo(supplier);
-      await expect(board.getByRole('alert')).toHaveText('CHECK WHATSAPP FOR THE PREVIOUS SEND');
+      await expect(board.getByRole('alert')).toContainText('CHECK WHATSAPP FOR THE PREVIOUS SEND');
       assert.equal(await wa.evaluate(() => window.sent.length), count + 2);
+      // Hold the first check open so all of these drops land during the same send.
+      await wa.evaluate(() => {
+        window.withholdReceipt = false;
+        select('Test Supplier B');
+      });
+      await board.getByRole('button', { name: 'ADD AS SUPPLIER' }).click();
+      await wa.evaluate(() => {
+        select('Buyer Desk');
+        document.querySelector('footer [contenteditable]').innerText = '';
+      });
+      await board.getByRole('button', { name: 'ADD AS BUYER' }).click();
+      const shortcut = name => board.locator('.chat').filter({ hasText: name });
+      const targets = ['Morning Desk', 'Test Supplier B', 'Buyer Desk'];
+      const start = await wa.evaluate(() => window.sent.length);
+      const gate = Promise.withResolvers();
+      delayDetails = gate.promise;
+      for (const name of targets) await row(2).dragTo(shortcut(name));
+      await expect(board.locator('.chat[aria-busy="true"]')).toHaveCount(3);
+      // Keep the next drag over the exact shortcut past WhatsApp's first search result.
+      // The native click must not steal this drop, or send the duplicate a second time.
+      const from = await row(2).boundingBox();
+      const to = await shortcut('Test Supplier B').boundingBox();
+      await wa.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await wa.mouse.down();
+      await wa.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+      const destination = board.locator('.chat[data-drop="send"]');
+      await expect(destination).toContainText('Test Supplier B');
+      gate.resolve();
+      delayDetails = undefined;
+      await expect(wa.locator('#side input')).toHaveValue('Test Supplier A');
+      await wa.waitForTimeout(950);
+      await expect(destination).toContainText('Test Supplier B');
+      await expect(wa.locator('#main header')).toHaveText('Buyer Desk');
+      await wa.mouse.up();
+      await expect(destination).toHaveCount(0);
+      const text = 'Good day, please quote for the following enquiries.\n\n' + records[1].text;
+      await expect.poll(() => wa.evaluate(n => window.sent.slice(n).map(({ name, text }) => ({ name, text: text.replace(/\n{2,}/g, '\n\n') })), start), { timeout: 15000 })
+        .toEqual(['Test Supplier A', 'Test Supplier B', 'Buyer Desk'].map(name => ({ name, text })));
+      await expect(board.locator('.chat[aria-busy="true"]')).toHaveCount(0);
+      assert.equal(await wa.evaluate(() => window.sent.length), start + 3);
+      // A revision that changes while waiting cannot be forwarded with stale or new text.
+      const hold = Promise.withResolvers();
+      delayDetails = hold.promise;
+      await row(4).dragTo(shortcut('Morning Desk'));
+      await row(2).dragTo(shortcut('Buyer Desk'));
+      records[1] = { ...records[1], key: 'f'.repeat(32), revision: 2 };
+      token = 'f'.repeat(32);
+      hold.resolve();
+      delayDetails = undefined;
+      await expect(board.getByRole('alert')).toContainText('Buyer Desk · ENQUIRY CHANGED', { timeout: 10000 });
+      await expect(board.locator('.chat[aria-busy="true"]')).toHaveCount(0);
+      assert.equal(await wa.evaluate(() => window.sent.length), start + 4);
     }
     await row(3).getByRole('button', { name: 'Remove from board' }).click();
     await expect(row(3)).toHaveCount(0);

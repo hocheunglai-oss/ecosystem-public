@@ -8,7 +8,7 @@ import { assertLiveDataWritable } from './testWorkspaceGuard';
 import {
   fixtureGrades, isFixtureDate, type FixtureAssignment, type FixtureMutation, type FixtureOptions,
 } from '../../shared/fixtureWorkflow';
-import type { FixtureCancellationMutation, FixtureRegisterEditor, FixtureRegisterMutation } from '../../shared/fixtureHistory';
+import { fixtureHistoryPageSize, type FixtureHistoryPage, type FixtureCancellationMutation, type FixtureRegisterEditor, type FixtureRegisterMutation } from '../../shared/fixtureHistory';
 
 const unavailable = () => new Error('Enquiries are unavailable. Try again.');
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -48,10 +48,11 @@ export function commercialPage(value: unknown, owner?: string, viewer = owner): 
   if (!record(value) || !Array.isArray(value.items) || value.items.length > 100 || value.nextCursor !== null && typeof value.nextCursor !== 'string') throw unavailable();
   return { items: value.items.map(item => summary(item, owner, viewer)), nextCursor: value.nextCursor };
 }
-async function request(query: URLSearchParams, input?: CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' = 'records'): Promise<unknown> {
+async function request(query: URLSearchParams, input?: CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
   // Reads also stay closed in TEST and VIEW AS; neither mode may reveal LIVE records.
   assertPreviewWritable(); assertLiveDataWritable();
-  const response = await fetch(`/api/enquiries/${resource}${query.size ? `?${query}` : ''}`, {
+  const path = resource === 'fixture-history' ? '/api/access/fixture-history' : `/api/enquiries/${resource}`;
+  const response = await fetch(path + (query.size ? `?${query}` : ''), {
     method: input ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
     headers: { 'X-Eco-Data-Mode': 'live', ...(input ? { 'Content-Type': 'application/json', 'X-Eco-Request': '1' } : {}) },
     body: input ? JSON.stringify(input) : undefined,
@@ -104,6 +105,12 @@ function fixtureAssignment(value: unknown): FixtureAssignment {
     etaKind: value.etaKind as FixtureAssignment['etaKind'], etaReviewed: value.etaReviewed };
 }
 export const fixtureApi = {
+  history: async (query: string, signal: AbortSignal) => {
+    const page = await request(new URLSearchParams(query), undefined, signal, 'fixture-history') as FixtureHistoryPage;
+    if (!Array.isArray(page?.items) || page.items.length > fixtureHistoryPageSize || !Number.isSafeInteger(page.total) ||
+        page.total < page.items.length) throw unavailable();
+    return page;
+  },
   pending: async (id: string, signal?: AbortSignal) => {
     const value = await request(new URLSearchParams({ id }), undefined, signal, 'fixtures');
     const fixture = fixtureAssignment(value);
@@ -129,12 +136,8 @@ export const fixtureApi = {
       || !Array.isArray(value.accounts) || !record(value.quantityReview)) throw unavailable();
     return value as unknown as FixtureRegisterEditor;
   },
-  edit: async (input: FixtureRegisterMutation) => {
-    const value = await request(new URLSearchParams(), input, undefined, 'fixtures');
-    if (!record(value) || value.id !== input.id) throw unavailable();
-  },
   assign: async (input: Extract<FixtureMutation, { action: 'assign' }>) => fixtureAssignment(await request(new URLSearchParams(), input, undefined, 'fixtures')),
-  changeCancellation: async (input: FixtureCancellationMutation) => {
+  edit: async (input: FixtureRegisterMutation | FixtureCancellationMutation) => {
     const value = await request(new URLSearchParams(), input, undefined, 'fixtures');
     if (!record(value) || value.id !== input.id) throw unavailable();
     if ('expectedRevision' in input) {

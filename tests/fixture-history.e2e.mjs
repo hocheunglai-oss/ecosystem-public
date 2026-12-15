@@ -81,12 +81,12 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
           const search = url.searchParams.get('search').toUpperCase();
           const deleted = url.searchParams.has('deleted');
           const missingOnly = url.searchParams.has('missing');
-          if (missingOnly && !actor.isAdmin) return route.fulfill({ status: 403, json: { message: 'Access denied' } });
+          if ((deleted || missingOnly) && !actor.isAdmin) return route.fulfill({ status: 403, json: { message: 'Access denied' } });
           assert.equal(url.searchParams.get('view'), 'register');
-          const rows = booking && (!booking.deleted || actor.id === seller.id) ? [{
+          const rows = booking && (!booking.deleted || actor.isAdmin) ? [{
             id: booking.id, vessel: booking.vessel, imo: booking.imo, date: booking.date, eta: booking.eta, etaEnd: booking.etaEnd,
             buyerTraderId: member.id, supplierTraderId: booking.supplierTraderId, status: booking.status, deleted: booking.deleted,
-            cancelled: booking.cancelled, canEdit: actor.id === seller.id, vlsfo: booking.status === 'pending'
+            cancelled: booking.cancelled, canEdit: actor.id === seller.id || actor.isAdmin, vlsfo: booking.status === 'pending'
               ? enquiry.products[0].quantityText : String(booking.lines.reduce((sum, line) => sum + line.quantity, 0)),
           }, ...records] : records;
           if (booking?.status === 'pending' && !booking.cancelled) {
@@ -125,7 +125,7 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
               return route.fulfill({ json: booking });
             }
             if (url.searchParams.has('edit')) {
-              assert.equal(actor.id, seller.id);
+              assert.equal(actor.id, booking.deleted ? administrator.id : seller.id);
               assert.equal(url.searchParams.get('edit'), bookingId);
               const fields = draft ?? {
                 vessel: booking.vessel, imo: booking.imo, date: booking.date, eta: booking.eta, etaEnd: booking.etaEnd,
@@ -173,7 +173,7 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
             booking = { ...booking, revision: booking.revision + 1, cancelled: body.action === 'cancel' };
             return route.fulfill({ json: { id: booking.id, assignment: booking } });
           } else {
-            assert.equal(actor.id, seller.id);
+            assert.equal(actor.id, body.action === 'restore' ? administrator.id : seller.id);
             assert.equal(body.version, bookingVersion());
             switch (body.action) {
               case 'update':
@@ -365,6 +365,11 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         const bookingRow = ledger.locator('tr[data-record-id="' + bookingId + '"]');
         const pinned = ledger.locator('.fixture-pending');
         await expect(pinned.locator('tr')).toHaveCount(2);
+        const badge = bookingRow.locator('.fixture-pending-status:visible');
+        await expect(badge).toBeInViewport();
+        await expect(badge).toHaveText('PENDING');
+        await expect(badge).toHaveCSS('color', theme === 'dark' ? 'rgb(243, 212, 151)' : 'rgb(135, 85, 16)');
+        await expect(badge).toHaveCSS('font-size', '13px');
         const divider = pinned.locator('tr').last().locator('td').first();
         await expect(divider).toHaveCSS('border-bottom-width', '2px');
         assert.notEqual(await divider.evaluate(cell => getComputedStyle(cell).borderBottomColor),
@@ -388,6 +393,9 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
           return editor;
         }
         let supply = await openEditor();
+        await expect(supply.locator('fieldset > :first-child')).toHaveClass('fixture-editor__metadata');
+        await expect(supply.locator('.fixture-pending-status')).toHaveText('PENDING');
+        await shot('fixture-metadata');
         await expect(supply.getByLabel('Quantity 1')).toHaveValue('200-300');
         await expect(supply.getByLabel('ETA', { exact: true })).toHaveCount(0);
         await expect(supply.getByLabel('ETA FROM', { exact: true })).toHaveValue('2026-10-12');
@@ -440,7 +448,9 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         await expect(supply).toBeHidden();
         supply = await openEditor();
         await expect(supply.getByLabel('Barging 2')).toHaveValue('1,600');
-        await supply.getByRole('button', { name: 'FIXTURE CANCELLED', exact: true }).click();
+        await supply.getByRole('button', { name: 'MARK AS CANCELLED', exact: true }).click();
+        await expect(supply).toContainText('THE RECORD WILL STAY IN FIXTURES.');
+        await shot('fixture-cancel');
         await expect(supply.getByRole('button', { name: 'CONFIRM CANCELLATION' })).toBeEnabled();
         await expect(supply.getByLabel('REASON')).toHaveCount(0);
         await supply.getByRole('button', { name: 'CONFIRM CANCELLATION' }).click();
@@ -452,14 +462,32 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         supply = await openEditor();
         await expect(supply.getByRole('button', { name: 'REINSTATE', exact: true })).toBeVisible();
         await expect(supply.getByLabel('Buy price 2')).toHaveValue('490');
-        await supply.getByRole('button', { name: 'DELETE', exact: true }).click();
+        await supply.getByRole('button', { name: 'DELETE FIXTURE', exact: true }).click();
+        await expect(supply).toContainText('ONLY AN ADMINISTRATOR CAN RESTORE IT FROM THE AUDIT LOG.');
+        await shot('fixture-delete');
         await supply.getByRole('button', { name: 'CONFIRM DELETE', exact: true }).click();
         await expect(bookingRow).toHaveCount(0);
-        await ledger.getByRole('button', { name: 'DELETED', exact: true }).click();
-        await bookingRow.getByRole('button', { name: /SYNTHETIC SPLIT/ }).click();
-        await supply.getByRole('button', { name: 'RESTORE', exact: true }).click();
-        await expect(supply).toBeHidden();
-        await ledger.getByRole('button', { name: 'DELETED', exact: true }).click();
+        await expect(ledger.getByRole('button', { name: /DELETED|RESTORE/ })).toHaveCount(0);
+        actor = administrator;
+        await page.reload();
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Administration' }).click();
+        const audit = page.getByRole('region', { name: 'Audit Log', exact: true });
+        await audit.getByRole('button', { name: 'DELETED FIXTURES' }).click();
+        const removed = page.getByRole('dialog', { name: 'DELETED FIXTURES', exact: true });
+        await expect(removed.getByRole('status')).toHaveText('1–1 OF 1');
+        await expect(removed.getByRole('button', { name: 'MISSING RECORD' })).toHaveCount(0);
+        await shot('fixture-audit');
+        await removed.getByRole('button', { name: /SYNTHETIC SPLIT/ }).click();
+        const recovery = page.getByRole('dialog', { name: 'DELETED FIXTURE', exact: true });
+        await expect(recovery.getByLabel('Buy price 2')).toBeDisabled();
+        await expect(recovery.getByRole('button', { name: 'SAVE' })).toHaveCount(0);
+        await recovery.getByRole('button', { name: 'RESTORE', exact: true }).click();
+        await expect(recovery).toBeHidden();
+        await expect(removed.getByRole('status')).toHaveText('0 FIXTURES');
+        actor = seller;
+        await page.reload();
+        await openTrading('Fixtures');
         await expect(bookingRow).toContainText('CANCELLED');
         supply = await openEditor();
         await supply.getByRole('button', { name: 'REINSTATE', exact: true }).click();

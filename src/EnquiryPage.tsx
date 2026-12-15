@@ -538,12 +538,18 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
                 .filter((enquiry) => enquiry.status === "draft")
                 .map(queueRecord)}
             </section>
-            {!unreadOnly && <section className="center-queue-confirmed" aria-label="Sent enquiries">
-              <div className="center-queue-divider" role="separator" aria-label="Incoming and confirmed enquiries" />
-              <h3>Sent enquiries</h3>
-              {live && commercial.rows.filter(item => item.status !== 'draft' && !item.fixture).map(sharedRow)}
-              {active.filter(enquiry => enquiry.status !== 'draft').map(queueRecord)}
-            </section>}
+            {!unreadOnly && [false, true].map(postponed => {
+              const label = postponed ? 'Postponed enquiries' : 'Sent enquiries';
+              const rows = live
+                ? commercial.rows.filter(item => item.status !== 'draft' && !item.fixture && (item.outcome === 'postponed') === postponed).map(sharedRow)
+                : active.filter(item => item.status === (postponed ? 'postponed' : 'sent')).map(queueRecord);
+              if (postponed && !rows.length) return null;
+              return <section className="center-queue-confirmed" key={label} aria-label={label}>
+                <div className="center-queue-divider" role="separator" aria-label={postponed ? label : 'Incoming and confirmed enquiries'} />
+                <h3>{label}</h3>
+                {rows}
+              </section>;
+            })}
           </div>
           {live && !unreadOnly && commercial.cursor && <button className="button secondary" disabled={commercial.busy} onClick={() => void commercial.more()}>Load more</button>}
         </section>

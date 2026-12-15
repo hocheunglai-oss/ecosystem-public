@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { X } from 'lucide-react';
 import type {
-  FixtureHistoryItem, FixtureRegisterChange, FixtureRegisterEditor, FixtureRegisterFields, FixtureRegisterLine,
+  FixtureCancellationChange, FixtureHistoryItem, FixtureRegisterChange, FixtureRegisterEditor, FixtureRegisterFields, FixtureRegisterLine,
 } from '../shared/fixtureHistory';
 import { fixtureEtaRange, fixtureEtaTo, fixtureGrades } from '../shared/fixtureWorkflow';
 import { parseProductQuantity } from '../shared/productQuantity';
 import { fixtureApi } from './lib/commercialEnquiryApi';
-import { useSubmission } from './FixtureDialogs';
+import { useFixtureData, useFixtureWrite } from './FixtureDialogs';
 import { Field, Modal } from './ui';
 
 type EditorLine = FixtureRegisterLine & { key: string };
@@ -25,9 +25,7 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
   const [lines, setLines] = useState<EditorLine[]>(() => editor.fields.lines.map(line => ({ ...line, key: crypto.randomUUID() })));
   const [action, setAction] = useState<EditorAction>('update');
   const [reviewed, setReviewed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const submission = useSubmission();
+  const { busy, error, save, clearError } = useFixtureWrite();
   const early = Boolean(fields.eta && fields.eta < fields.date);
   const range = fixtureEtaRange(fields.eta, etaTo);
   const locked = Boolean(item.deleted);
@@ -51,40 +49,37 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
     setReviewed(false);
     setLines(current => current.map(line => line.key === key ? { ...line, ...patch } : line));
   }
-  function stage(next: EditorAction) { setAction(next); setError(''); }
+  function stage(next: EditorAction) { setAction(next); clearError(); }
 
-  async function submit(operation: EditorAction) {
-    if (busy || ((operation === 'update' || operation === 'complete') && (scheduleInvalid ||
-      ((operation === 'complete' || item.status === 'confirmed') && publishingBlocked)))) return;
-    setBusy(true); setError('');
+  function submit(operation: EditorAction) {
     const base = { dataMode: 'live' as const, id: item.id, version: editor.version };
-    try {
-      if (operation === 'cancel' || operation === 'reinstate') {
-        const write = { ...base, action: operation };
-        await fixtureApi.changeCancellation({ ...write, requestId: submission(write) });
-      } else {
-        let write: FixtureRegisterChange;
-        if (operation === 'update' || operation === 'complete') {
-          if (!range) return;
-          write = { ...base, action: operation, fields: { ...fields, ...range, vessel: fields.vessel.trim(),
-            lines: lines.map(({ key: _key, ...line }) => line) }, quantityReviewed: reviewed };
-        } else write = { ...base, action: operation };
-        await fixtureApi.edit({ ...write, requestId: submission(write) });
-      }
-      onChanged(operation); onClose();
-    } catch (failure) {
-      setError((failure as Error).message);
-    } finally { setBusy(false); }
+    let write: FixtureRegisterChange | Extract<FixtureCancellationChange, { version: string }>;
+    if (operation === 'update' || operation === 'complete') {
+      if (!range || scheduleInvalid || (publishing && publishingBlocked)) return;
+      write = { ...base, action: operation, fields: { ...fields, ...range, vessel: fields.vessel.trim(),
+        lines: lines.map(({ key: _key, ...line }) => line) }, quantityReviewed: reviewed };
+    } else write = { ...base, action: operation };
+    void save(write, fixtureApi.edit, () => { onChanged(operation); onClose(); });
   }
 
   const confirmation = action === 'delete' || action === 'cancel';
-  return <Modal title="EDIT FIXTURE" onClose={() => { if (!busy) onClose(); }} wide>
+  return <Modal title={item.deleted ? "DELETED FIXTURE" : "EDIT FIXTURE"} onClose={() => { if (!busy) onClose(); }} wide>
     <form className="fixture-dialog fixture-editor" onSubmit={event => {
       event.preventDefault();
       if (confirmation || locked) return;
-      void submit(editor.canConfirm ? 'complete' : 'update');
+      submit(editor.canConfirm ? 'complete' : 'update');
     }}>
       <fieldset hidden={confirmation} disabled={busy || locked || confirmation}>
+        <dl className="fixture-editor__metadata">
+          <div><dt>SUPPLIER TRADER</dt><dd>{item.supplierTrader}{item.supplierOfficeCode && ` (${item.supplierOfficeCode})`}</dd></div>
+          <div><dt>BUYER TRADER</dt><dd>{item.buyerTrader}{item.buyerOfficeCode && ` (${item.buyerOfficeCode})`}</dd></div>
+          {editor.reference && <div><dt>REFERENCE</dt><dd>{editor.reference}</dd></div>}
+          {status && <div><dt>STATUS</dt><dd className={status === 'PENDING' ? 'badge amber fixture-pending-status' : status === 'CANCELLED' ? 'fixture-cancelled' : undefined}>{status}</dd></div>}
+          {item.cancellation && <>
+            <div><dt>CANCELLED BY</dt><dd>{item.cancellation.by}</dd></div>
+            <div><dt>CANCELLED AT</dt><dd>{hongKongTime.format(new Date(item.cancellation.at))} HKT</dd></div>
+          </>}
+        </dl>
         <div className="fixture-editor__booking">
           <Field label="VESSEL"><input required maxLength={240} aria-label="VESSEL" value={fields.vessel} onChange={event => change({ vessel: event.target.value })} /></Field>
           <Field label="IMO"><input inputMode="numeric" maxLength={7} pattern="[0-9]{7}" aria-label="IMO" value={fields.imo} onChange={event => change({ imo: event.target.value })} /></Field>
@@ -96,16 +91,6 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
           <Field label="ETA TO"><input type="date" aria-label="ETA TO" min={fields.eta ?? undefined} value={etaTo}
             onChange={event => setEtaTo(event.target.value)} /></Field>
         </div>
-        <dl className="fixture-editor__metadata">
-          <div><dt>SUPPLIER TRADER</dt><dd>{item.supplierTrader}{item.supplierOfficeCode && ` (${item.supplierOfficeCode})`}</dd></div>
-          <div><dt>BUYER TRADER</dt><dd>{item.buyerTrader}{item.buyerOfficeCode && ` (${item.buyerOfficeCode})`}</dd></div>
-          {editor.reference && <div><dt>REFERENCE</dt><dd>{editor.reference}</dd></div>}
-          {status && <div><dt>STATUS</dt><dd className={status === 'CANCELLED' ? 'fixture-cancelled' : undefined}>{status}</dd></div>}
-          {item.cancellation && <>
-            <div><dt>CANCELLED BY</dt><dd>{item.cancellation.by}</dd></div>
-            <div><dt>CANCELLED AT</dt><dd>{hongKongTime.format(new Date(item.cancellation.at))} HKT</dd></div>
-          </>}
-        </dl>
         {early && <label className="fixture-dialog__check"><input type="checkbox" checked={fields.etaReviewed}
           onChange={event => change({ etaReviewed: event.target.checked })} /> CONFIRM ETA BEFORE FIXTURE DATE</label>}
         <table className="fixture-editor__lines" aria-label="SUPPLY LINES">
@@ -142,20 +127,22 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
         {unusual && <label className="fixture-dialog__check"><input type="checkbox" checked={reviewed}
           onChange={event => setReviewed(event.target.checked)} /> CONFIRM UNUSUAL QUANTITIES</label>}
       </fieldset>
-      {confirmation && <p>{action === 'delete' ? 'DELETE' : 'CANCEL'} {item.vessel}?</p>}
+      {confirmation && <p>{action === 'delete'
+        ? `DELETE ${item.vessel} FROM FIXTURES? ONLY AN ADMINISTRATOR CAN RESTORE IT FROM THE AUDIT LOG.`
+        : `MARK ${item.vessel} AS CANCELLED? THE RECORD WILL STAY IN FIXTURES.`}</p>}
       {error && <p role="alert" className="record-sheet__error">{error}</p>}
       <footer className="modal-actions">
-        {locked ? <button type="button" className="ui-button ui-button--primary" disabled={busy} onClick={() => void submit('restore')}>RESTORE</button> :
+        {locked ? <button type="button" className="ui-button ui-button--primary" disabled={busy} onClick={() => submit('restore')}>RESTORE</button> :
           confirmation ? <>
             <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={() => stage('update')}>BACK</button>
-            <button type="button" className="ui-button ui-button--danger" disabled={busy} onClick={() => void submit(action)}>
+            <button type="button" className="ui-button ui-button--danger" disabled={busy} onClick={() => submit(action)}>
               {action === 'delete' ? 'CONFIRM DELETE' : 'CONFIRM CANCELLATION'}
             </button>
           </> : <>
-            <button type="button" className="ui-button ui-button--danger" disabled={busy} onClick={() => stage('delete')}>DELETE</button>
-            {editor.canCancel && <button type="button" className="ui-button ui-button--danger" disabled={busy} onClick={() => stage('cancel')}>FIXTURE CANCELLED</button>}
+            <button type="button" className="ui-button ui-button--danger fixture-editor__delete" disabled={busy} onClick={() => stage('delete')}>DELETE FIXTURE</button>
+            {editor.canCancel && <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={() => stage('cancel')}>MARK AS CANCELLED</button>}
             {editor.canReinstate && <button type="button" className="ui-button ui-button--secondary" disabled={busy}
-              onClick={() => void submit('reinstate')}>REINSTATE</button>}
+              onClick={() => submit('reinstate')}>REINSTATE</button>}
             <button className="ui-button ui-button--primary" disabled={busy || scheduleInvalid || (publishing && publishingBlocked)}>
               {editor.canConfirm ? 'CONFIRM' : 'SAVE'}
             </button>
@@ -168,20 +155,13 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
 export default function FixtureEditor({ item, onClose, onChanged }: {
   item: FixtureHistoryItem; onClose: () => void; onChanged: (action: EditorAction) => void;
 }) {
-  const [editor, setEditor] = useState<FixtureRegisterEditor>();
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    void fixtureApi.editor(item.id, controller.signal).then(value => {
-      if (!controller.signal.aborted) setEditor(value);
-    }).catch(failure => { if (!controller.signal.aborted) setError((failure as Error).message); });
-    return () => controller.abort();
-  }, [item.id, attempt]);
+  const { data: editor, error, retry } = useFixtureData(useCallback(async signal => {
+    const value = await fixtureApi.editor(item.id, signal);
+    if (Boolean(value.item.deleted) !== Boolean(item.deleted)) throw new Error('FIXTURE CHANGED. REFRESH AND TRY AGAIN.');
+    return value;
+  }, [item.id, item.deleted]));
   if (editor) return <FixtureEditorForm editor={editor} onClose={onClose} onChanged={onChanged} />;
-  return <Modal title="EDIT FIXTURE" onClose={onClose} wide><div className="fixture-dialog">
-    {error ? <p role="alert">{error} <button type="button" className="ui-button ui-button--secondary" onClick={() => {
-      setError(''); setAttempt(value => value + 1);
-    }}>RETRY</button></p> : <p role="status">LOADING…</p>}
+  return <Modal title={item.deleted ? "DELETED FIXTURE" : "EDIT FIXTURE"} onClose={onClose} wide><div className="fixture-dialog">
+    {error ? <p role="alert">{error} <button type="button" className="ui-button ui-button--secondary" onClick={retry}>RETRY</button></p> : <p role="status">LOADING…</p>}
   </div></Modal>;
 }

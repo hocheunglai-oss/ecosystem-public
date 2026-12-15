@@ -58,5 +58,6 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
     });
   }
   return { rows: enabled ? rows : [], cursor: enabled ? cursor : null, busy, error,
+    remove: (id: string) => setRows(current => current.filter(row => row.id !== id)),
     reload: () => load(), more: () => cursor ? load(cursor) : Promise.resolve(), accept };
 }

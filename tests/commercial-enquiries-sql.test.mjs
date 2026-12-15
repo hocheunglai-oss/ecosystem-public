@@ -45,7 +45,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
    for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261204081500');
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261215040153');
   });
   await t.test('own draft survives new sessions; admin cannot read private details; queue is a strict projection',async()=>{
    await seed();const input=payload();const saved=await mutate(1,input);assert.equal(saved.item.status,'draft');assert.equal(saved.item.revision,1);assert.equal(saved.item.source.rawText,input.source.rawText);assert.equal(saved.item.reference,'ECO-00000001');
@@ -138,6 +138,11 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.equal(booking.status,'pending');
    assert.deepEqual(await write(1,assign),booking);
    assert.equal((await get(1)).items[0].fixture.id,booking.id);
+   for (const i of [0,1,2]) {
+     assert.equal((await get(i,{scope:'workbench'})).items.some(item=>item.id===enquiry.id),false);
+   }
+   assert.equal((await read(1,{id:booking.id})).enquiryId,enquiry.id);
+   assert.equal((await read(2,{id:booking.id})).enquiryId,undefined);
    assert.equal((await get(2,{scope:'singapore'})).items[0].fixture,undefined);
    assert.equal((await list(2)).items[0].vlsfo,'100-200');
    assert.deepEqual(await list(3),{total:0,items:[]});
@@ -209,6 +214,8 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.equal((await change(1,{action:'reinstate',expectedRevision:cancelledDraft.assignment.revision})).assignment.cancelled,false);
    const before = await editor(2);
    assert.equal(before.canConfirm,true);
+   assert.deepEqual(before.suppliers.filter(s=>[supplierA,supplierB].includes(s.id)),
+     [{id:supplierA,name:'SYNTHETIC A'},{id:supplierB,name:'SYNTHETIC B'}]);
    assert.equal(before.canCancel,false);
    await assert.rejects(editor(1),/editing is unavailable/);
    const fields = {...before.fields,etaEnd:'2026-10-26',lines:[{grade:'VLSFO',quantity:'25',supplierId:supplierA,accountId:'sg',price:'510',barging:'1,500',cancelled:false}]};

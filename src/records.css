@@ -79,6 +79,11 @@
 .fixture-history :is(th,td) { height: 28px; min-width: 72px; padding: 3px 8px; }
 .fixture-history :is(th,td):nth-child(4) { min-width: 180px; max-width: 440px; }
 .fixture-history th button[data-filtered="true"], .fixture-history button[aria-pressed="true"] { background: var(--ui-selection); color: var(--ui-ink); }
+.fixture-history .fixture-pending { position: sticky; z-index: 3; background: var(--ui-field); }
+#root .fixture-history .fixture-pending tr:last-child td { border-bottom: 2px solid var(--ui-muted); }
+.fixture-history th { z-index: 4; }
+.fixture-history th.record-sheet__date { z-index: 5; }
+.fixture-history .fixture-stem { font: inherit; }
 .fixture-vessel { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; text-align: left; }
 .fixture-vessel span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .fixture-vessel span + span { flex: none; font-size: var(--ui-text-meta); }
@@ -108,7 +113,7 @@
 @media (max-width: 700px) {
  .fixture-history :is(th,td) { min-height: 44px; padding-block: 0; }
  .fixture-history th.record-sheet__date { left: auto; }
- .fixture-history :is(th button,.fixture-vessel,.fixture-review-vessel a) { min-height: 44px; }
+ .fixture-history :is(th button,.fixture-stem,.fixture-vessel,.fixture-review-vessel a) { min-height: 44px; }
  .fixture-editor__booking { grid-template-columns: repeat(2,minmax(0,1fr)); }
  .fixture-editor__booking .field:first-child { grid-column: 1 / -1; }
  .fixture-editor__lines, .fixture-editor__lines :is(thead,tbody,td) { display: block; }

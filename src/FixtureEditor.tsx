@@ -82,8 +82,7 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
     <form className="fixture-dialog fixture-editor" onSubmit={event => {
       event.preventDefault();
       if (confirmation || locked) return;
-      const pressed = (event.nativeEvent as SubmitEvent).submitter;
-      void submit(pressed instanceof HTMLButtonElement && pressed.value === 'complete' ? 'complete' : 'update');
+      void submit(editor.canConfirm ? 'complete' : 'update');
     }}>
       <fieldset hidden={confirmation} disabled={busy || locked || confirmation}>
         <div className="fixture-editor__booking">
@@ -157,10 +156,9 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
             {editor.canCancel && <button type="button" className="ui-button ui-button--danger" disabled={busy} onClick={() => stage('cancel')}>FIXTURE CANCELLED</button>}
             {editor.canReinstate && <button type="button" className="ui-button ui-button--secondary" disabled={busy}
               onClick={() => void submit('reinstate')}>REINSTATE</button>}
-            <button className={`ui-button ui-button--${editor.canConfirm ? 'secondary' : 'primary'}`}
-              disabled={busy || scheduleInvalid || (item.status === 'confirmed' && publishingBlocked)}>SAVE</button>
-            {editor.canConfirm && <button value="complete" className="ui-button ui-button--primary"
-              disabled={busy || scheduleInvalid || publishingBlocked}>CONFIRM</button>}
+            <button className="ui-button ui-button--primary" disabled={busy || scheduleInvalid || (publishing && publishingBlocked)}>
+              {editor.canConfirm ? 'CONFIRM' : 'SAVE'}
+            </button>
           </>}
       </footer>
     </form>

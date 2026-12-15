@@ -1,15 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { AccessOffice, PreviewRole } from '../shared/access';
+import { roleLabel, type AccessOffice, type PreviewInput, type PreviewRole } from '../shared/access';
 import type { PreviewPerson } from '../shared/personPreview';
 import { accessRequest, useAccess } from './auth';
 import './role-preview.css';
 
-const labels: Record<PreviewRole, string> = {
-  admin: 'Admin', trader: 'Normal trader', 'spc-trader': 'SPC Trader', manager: 'Manager', credit: 'Credit',
-};
-
 export function RolePreview({ pending = false }: { pending?: boolean }) {
-  const access = useAccess();
+  const { preview, realUser, startPreview, startPersonPreview, loadPreviewPeople } = useAccess();
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -17,7 +13,6 @@ export function RolePreview({ pending = false }: { pending?: boolean }) {
   const [selected, setSelected] = useState('');
   const [offices, setOffices] = useState<AccessOffice[]>([]);
   const [office, setOffice] = useState('');
-  const officeId = office || access.preview?.officeId || access.realUser?.officeId || '';
   const container = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const panelId = useId();
@@ -30,30 +25,39 @@ export function RolePreview({ pending = false }: { pending?: boolean }) {
     return () => document.removeEventListener('pointerdown', outside);
   }, [expanded]);
   useEffect(() => {
-    if (!expanded || !access.realUser?.isAdmin) return;
+    if (!expanded || !realUser?.isAdmin) return;
     const controller = new AbortController();
     void accessRequest<{ offices: AccessOffice[] }>('preview/options', undefined, controller.signal).then(result => {
       if (!controller.signal.aborted) setOffices(result.offices.filter(item => item.id !== 'CREDIT'));
     }).catch(() => {});
     return () => controller.abort();
-  }, [expanded, access.realUser?.id, access.realUser?.isAdmin]);
-  if (!access.realUser?.isAdmin) return null;
-  const previewOfficeId = offices.some(item => item.id === officeId) ? officeId : access.realUser.officeId;
-  const roles: PreviewRole[] = ['trader', 'spc-trader', 'manager', 'credit'];
+  }, [expanded, realUser?.id, realUser?.isAdmin]);
+  if (!realUser?.isAdmin) return null;
+  const chosen = office || preview?.officeId;
+  const previewOfficeId = offices.find(item => item.id === chosen)?.id
+    ?? (realUser.officeId === 'CREDIT' ? offices[0]?.id ?? '' : realUser.officeId);
+  const roles: [PreviewRole, string][] = [
+    ['trader', previewOfficeId], ['spc-trader', previewOfficeId], ['manager', previewOfficeId],
+    ['credit', 'CREDIT'], ['manager', 'CREDIT'],
+  ];
+  async function start(input?: PreviewInput) {
+    if (busy || pending) return;
+    setBusy(true); setError('');
+    try {
+      if (input) await startPreview(input);
+      else await startPersonPreview(selected);
+      setExpanded(false);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Preview could not start.'); }
+    finally { setBusy(false); }
+  }
+
   return <section ref={container} className="role-preview-controls" aria-label="View as"
     onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setExpanded(false); toggle.current?.focus(); } }}>
     <button ref={toggle} className="ui-button ui-button--secondary" type="button" aria-expanded={expanded}
       aria-controls={expanded ? panelId : undefined} disabled={busy || pending}
       onClick={() => { setError(''); setPeople(null); setExpanded(value => !value); }}>View as</button>
     {expanded && <div id={panelId} className="role-preview-options" aria-label="Preview roles">
-      {people ? <form className="role-preview-form" onSubmit={async event => {
-        event.preventDefault();
-        if (busy || pending) return;
-        setBusy(true); setError('');
-        try { await access.startPersonPreview(selected); setExpanded(false); }
-        catch (failure) { setError(failure instanceof Error ? failure.message : 'Preview could not start.'); }
-        finally { setBusy(false); }
-      }}>
+      {people ? <form className="role-preview-form" onSubmit={event => { event.preventDefault(); void start(); }}>
         <label>USER<select aria-label="Preview user" value={selected} disabled={busy || pending}
           onChange={event => setSelected(event.target.value)}>
           {people.map(person => <option key={person.id} value={person.id}>{person.name}{person.fictional ? ' (FICTIONAL)' : ''}</option>)}
@@ -68,40 +72,33 @@ export function RolePreview({ pending = false }: { pending?: boolean }) {
       </label>}
       <button type="button" className="ui-button ui-button--secondary" disabled={busy || pending} onClick={async () => {
         setBusy(true); setError('');
-        try { const options = await access.loadPreviewPeople(); setPeople(options); setSelected(options[0]?.id ?? ''); }
+        try { const options = await loadPreviewPeople(); setPeople(options); setSelected(options[0]?.id ?? ''); }
         catch (failure) { setError(failure instanceof Error ? failure.message : 'Users could not be loaded.'); }
         finally { setBusy(false); }
       }}>USER</button>
-      {roles.map(role => <button type="button" className="ui-button ui-button--secondary" key={role}
-        disabled={busy || pending} aria-pressed={access.preview?.role === role}
-        onClick={async () => {
-          if (busy || pending) return;
-          setBusy(true); setError('');
-          try {
-            await access.startPreview({ role, officeId: role === 'credit' ? 'CREDIT' : previewOfficeId });
-            setExpanded(false);
-          } catch (failure) { setError(failure instanceof Error ? failure.message : 'Preview could not start.'); }
-          finally { setBusy(false); }
-        }}>{labels[role]}</button>)}</>}
+      {roles.map(([role, officeId]) => <button type="button" className="ui-button ui-button--secondary" key={roleLabel(role, officeId)}
+        disabled={busy || pending || !officeId}
+        aria-pressed={preview?.role === role && preview.officeId === officeId}
+        onClick={() => start({ role, officeId })}>{roleLabel(role, officeId)}</button>)}</>}
       {error && <p role="alert">{error}</p>}
     </div>}
   </section>;
 }
 
 export function RolePreviewBanner() {
-  const access = useAccess();
+  const { preview, realUser, previewPerson, endPreview } = useAccess();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  if (!access.preview || !access.realUser) return null;
+  if (!preview || !realUser) return null;
   return <aside className="role-preview-banner" role="status" aria-label="Role preview">
-    <div><strong>Preview · Read only</strong><span>{access.previewPerson ? `${access.previewPerson.name}${access.previewPerson.fictional ? ' (FICTIONAL)' : ''} · ` : ''}{labels[access.preview.role]} · {access.preview.officeName}</span></div>
+    <div><strong>Preview · Read only</strong><span>{previewPerson ? `${previewPerson.name}${previewPerson.fictional ? ' (FICTIONAL)' : ''} · ` : ''}{roleLabel(preview.role, preview.officeId)}{preview.officeId !== 'CREDIT' && ` · ${preview.officeName}`}</span></div>
     <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={async () => {
       if (busy) return;
       setBusy(true); setError('');
-      try { await access.endPreview(); }
+      try { await endPreview(); }
       catch (failure) { setError(failure instanceof Error ? failure.message : 'Preview could not end.'); }
       finally { setBusy(false); }
-    }}>{busy ? 'Returning…' : `Back to ${access.realUser.displayName}`}</button>
+    }}>{busy ? 'Returning…' : `Back to ${realUser.displayName}`}</button>
     {error && <p role="alert">{error}</p>}
   </aside>;
 }

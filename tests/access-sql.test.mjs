@@ -397,8 +397,8 @@ test('access SQL against isolated native PostgreSQL', async t => {
     });
     await t.test('every preview role denies direct authenticated writes; only ADMIN may read the directory', async () => {
       await seed();
-      for(const role of ['admin','trader','spc-trader','manager','credit']){
-        await as(0,`select public.eco_set_preview(${literal(role)},${literal(role==='credit'?'CREDIT':'hk')})`);
+      for(const [role,office] of [['admin','hk'],['trader','hk'],['spc-trader','hk'],['manager','hk'],['credit','CREDIT'],['manager','CREDIT']]){
+        await as(0,`select public.eco_set_preview(${literal(role)},${literal(office)})`);
         for(const sql of [update(patch()),'select public.eco_dismiss_password_prompt()','select public.eco_finish_activation()']) await assert.rejects(as(0,sql),/Preview is read only/);
         if(role==='admin')assert.ok(JSON.parse(await as(0,'select public.eco_list_users()')).users.length);else await assert.rejects(as(0,'select public.eco_list_users()'),/Forbidden/);
       }

@@ -53,6 +53,7 @@ import { AccessProvider, useAccess } from './auth';
 import { PhoneChangeRequestsProvider } from './PhoneChangeRequests';
 import { AccessLogin } from './AccessLogin';
 import { PasswordSuggestion } from './PasswordSettings';
+import { roleLabel } from '../shared/access';
 import { RolePreview, RolePreviewBanner } from './RolePreview';
 import Modals from "./Modals";
 import type { ModalSpec, OpenModal } from "./types";
@@ -60,15 +61,6 @@ import { trapDialogFocus } from "./dialogFocus";
 import { useTheme } from "./theme";
 import { ThemeToggle } from './ThemeToggle';
 import { canOpenDevelopmentBrief, workspaceGroups as groups, workspaceTitles, type OpenWorkspace, type WorkspaceNavigationContext } from "./workspaceNavigation";
-
-const roleLabel = (role: string) =>
-  role === "admin"
-    ? "Admin"
-    : role === "manager"
-      ? "Manager"
-      : role === "credit"
-        ? "Credit"
-        : "Trader";
 
 function Logo() {
   return (
@@ -174,7 +166,8 @@ function TraderHud({
   const contributionLabel = contributionIncomplete ? sharedFeedbackStatus === 'loading' ? 'CHECKING' : 'UNAVAILABLE' : contributionTier.label;
   const hats = visibleHatsPreview ? hatsPreviewCounts[visibleHatsPreview] : hatCount(state, actor.id);
   const team = teamForActor(actor);
-  const admin = isAdmin(actor);
+  const role = isAdmin(actor) ? 'admin' : actor.role;
+  const title = role === 'trader' ? 'Trader' : roleLabel(role, actor.officeId);
   const utilityActions = <>
     <InboxMenu onOpen={() => onOpen("enquiry")} target={panelTarget} expanded={accountPanel === "inbox"}
       setExpanded={expanded => setAccountPanel(expanded ? "inbox" : null)} />
@@ -196,7 +189,7 @@ function TraderHud({
       <header className="hud-header">
         <div className="hud-identity">
           <strong>{actor.name.toUpperCase()}</strong>
-          <span>{roleLabel(admin ? 'admin' : actor.role)}{team ? ` · ${team.name}` : ""}</span>
+          <span>{title}{team && !(role === 'manager' && team.id === 'CREDIT') && ` · ${team.name}`}</span>
         </div>
         <div className="hud-header-actions">
           <ProfileMenu key={actor.id} onSignOut={onSignOut} />

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { normalizeAccessPhone, type AccessOffice, type AccessUser, type PhoneChangeRequest } from '../shared/access';
+import { normalizeAccessPhone, roleLabel, type AccessOffice, type AccessUser, type PhoneChangeRequest } from '../shared/access';
 import { accessRequest, useAccess } from './auth';
 import { PhoneChangeRequestQueue, usePhoneChangeRequests } from './PhoneChangeRequests';
 
@@ -7,13 +7,12 @@ type UserDraft = Pick<AccessUser, 'displayName' | 'email' | 'officeId' | 'isAdmi
 type PendingOperation = { kind: 'create'; requestId: string; payload: UserDraft }
   | { kind: 'reset'; requestId: string; payload: { id: string; expectedRevision: number; newPassword: string } }
   | { kind: 'delete'; requestId: string; payload: { id: string; expectedRevision: number } };
-const accessLabels = { isSpcTrader: 'SPC Trader', isManager: 'Manager', isAdmin: 'Admin', isActive: 'Active' } as const;
 const newDraft = (officeId: string): UserDraft => ({ displayName: '', email: '', phone: '', officeId, isAdmin: false, isSpcTrader: false, isManager: false, isActive: true });
 const userDraft = (user: AccessUser): UserDraft => ({ displayName: user.displayName, email: user.email, phone: user.phone ?? '', officeId: user.officeId, isAdmin: user.isAdmin, isSpcTrader: user.isSpcTrader, isManager: user.isManager, isActive: user.isActive });
 const failureMessage = (failure: unknown) => failure instanceof Error ? failure.message : 'Changes could not be saved.';
 
 export default function UsersAccess({ onPendingChange }: { onPendingChange?: (reference: string | null) => void }) {
-  const access = useAccess();
+  const { user: administrator, preview, refresh, signOut } = useAccess();
   const { refresh: refreshPhoneRequests } = usePhoneChangeRequests();
   const passwordRulesId = useId();
   const [users, setUsers] = useState<AccessUser[]>([]);
@@ -43,18 +42,18 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
   const requestId = useRef(crypto.randomUUID());
 
   useEffect(() => {
-    if (!access.user?.isAdmin) return;
+    if (!administrator?.isAdmin) return;
     const controller = new AbortController();
     void accessRequest<{ users: AccessUser[]; offices: AccessOffice[] }>('users', undefined, controller.signal)
       .then(result => { if (!controller.signal.aborted) { setUsers(result.users); setOffices(result.offices); setOfficeId(result.offices[0]?.id ?? ''); } })
       .catch(failure => { if (!controller.signal.aborted) setError(failureMessage(failure)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [access.user?.id, access.user?.isAdmin]);
+  }, [administrator?.id, administrator?.isAdmin]);
 
   const operationReference = pending?.requestId ?? activeRequestId;
   const locked = busy || Boolean(pending);
-  const mutationLocked = locked || Boolean(access.preview);
+  const mutationLocked = locked || Boolean(preview);
   useEffect(() => { onPendingChange?.(operationReference); }, [onPendingChange, operationReference]);
   useEffect(() => () => onPendingChange?.(null), [onPendingChange]);
   useEffect(() => {
@@ -67,7 +66,8 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
     return () => window.removeEventListener('beforeunload', warnBeforeUnload);
   }, [pending]);
 
-  if (!access.user?.isAdmin) return null;
+  if (!administrator?.isAdmin) return null;
+  const administratorId = administrator.id;
 
   function clearCredentials() {
     setPassword(''); setConfirm(''); setAdministratorPassword(''); setPending(null); setCopiedReference(false); requestId.current = crypto.randomUUID();
@@ -115,7 +115,7 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
   }
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (access.preview || inFlight.current || resetting || deleting || conflict || (pending && pending.kind !== 'create')) return;
+    if (preview || inFlight.current || resetting || deleting || conflict || (pending && pending.kind !== 'create')) return;
     const normalizedDraft = { ...draft, phone: normalizeAccessPhone(draft.phone) };
     setDraft(normalizedDraft);
     const operation: PendingOperation | null = creating ? (pending?.kind === 'create' ? pending : { kind: 'create', requestId: requestId.current, payload: normalizedDraft }) : null;
@@ -126,7 +126,7 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
         : await accessRequest<{ user: AccessUser }>('users', { id: selected!.id, expectedRevision: selected!.revision, ...normalizedDraft });
       acceptUser(result.user); setCreating(false); clearCredentials(); setNotice(creating ? 'User added.' : 'Changes saved.');
       void refreshPhoneRequests();
-      if (result.user.id === access.user?.id) await access.refresh();
+      if (result.user.id === administratorId) await refresh();
     } catch (failure) {
       if (operation) operationFailed(failure, operation);
       else { setError(failureMessage(failure)); if ((failure as { status?: number }).status === 409) setConflict(true); }
@@ -134,7 +134,7 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
   }
   async function resetPassword(event: FormEvent) {
     event.preventDefault();
-    if (access.preview || inFlight.current || conflict || !selected || (pending && pending.kind !== 'reset') || !validPassword()) return;
+    if (preview || inFlight.current || conflict || !selected || (pending && pending.kind !== 'reset') || !validPassword()) return;
     const operation: PendingOperation = pending?.kind === 'reset' ? pending : {
       kind: 'reset', requestId: requestId.current, payload: { id: selected.id, expectedRevision: selected.revision, newPassword: password },
     };
@@ -143,13 +143,13 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
       const result = await accessRequest<{ user: AccessUser }>('users/reset-password', { ...operation.payload, administratorPassword, requestId: operation.requestId });
       setUsers(previous => previous.map(user => user.id === result.user.id ? result.user : user));
       setSelected(result.user); clearCredentials(); setResetting(false); setNotice('Password reset.');
-      if (result.user.id === access.user?.id) await access.refresh();
+      if (result.user.id === administratorId) await refresh();
     } catch (failure) { operationFailed(failure, operation); }
     finally { inFlight.current = false; setBusy(false); setActiveRequestId(null); }
   }
   async function deleteUser(event: FormEvent) {
     event.preventDefault();
-    if (access.preview || inFlight.current || conflict || !selected || selected.id === access.user?.id || (pending && pending.kind !== 'delete')) return;
+    if (preview || inFlight.current || conflict || !selected || selected.id === administratorId || (pending && pending.kind !== 'delete')) return;
     const operation: PendingOperation = pending?.kind === 'delete' ? pending : {
       kind: 'delete', requestId: requestId.current, payload: { id: selected.id, expectedRevision: selected.revision },
     };
@@ -181,6 +181,7 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
       setUsers(result.users); setOffices(result.offices);
     }).catch(failure => setError(failureMessage(failure)));
   }
+  const accessLabels = { isSpcTrader: 'SPC Trader', isManager: roleLabel('manager', draft.officeId), isAdmin: 'Admin', isActive: 'Active' };
   const query = search.trim().toLowerCase();
   const filtered = users.filter(user => query
     ? `${user.displayName} ${user.email} ${user.phone ?? ''} ${user.officeName}`.toLowerCase().includes(query)
@@ -188,12 +189,12 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
   const activeUsers = filtered.filter(user => user.isActive);
   const inactiveUsers = filtered.filter(user => !user.isActive);
   const administratorPasswordField = <label>Your administrator password<input type="password" autoComplete="current-password" value={administratorPassword}
-    onChange={event => setAdministratorPassword(event.target.value)} required disabled={busy || Boolean(access.preview)} /></label>;
+    onChange={event => setAdministratorPassword(event.target.value)} required disabled={busy || Boolean(preview)} /></label>;
   const passwordFields = <>
     <label>New password<input type="password" autoComplete="new-password" value={password} onChange={event => editPassword(event.target.value)}
       required minLength={8} pattern="(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9]).{8,}" disabled={mutationLocked} aria-describedby={passwordRulesId} /></label>
     <p className="users-access-hint" id={passwordRulesId}>At least 8 characters, including uppercase and lowercase letters and a number.</p>
-    <label>Confirm password<input type="password" autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} required disabled={busy || Boolean(access.preview)} /></label>
+    <label>Confirm password<input type="password" autoComplete="new-password" value={confirm} onChange={event => setConfirm(event.target.value)} required disabled={busy || Boolean(preview)} /></label>
     {administratorPasswordField}
   </>;
 
@@ -206,7 +207,7 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
           try { await navigator.clipboard.writeText(pending.requestId); setCopiedReference(true); }
           catch { setError('Copy the request reference shown above.'); }
         }}>{copiedReference ? 'Reference copied' : 'Copy reference'}</button>
-        <button type="button" className="button" onClick={async () => { try { await access.signOut(); } catch (failure) { setError(failureMessage(failure)); } }}>Sign out</button>
+        <button type="button" className="button" onClick={async () => { try { await signOut(); } catch (failure) { setError(failureMessage(failure)); } }}>Sign out</button>
       </div>
     </aside> : null;
 
@@ -235,7 +236,7 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
           <button className={selected?.id === user.id ? 'active' : ''}
           aria-pressed={selected?.id === user.id} onClick={() => openUser(user)} disabled={locked}>
           <span className="users-access-identity"><strong>{user.displayName}</strong><small data-email-value>{user.email}</small></span>
-          <span className="users-access-badges">{query && <em>{user.officeName}</em>}{user.isAdmin && <em>Admin</em>}{user.isSpcTrader && <em>SPC Trader</em>}{user.isManager && <em>Manager</em>}
+          <span className="users-access-badges">{query && <em>{user.officeName}</em>}{user.isAdmin && <em>Admin</em>}{user.isSpcTrader && <em>SPC Trader</em>}{user.isManager && <em>{roleLabel('manager', user.officeId)}</em>}
             {!user.isActive && <em className="is-inactive">Inactive</em>}{!user.activated && <em>Pending activation</em>}</span>
         </button></Fragment>)}</div>
       </div>
@@ -251,23 +252,23 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
             {offices.map(office => <option value={office.id} key={office.id}>{office.name}</option>)}</select></span></label>
           <div className="users-access-permissions">{(Object.keys(accessLabels) as (keyof typeof accessLabels)[]).map(key => <label className="access-checkbox" key={key}>
             <input type="checkbox" checked={draft[key]} onChange={event => editDraft(key, event.target.checked)}
-              disabled={mutationLocked || resetting || deleting || (selected?.id === access.user?.id && (key === 'isAdmin' || key === 'isActive'))} />{accessLabels[key]}</label>)}</div>
+              disabled={mutationLocked || resetting || deleting || (selected?.id === administratorId && (key === 'isAdmin' || key === 'isActive'))} />{accessLabels[key]}</label>)}</div>
           {creating && administratorPasswordField}
           {creating && pendingNotice}
-          {!resetting && !deleting && <div className="users-access-actions"><button className="lime-control" type="submit" disabled={busy || conflict || Boolean(access.preview)}>{busy ? 'Saving…' : pending ? 'Retry request' : creating ? 'Add user' : 'Save changes'}</button>
-            {!creating && selected?.id !== access.user?.id && <><button type="button" className="button" disabled={busy || conflict || Boolean(access.preview)} onClick={() => { setResetting(true); setError(''); setNotice(''); clearCredentials(); }}>Reset password</button>
-              <button type="button" className="button danger" disabled={busy || conflict || Boolean(access.preview)} onClick={() => { setDeleting(true); setError(''); setNotice(''); clearCredentials(); }}>Delete user</button></>}
+          {!resetting && !deleting && <div className="users-access-actions"><button className="lime-control" type="submit" disabled={busy || conflict || Boolean(preview)}>{busy ? 'Saving…' : pending ? 'Retry request' : creating ? 'Add user' : 'Save changes'}</button>
+            {!creating && selected?.id !== administratorId && <><button type="button" className="button" disabled={busy || conflict || Boolean(preview)} onClick={() => { setResetting(true); setError(''); setNotice(''); clearCredentials(); }}>Reset password</button>
+              <button type="button" className="button danger" disabled={busy || conflict || Boolean(preview)} onClick={() => { setDeleting(true); setError(''); setNotice(''); clearCredentials(); }}>Delete user</button></>}
           </div>}
         </form>
         {resetting && <form className="users-access-password-reset" aria-label="Reset password" onSubmit={resetPassword}>
           <h3>Reset password</h3>{passwordFields}{pendingNotice}
-          <div className="users-access-actions"><button className="lime-control" type="submit" disabled={busy || conflict || Boolean(access.preview)}>{busy ? 'Resetting…' : pending ? 'Retry request' : 'Reset password'}</button>
+          <div className="users-access-actions"><button className="lime-control" type="submit" disabled={busy || conflict || Boolean(preview)}>{busy ? 'Resetting…' : pending ? 'Retry request' : 'Reset password'}</button>
             <button type="button" className="button" disabled={locked} onClick={() => { setResetting(false); setError(''); clearCredentials(); }}>Cancel</button></div>
         </form>}
         {deleting && selected && <form className="users-access-password-reset users-access-delete" aria-label="Delete user" onSubmit={deleteUser}>
           <h3>Delete {selected.displayName}?</h3>
           {administratorPasswordField}{pendingNotice}
-          <div className="users-access-actions"><button className="button danger" type="submit" disabled={busy || conflict || Boolean(access.preview)}>{busy ? 'Deleting…' : pending ? 'Retry request' : 'Delete user'}</button>
+          <div className="users-access-actions"><button className="button danger" type="submit" disabled={busy || conflict || Boolean(preview)}>{busy ? 'Deleting…' : pending ? 'Retry request' : 'Delete user'}</button>
             <button type="button" className="button secondary" disabled={locked} onClick={() => { setDeleting(false); setError(''); clearCredentials(); }}>Cancel</button></div>
         </form>}
       </aside>}

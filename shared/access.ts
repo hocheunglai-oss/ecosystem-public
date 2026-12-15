@@ -59,6 +59,11 @@ export interface UserPasswordReset {
 }
 
 export type PreviewRole = 'admin' | 'trader' | 'spc-trader' | 'manager' | 'credit';
+const roleLabels = { admin: 'Admin', trader: 'Normal trader', 'spc-trader': 'SPC Trader', manager: 'Manager', credit: 'Credit' };
+export function roleLabel(role: PreviewRole, officeId?: string) {
+  return role === 'manager' && officeId === 'CREDIT' ? 'Credit Manager' : roleLabels[role];
+}
+
 export interface RolePreview { role: PreviewRole; officeId: string; officeName: string; readOnly: true }
 export interface PreviewInput { role: PreviewRole; officeId: string }
 export interface AccessSession { user: AccessUser; effectiveUser: AccessUser; preview: RolePreview | null }

@@ -7,12 +7,18 @@ export interface PreviewPerson extends PreviewInput {
   fictional: boolean;
 }
 
+function personRole(user: AccessUser): PreviewInput['role'] {
+  if (user.officeId === 'CREDIT') return user.isManager ? 'manager' : 'credit';
+  if (user.isAdmin) return 'admin';
+  if (user.isManager) return 'manager';
+  return user.isSpcTrader ? 'spc-trader' : 'trader';
+}
+
 export function personPreviewOptions(users: readonly AccessUser[], administrator: AccessUser): PreviewPerson[] {
   if (!administrator.isAdmin || !administrator.isActive || !administrator.activated) return [];
   return [
     ...users.filter(user => user.isActive && user.activated && user.id !== administrator.id && user.officeId)
-      .map(user => ({ id: user.id, name: user.displayName, fictional: false, officeId: user.officeId,
-        role: user.officeId === 'CREDIT' ? 'credit' as const : user.isAdmin ? 'admin' as const : user.isManager ? 'manager' as const : user.isSpcTrader ? 'spc-trader' as const : 'trader' as const })),
+      .map(user => ({ id: user.id, name: user.displayName, fictional: false, officeId: user.officeId, role: personRole(user) })),
     { id: 'preview-user', name: 'USER', fictional: true, role: 'trader', officeId: administrator.officeId },
     { id: 'gianmichele', name: 'VINCENT', fictional: true, role: 'manager', officeId: administrator.officeId },
   ];

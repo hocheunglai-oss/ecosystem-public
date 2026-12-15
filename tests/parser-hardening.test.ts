@@ -113,6 +113,38 @@ test('delivery dates below a label take precedence over dates in a forwarded mai
   assert.equal(parse(raw.replace('18 – 22 NOV 2026 AGW', 'Singapore 18 NOV 2026\nRotterdam 22 NOV 2026')).eta, '');
 });
 
+test('a blank berth between arrival and sailing does not extend the requested ETA', () => {
+  const raw = source.replace('ETA: 15-17 October', 'ETA:\n\n22-OCT-26\nETB:\n\nETS:\n23-OCT-26') + '\nREMARKS:\nSUPPLY RESTRICTIONS:';
+  const arrival = parse(raw);
+  assert.equal(arrival.eta, '22 oct');
+  assert.equal(arrival.remarks, '');
+  assert.equal(parse(raw.replace('22-OCT-26', '32-OCT-26')).eta, '');
+  assert.equal(formatEnquiryEta(parse(raw.replace('ETS:', 'ETD:')).eta), '22 - 23 OCT');
+  assert.equal(formatEnquiryEta(parse(raw.replace('ETB:', 'ETB: 22 OCT')).eta), '22 - 23 OCT');
+  assert.equal(formatEnquiryEta(parse(raw.replace('ETB:', 'ETB:\nTBA')).eta), '22 - 23 OCT');
+  const forwarded = source.replace('ETA: 15-17 October', 'ETA\n\n13 \u2013 17 NOV 2026 AGW\nETB/C\nBUNKERING CALL');
+  const window = parse('Sent: 30 NOV 2026\n' + forwarded);
+  assert.equal(window.eta, '13 - 17 nov 2026');
+  assert.ok(!window.warnings.some(warning => warning.includes('delivery month')));
+});
+
+test('compact HSFO specifications preserve the order and the separate gas oil quantity', () => {
+  const raw = source.replace('15-17 October', '27TH DEC 2026~6TH JAN 2027 IAGW')
+    .replace('VLSFO: 450 MT', 'Supply quantity\uff1aHSFO380cst 650mt\uff1b\nLSMGO(<0.1%) 45mt.');
+  const order = parse(raw);
+  assert.equal(order.eta, '27 dec 2026 - 6 jan 2027');
+  assert.deepEqual([order.hsfo, order.vlsfo, order.lsmgo], ['650', '', '45']);
+  assert.match(formatEnquiry({ ...order, portName: 'Singapore', buyerName: '' }), /SG 27 DEC - 6 JAN \/ \*HSFO 650 MT\* \/ LSMGO 45 MT$/);
+  for (const value of ['', '-650MT', '650 KL', '650 CBM', '650 KG']) {
+    const held = parse(raw.replace('650mt', value));
+    assert.equal(held.hsfo, '', value);
+    assert.ok(held.warnings.some(warning => /positive|non-MT|HSFO quantity/.test(warning)), value);
+  }
+  const conflict = parse(raw + '\nHSFO380cst 800mt');
+  assert.equal(conflict.hsfo, '');
+  assert.ok(conflict.warnings.some(warning => /Conflicting HSFO/.test(warning)));
+});
+
 test('a delivery range split across lines retains or flags its end date', () => {
   for (const range of ['ETA: 15 OCT 2026\n- 17 OCT 2026', 'ETA: 15 OCT 2026 -\n17 OCT 2026', 'ETA\n15 OCT 2026\n- 17 OCT 2026']) {
     const actual = parse(source.replace('ETA: 15-17 October', range));

@@ -175,6 +175,17 @@ test('AI FIX can recover a supported ETA below its label while ignoring an offer
   const result = await produceSuggestions({ model: 'fixture', extract: async () => ({ fields, evidence, warnings: [] }) }, fixInput({ ...input, rawText }));
   assert.deepEqual(result.suggestions, [{ field: 'eta', value: '18 - 22 nov 2026', evidence: '18 - 22 NOV 2026 AGW' }]);
 });
+test('AI FIX cannot substitute a viscosity or sailing date for the ordered amount and arrival', async () => {
+  const rawText = 'Vessel: ALPHA\nETA: 22 OCT\nETB:\nETS: 23 OCT\nHSFO380cst 650mt\nLSMGO 45mt';
+  const evidence = { ...emptyParserFields(), hsfo: 'HSFO380cst 650mt', lsmgo: 'LSMGO 45mt' };
+  const suggest = (eta: string, hsfo: string) => produceSuggestions({
+    model: 'fixture', extract: async () => ({
+      fields: { ...emptyParserFields(), eta, hsfo, lsmgo: '45' }, evidence: { ...evidence, eta }, warnings: [],
+    }),
+  }, fixInput({ ...input, rawText }));
+  assert.deepEqual((await suggest('23 OCT', '380')).suggestions.map(item => item.field), ['lsmgo']);
+  assert.deepEqual((await suggest('22 OCT', '650')).suggestions.map(item => item.value), ['22 oct', '650', '45']);
+});
 test('test generation and report lineage are explicit and keyset cursors reject malformed boundaries',()=>{
   assert.throws(()=>fixInput({...input,dataMode:'test'}));assert.throws(()=>fixInput({...input,generation:user.id}));assert.equal(fixInput({...input,dataMode:'test',generation:user.id}).generation,user.id);
   const {current,...common}=input;const report={...common,parsed:current,corrected:extraction.fields,notes:'Correction'};assert.equal(reportInput(report).rawText,input.rawText);assert.throws(()=>reportInput({...report,createdBy:user.id}));assert.throws(()=>reportInput({...report,notes:'x'.repeat(2001)}));

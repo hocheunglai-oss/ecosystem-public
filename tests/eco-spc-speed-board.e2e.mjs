@@ -70,8 +70,8 @@ for (const [width, colorScheme] of [
       routeName = 'Buyer Desk';
     const records = [
       record(1, 'TEST FIRST', { delivery: 'manual_review' }),
-      record(2, 'TEST NEXT'),
-      record(3, 'TEST FIRST'),
+      record(2, 'TEST NEXT', { createdAt: '2026-11-19T00:00:00Z' }),
+      record(3, 'TEST FIRST', { createdAt: '2026-11-18T00:00:00Z' }),
       record(4, 'TEST AMENDED', {
         event: 'amend',
         eventRevision: 2,
@@ -79,6 +79,8 @@ for (const [width, colorScheme] of [
         previousText: 'TEST AMENDED (9876543) / SG 8 DEC / VLSFO 75 MT',
       }),
       record(5, 'PREVIOUSLY REMOVED'),
+      ...['stem', 'lost', 'postponed', 'cancelled'].map((status, i) =>
+        record(6 + i, 'TEST ' + status.toUpperCase(), { status, createdAt: '2026-12-05T09:15:00Z' })),
     ];
     await worker.evaluate(
       ({ actor, id }) =>
@@ -160,6 +162,23 @@ for (const [width, colorScheme] of [
     await expect(feed).toContainText('TEST FIRST');
     await expect(row(1)).toContainText('DUPLICATE');
     await expect(row(5)).toHaveCount(0);
+    await expect(feed.locator('.record').first()).toHaveAttribute('data-id', records[0].id);
+    await expect(feed.locator('.outcome')).toHaveText(['S','L','P','C']);
+    await expect(feed.locator('[data-closed="true"] .arrow')).toHaveCount(0);
+    await expect(feed.locator('[data-closed="true"] .pick:disabled')).toHaveCount(4);
+    await expect(row(4).locator('.change-heading')).toHaveText('AMENDED (ETA, VLSFO QUANTITY)');
+    await expect(row(4).locator('.changed')).toHaveText(['9 DEC','90 MT']);
+    const bg = n => row(n).evaluate(el => getComputedStyle(el).backgroundColor);
+    const green = await bg(1);
+    const red = await bg(4);
+    assert.equal(await row(6).evaluate(el => getComputedStyle(el,'::before').borderTopWidth), '2px');
+    await expect(row(1)).toHaveAttribute('data-new','true');
+    await row(1).locator('.pick').click();
+    await expect(row(1)).toHaveAttribute('data-new','false');
+    const blue = await bg(1);
+    await row(1).locator('.pick').click();
+    const seen = await bg(1);
+    assert.equal(new Set([green, red, blue, seen, await bg(6)]).size, 5);
     await board.getByRole('button', { name: 'ADD AS SUPPLIER' }).click();
     await expect(board.locator('#supplier')).toContainText('Test Supplier A');
     await expect(board.locator('#supplier .badge')).toHaveText('3');
@@ -227,7 +246,7 @@ for (const [width, colorScheme] of [
       await expect.poll(() => wa.evaluate(() => window.sent.length)).toBe(2);
       assert.match(
         (await wa.evaluate(() => window.sent))[1].text,
-        /^DATE \/ QUANTITY AMENDED\n.*SG \*9 DEC\* \/ VLSFO \*90 MT\*$/,
+        /^\*AMENDED \(ETA, VLSFO QUANTITY\)\*\n.*SG \*9 DEC\* \/ VLSFO \*90 MT\*$/,
       );
       await row(4).getByRole('button', { name: 'Acknowledge amendment' }).click();
       await expect(row(4)).toHaveAttribute('data-amended', 'false');

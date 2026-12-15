@@ -1,5 +1,5 @@
+import { amendment } from './enquiry.js';
 import {
-  amendment,
   defaultOpening,
   duplicates,
   key,
@@ -199,10 +199,15 @@ async function snapshot(oldToken) {
   if (same) {
     const previous = new Set(items.map((item) => item.id));
     for (const item of next)
-      if (!previous.has(item.id) && !removed.has(item.id) && Date.parse(item.createdAt) > prefs.start)
+      if (open(item) && !previous.has(item.id) && !removed.has(item.id) && Date.parse(item.createdAt) > prefs.start) {
+        if (!dragging) $('feed').scrollTop = 0;
         void notify('new', item);
+      }
   }
-  items = next;
+  items = next.sort((a, b) => {
+    const ongoing = Number(b.status === 'open') - Number(a.status === 'open');
+    return ongoing || Date.parse(b.createdAt) - Date.parse(a.createdAt);
+  });
   token = data.token;
   for (const [id, k] of selected) if (find(id)?.key !== k || !open(find(id))) selected.delete(id);
   $('connection').hidden = true;
@@ -325,6 +330,25 @@ async function act(kind, rows, name) {
     setSendLabel();
   }
 }
+const outcomes = { stem: 'S', lost: 'L', postponed: 'P', cancelled: 'C' };
+
+function leadingControl(item) {
+  if (item.status !== 'open') {
+    const badge = element('span', 'outcome', outcomes[item.status]);
+    badge.setAttribute('aria-hidden', 'true');
+    return badge;
+  }
+  const reply = button('', () => act('reply', [item]), 'arrow', 'Reply to ' + item.buyerTrader);
+  reply.disabled = !item.canReply || !item.text;
+  if (!item.canReply) reply.title = 'BUYER TRADER GROUP UNAVAILABLE';
+  const icon = element('img');
+  icon.src = 'spc-enquiry-chat-button.webp';
+  icon.alt = '';
+  icon.draggable = false;
+  reply.append(icon);
+  return reply;
+}
+
 function renderFeed(focusId) {
   if (!prefs) return;
   const visibleItems = items.filter((item) => !removed.has(item.id));
@@ -337,22 +361,18 @@ function renderFeed(focusId) {
     const amend = isPending(item) && open(item);
     li.dataset.amended = String(amend);
     li.dataset.selected = String(selected.has(item.id));
-    li.dataset.new = String(!prefs.seen.includes(item.id) && Date.parse(item.createdAt) > prefs.start);
-    const reply = button('', () => act('reply', [item]), 'arrow', 'Reply to ' + item.buyerTrader);
-    reply.disabled = !item.canReply || !item.text;
-    if (!item.canReply) reply.title = 'BUYER TRADER GROUP UNAVAILABLE';
-    const icon = element('img');
-    icon.src = 'spc-enquiry-chat-button.webp';
-    icon.alt = '';
-    icon.draggable = false;
-    reply.append(icon);
+    li.dataset.closed = String(item.status !== 'open');
+    li.dataset.new = String(open(item) && !amend && !prefs.seen.includes(item.id));
     const body = element('div', 'record-body');
     const pick = button('', () => select(item), 'pick', 'Select ' + item.text.replaceAll('*', ''));
     pick.setAttribute('aria-pressed', String(selected.has(item.id)));
     pick.disabled = !open(item);
-    const segments = amend
-      ? amendment(item).marked
-      : (item.text || item.vessel || 'ENQUIRY INCOMPLETE').split(/\s+\/\s+/);
+    const change = amend ? amendment(item) : null;
+    if (change) {
+      pick.append(element('strong', 'change-heading', change.heading));
+      pick.setAttribute('aria-label', change.heading + ' ' + pick.getAttribute('aria-label'));
+    }
+    const segments = change?.marked ?? (item.text || item.vessel || 'ENQUIRY INCOMPLETE').split(/\s+\/\s+/);
     segments.forEach((part, index) => {
       if (index) pick.append(' / ');
       const el = element('span', index === 0 ? 'vessel' : '');
@@ -385,9 +405,10 @@ function renderFeed(focusId) {
       );
     body.append(pick, meta);
     const remove = button('×', () => removeRows([item]), 'remove', 'Remove from board');
-    li.append(reply, body, remove);
+    li.append(leadingControl(item), body, remove);
     li.draggable = open(item);
     li.ondragstart = (event) => {
+      if (!open(item)) return event.preventDefault();
       const selection = chosen();
       const grab =
         !isPending(item) && !selection.some(isPending) && selection.length >= 2 ? selection : [item];

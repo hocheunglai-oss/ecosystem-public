@@ -1,6 +1,6 @@
 import { ApiError } from '../auth/validation.ts';
 import { aiParserFieldKeys, emptyParserFields, imoSourceDomains, isAiParserField, isParserFields, PARSER_VERSION, publicImoSource, type ParserFields, type ParserFixResult, type ParserSuggestion } from '../../shared/parserService.ts';
-import { parseEnquiry } from '../../src/lib/parser.ts';
+import { normalizeSuggestedPort, parseEnquiry } from '../../src/lib/parser.ts';
 import { hasEnquiryImo } from '../../shared/commercialEnquiries.ts';
 import { parseProductQuantity } from '../../shared/productQuantity.ts';
 export interface ParserProvider {
@@ -185,7 +185,8 @@ export async function produceSuggestions(provider: ParserProvider, input: { requ
         (sourceChecks.eta && sourceChecks.eta !== validated.eta)) validated.eta = '';
   }
   if (sourceChecks.warnings.some(warning => /Several delivery ports/.test(warning)) ||
-      !includesSourceText(extraction.evidence.portText, fields.portText)) validated.portText = '';
+      !includesSourceText(normalizeSuggestedPort(extraction.evidence.portText), normalizeSuggestedPort(fields.portText))) validated.portText = '';
+  else validated.portText = normalizeSuggestedPort(fields.portText);
   const nonMt = sourceChecks.warnings.some(warning => /non-MT quantity unit/.test(warning));
   for (const key of fuelFields) {
     if (!validated[key]) continue;

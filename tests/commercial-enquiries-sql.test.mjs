@@ -45,7 +45,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
    for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261215040153');
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261215050807');
   });
   await t.test('own draft survives new sessions; admin cannot read private details; queue is a strict projection',async()=>{
    await seed();const input=payload();const saved=await mutate(1,input);assert.equal(saved.item.status,'draft');assert.equal(saved.item.revision,1);assert.equal(saved.item.source.rawText,input.source.rawText);assert.equal(saved.item.reference,'ECO-00000001');
@@ -136,6 +136,10 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    await assert.rejects(write(1,{...assign,etaEnd:'2026-10-19'}),/Invalid ETA range/);
    const booking=await write(1,assign);
    assert.equal(booking.status,'pending');
+   const supplierBoard = JSON.parse(await as(2,'select public.eco_read_supplier_board()'));
+   const assignedItem = supplierBoard.items.find(item=>item.id===enquiry.id);
+   assert.equal(assignedItem.status,'stem');
+   assert.equal(assignedItem.canReply,false);
    assert.deepEqual(await write(1,assign),booking);
    assert.equal((await get(1)).items[0].fixture.id,booking.id);
    for (const i of [0,1,2]) {
@@ -245,7 +249,10 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.deepEqual(finished.fields.lines,canceledEditor.fields.lines);
    await edit(2,{action:'delete',version:finished.version});
    await assert.rejects(read(1,{id:draft.id}),/Fixture not found/);
+   const boardItem = async () => JSON.parse(await as(2,'select public.eco_read_supplier_board()')).items.find(item=>item.id===newEnquiry.id);
+   assert.equal(await boardItem(),undefined);
    await edit(0,{action:'restore',version:(await editor(0)).version});
+   assert.equal((await boardItem()).status,'stem');
    assert.equal((await read(1,{id:draft.id})).lines[0].quantity,25);
    for(const table of ['fixture_bookings','fixture_supply_lines']) {
     assert.equal(await query(`select relrowsecurity from pg_class where oid='eco_private.${table}'::regclass`),'t');
@@ -641,12 +648,27 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     await assert.rejects(as(1,'select public.eco_read_supplier_board()'),/denied/);
     const amendment=(await op('claim')).job;
     assert.equal(amendment.event,'amend');
+    assert.equal(amendment.previous.eta,initial.reviewed.eta);
+    assert.deepEqual(amendment.previous,boardAmend.previous);
     assert.deepEqual(amendment.specialTerms,['COQ REQUIRED']);
     assert.doesNotMatch(JSON.stringify(amendment),/PRIVATE NOTE/);
     await op('reserve',amendment);
     await assert.rejects(decision('cancel',amended),/finish/);
     await op('sent',amendment);
-    const postponed=(await decision('postpone',amended)).item;
+    const updated=(await decision('amend',amended,{source:amended.source,workingText:'REVIEWED SOURCE',
+      reviewed:{...amended.reviewed,eta:'22 OCT'}})).item;
+    const followUp=(await op('claim')).job;
+    assert.equal(followUp.event,'amend');
+    assert.equal(followUp.previous.eta,'21 OCT');
+    assert.equal(followUp.eta,'22 OCT');
+    assert.doesNotMatch(JSON.stringify(followUp),/PRIVATE NOTE|REVIEWED SOURCE/);
+    await op('reserve',followUp);
+    await op('sent',followUp);
+    const postponed=(await decision('postpone',updated)).item;
+    const closed=(await board()).items.find(item=>item.id===postponed.id);
+    assert.equal(closed.status,'postponed');
+    assert.equal(closed.canReply,false);
+    assert.equal((await board('p_reply=>'+lit(postponed.id)+',p_revision=>'+postponed.revision)).group,null);
     assert.equal(postponed.outcome,'postponed');
     const reoffer=(await decision('reoffer',postponed,{source:postponed.source,reviewed:postponed.reviewed})).item;
     assert.equal(reoffer.outcome,undefined);

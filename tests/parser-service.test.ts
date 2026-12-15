@@ -147,6 +147,19 @@ test('AI FIX keeps supported fields and returns exact quotes even when another f
   assert.deepEqual((f.finishes[0] as { result: ParserFixResult }).result, data);
 });
 
+test('AI FIX corrects quoted Singapore typos without assuming a missing port', async () => {
+  for (const [portText, quote, expected] of [
+    ['SINGAPROE', 'SINGAPROE', 'Singapore'], ['Singapore', 'SINGAPO', 'Singapore'],
+    ['Singapore', 'SINGAPORT', ''], ['Singapore', 'BUSAN', ''], ['Singapore', '', ''],
+  ]) {
+    const fields = { ...emptyParserFields(), portText };
+    const evidence = { ...emptyParserFields(), portText: quote };
+    const provider = { model: 'fixture', extract: async () => ({ fields, evidence, warnings: [] }) };
+    const result = await produceSuggestions(provider, fixInput({ ...input, rawText: 'ETA ' + quote + ' ETA 18-29 DEC' }));
+    assert.deepEqual(result.suggestions, expected ? [{ field: 'portText', value: expected, evidence: quote }] : []);
+  }
+});
+
 test('AI FIX checks source date and quantity meaning as well as quote presence', async () => {
   const rawText = 'Vessel: ALPHA\nETA: 16TH–20TH NOV 2026\nVLSFO: 450-500 MT';
   const evidence = { ...emptyParserFields(), eta: '16TH - 20TH NOV 2026', vlsfo: '450-500 MT' };

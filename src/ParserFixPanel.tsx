@@ -5,7 +5,7 @@ import { useAccess } from './auth';
 import { useTestWorkspace } from './TestWorkspace';
 import { parserApi } from './lib/parserApi';
 import './parser-service.css';
-export default function ParserFixPanel({ rawText, current, sourceRevision, canApply, disabled, onApply, onReceipt, onBusyChange }: { rawText: string; current: ParserFields; sourceRevision: string; canApply(item: ParserSuggestion): boolean; disabled: boolean; onReceipt?(attempt: { id: string; raw: string }): void; onBusyChange?(busy: boolean): void; onApply(items: ParserSuggestion[], warnings: string[], requestId: string): void }) {
+export default function ParserFixPanel({ rawText, current, sourceRevision, disabled, onApply, onReceipt, onBusyChange }: { rawText: string; current: ParserFields; sourceRevision: string; disabled: boolean; onReceipt?(attempt: { id: string; raw: string }): void; onBusyChange?(busy: boolean): void; onApply(items: ParserSuggestion[], warnings: string[], requestId: string): void }) {
   const { user, preview } = useAccess();
   const { dataMode, generation } = useTestWorkspace();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -13,7 +13,7 @@ export default function ParserFixPanel({ rawText, current, sourceRevision, canAp
   function updateBusy(value: boolean) { setBusy(value); busyCallback.current?.(value); }
   const request = useRef<{ fingerprint: string; id: string } | null>(null);
   const controller = useRef<AbortController | null>(null), epoch = useRef(0);
-  const scope = { rawText, sourceRevision, dataMode, generation, userId: user?.id, current, disabled, preview, canApply, onApply };
+  const scope = { rawText, sourceRevision, dataMode, generation, userId: user?.id, current, disabled, preview, onApply };
   const latest = useRef(scope);
   latest.current = scope;
   useEffect(() => () => { epoch.current++; controller.current?.abort(); busyCallback.current?.(false); }, []);
@@ -38,7 +38,7 @@ export default function ParserFixPanel({ rawText, current, sourceRevision, canAp
       onReceipt?.({ id: requestId, raw: rawText });
       const target = latest.current;
       if (target.sourceRevision !== sourceRevision || target.disabled || target.preview) return;
-      const items = applicableSuggestions(result, sourceRevision, current, target.current).filter(target.canApply);
+      const items = applicableSuggestions(result, sourceRevision, current, target.current);
       target.onApply(items, result.warnings, requestId);
     } catch (failure) {
       if (!isCurrent()) return;

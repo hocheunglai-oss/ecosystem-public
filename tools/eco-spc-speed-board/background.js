@@ -124,7 +124,7 @@ async function trade(tabId, input) {
     const rows = input.kind === 'open' ? [] : await currentRows(input.account, input.refs);
     let name = input.name;
     if (input.kind === 'reply') {
-      if (rows.length !== 1 || !rows[0].canReply || !rows[0].text) fail('BUYER TRADER GROUP UNAVAILABLE');
+      if (rows.length !== 1 || !open(rows[0]) || !rows[0].canReply) fail('BUYER TRADER GROUP UNAVAILABLE');
       const reply = await read({ reply: rows[0].id, revision: String(rows[0].revision) });
       if (reply.status !== 200 || reply.data?.account !== input.account || !reply.data.group)
         fail('BUYER TRADER GROUP UNAVAILABLE');
@@ -170,7 +170,7 @@ async function trade(tabId, input) {
     if (input.kind === 'open') return { ok: true };
     const reply = input.kind === 'reply';
     const ownerRows = await currentRows(input.account, input.refs);
-    if (!reply && ownerRows.some((item) => !open(item))) fail('ENQUIRY IS CLOSED');
+    if (ownerRows.some((item) => !open(item))) fail('ENQUIRY IS CLOSED');
     if (reply) {
       const route = await read({ reply: rows[0].id, revision: String(rows[0].revision) });
       if (route.status !== 200 || route.data?.account !== input.account || route.data.group !== name)

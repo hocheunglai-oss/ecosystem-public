@@ -342,6 +342,7 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
     .replace(/\bISO\s*8217(?:\s*[:\-]?\s*(?:19|20)\d{2})?\b/gi, ' ')
     .replace(viscosityPattern, ' ')
     .replace(flowRatePattern, ' ')
+    .replace(/\b(HSFO|VLSFO|LSMGO)[ \t]*\n\s*(?=-\s*\d)/gi, '$1 ')
   const spcQuantities = quantitySource === source ? spc : parseSpcEnquiryText(quantitySource)
   const quantitySegments = quantitySource.split(/\n|\s+\/\s+/)
   const quantityLines = quantitySegments.filter(line => /\b(?:quantit(?:y|ies)|qty|qtty|VLSFO|VSLFO|LSMFO|LSFO|HSFO|HFO|IFO|RMK(?:\s*\d{2,3})?|LSMGO|MGO|DMA|DMB|MDO|LSGO)\b/i.test(line))

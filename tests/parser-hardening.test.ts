@@ -135,7 +135,8 @@ test('compact HSFO specifications preserve the order and the separate gas oil qu
   assert.equal(order.eta, '27 dec 2026 - 6 jan 2027');
   assert.deepEqual([order.hsfo, order.vlsfo, order.lsmgo], ['650', '', '45']);
   assert.match(formatEnquiry({ ...order, portName: 'Singapore', buyerName: '' }), /SG 27 DEC - 6 JAN \/ \*HSFO 650 MT\* \/ LSMGO 45 MT$/);
-  for (const value of ['', '-650MT', '650 KL', '650 CBM', '650 KG']) {
+  assert.equal(parse(source.replace('VLSFO: 450 MT', '650 MT HSFO 380 cst')).hsfo, '650');
+  for (const value of ['', '-650MT', '\n-650 MT', '650 KL', '650 CBM', '650 KG', '650 MT/HR']) {
     const held = parse(raw.replace('650mt', value));
     assert.equal(held.hsfo, '', value);
     assert.ok(held.warnings.some(warning => /positive|non-MT|HSFO quantity/.test(warning)), value);

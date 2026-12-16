@@ -2,8 +2,11 @@
 .settings-nav-group { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .settings-nav-group + .settings-nav-group { padding-inline-start: 16px; border-inline-start: 1px solid var(--ui-line); }
 .personal-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 440px)); gap: 16px; max-width: 920px; }
-.personal-settings > section { padding: clamp(14px, 2vw, 22px); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-control); background: var(--ui-surface); }
-.personal-password h2 { font-size: var(--ui-text-section); margin: 0 0 16px; }
+.personal-settings > section { min-width: 0; padding: clamp(14px, 2vw, 22px); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-control); background: var(--ui-surface); }
+.personal-preferences { grid-column: 1 / -1; }
+.personal-preferences > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.personal-preferences .background-choice { max-width: 100%; min-width: 0; }
+.personal-password h2, .personal-preferences h2 { font-size: var(--ui-text-section); margin: 0 0 16px; }
 .personal-password .password-settings { padding: 0; max-width: none; }
 .personal-details {
   min-width: 0;
@@ -27,13 +30,13 @@
 .personal-phone-status strong { font-weight: var(--ui-weight-label); }
 .personal-phone-form { display: grid; gap: 10px; margin-top: 12px; }
 .personal-phone-form label { display: grid; gap: 6px; color: var(--ink); font-size: var(--ui-text-label); font-weight: var(--ui-weight-label); }
-.personal-phone-form input { width: 100%; min-width: 0; min-height: var(--ui-field-height); padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--ui-radius-control); background: var(--ui-control-surface); color: var(--ink); font-family: var(--ui-font); font-size: var(--ui-text-body); }
+.personal-phone-form :is(input,select) { width: 100%; min-width: 0; min-height: var(--ui-field-height); padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--ui-radius-control); background: var(--ui-control-surface); color: var(--ink); font-family: var(--ui-font); font-size: var(--ui-text-body); }
 .personal-phone-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .personal-phone-error { margin-top: 10px; color: var(--ui-danger); font-size: var(--ui-text-body); }
 .personal-phone-error p { margin: 0 0 6px; }
 @media (max-width: 760px) {
   .settings-nav-group + .settings-nav-group { padding-inline-start: 0; border-inline-start: 0; }
-  .personal-settings { grid-template-columns: minmax(0, 1fr); }
+  .personal-settings, .personal-preferences > div { grid-template-columns: minmax(0, 1fr); }
   .personal-phone-actions > button { flex: 1; }
-  .personal-phone-form input { font-size: 16px; }
+  .personal-phone-form :is(input,select) { font-size: 16px; }
 }

@@ -25,7 +25,7 @@ const member = {
 };
 async function mocks(context) {
   const state = { signedIn: false, user: member, unexpected: [], writes: [] };
-  const second = {...member, id: '10000000-0000-4000-8000-000000000002', email: 'Second@example.test', displayName: 'SECOND TRADER', isAdmin: false};
+  const second = {...member, id: '10000000-0000-4000-8000-000000000002', email: 'Second@example.test', displayName: 'SECOND TRADER', officeId: 'USA', officeName: 'USA', isAdmin: false};
   await context.route('**/api/**', route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     if (request.method() !== 'GET') state.writes.push(path);
@@ -348,12 +348,20 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
         await tap(page,toggle(page),width);await expect(page.locator('html')).toHaveAttribute('data-theme','light');
       }
       // Real choices are scoped to each account, including on a shared browser.
+      await openBackgroundSettings(page);
+      const zone = page.getByLabel('Time zone', { exact: true });
+      await zone.selectOption('Asia/Tokyo');
+      await page.getByRole('button', { name: 'Close workspace', exact: true }).click();
       await chooseBackground(page,'watercolour');await ready(page,'watercolour');
       await authenticationNavigation(page,'logout',()=>tap(page,page.getByRole('button',{name:'Sign out',exact:true}),width),false);
       await ready(page,'watercolour');
       await page.getByLabel('Email',{exact:true}).fill('Second@example.test');await page.getByLabel('Password',{exact:true}).fill('Synthetic Password 8');
       await authenticationNavigation(page,'login',()=>tap(page,page.getByRole('button',{name:'Sign in',exact:true}),width));
       await ready(page,'watercolour');
+      await openBackgroundSettings(page);
+      await expect(zone).toHaveValue('');
+      await expect(zone.locator('option:checked')).toHaveText(/Office · New York/i);
+      await page.getByRole('button', { name: 'Close workspace', exact: true }).click();
       await chooseBackground(page,'diffuse');await ready(page,'diffuse');
       await authenticationNavigation(page,'session',()=>page.reload({waitUntil:'domcontentloaded'}));await ready(page,'diffuse');
       await authenticationNavigation(page,'logout',()=>tap(page,page.getByRole('button',{name:'Sign out',exact:true}),width),false);
@@ -361,6 +369,11 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await page.getByLabel('Email',{exact:true}).fill(member.email);await page.getByLabel('Password',{exact:true}).fill('Synthetic Password 8');
       await authenticationNavigation(page,'login',()=>tap(page,page.getByRole('button',{name:'Sign in',exact:true}),width));
       await ready(page,'watercolour');
+      await openBackgroundSettings(page);
+      await expect(zone).toHaveValue('Asia/Tokyo');
+      await zone.selectOption('');
+      await expect(zone.locator('option:checked')).toHaveText(/Office · Hong Kong/i);
+      await page.getByRole('button', { name: 'Close workspace', exact: true }).click();
       assert.deepEqual(await page.evaluate(ids=>ids.map(id=>localStorage.getItem(`ecosystem.background.v2:${id}`)),[member.id,'10000000-0000-4000-8000-000000000002']),['watercolour','diffuse']);
       results.push({engine,width,personalPreferences:true,passed:true,nonAdminCanChoose:true,accountIsolation:true,signedOutDefault:'watercolour'});
       assert.deepEqual([...new Set(media.filter(p=>p.endsWith('.mp4')))].sort(),

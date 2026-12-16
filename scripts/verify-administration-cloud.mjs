@@ -51,7 +51,7 @@ async function verify(){
   }
   const [admin,trader]=contexts;const anonymous=await browser.newContext();await installStagingCookies(anonymous,base);contexts.push(anonymous);
   mark('authentication-and-csrf-boundaries');
-  for(const path of ['feedback','feedback/contributions','feedback/triage','imports','imports/begin','imports/transition','imports/retry','audit','health','system','system-health','system-information']){const response=await get(anonymous,'/api/admin/'+path);assert.equal(response.status(),401);assert.match(response.headers()['cache-control'],/no-store/);}
+  for(const path of ['feedback','feedback/contributions','feedback/triage','feedback/delete','imports','imports/begin','imports/transition','imports/retry','audit','health','system','system-health','system-information']){const response=await get(anonymous,'/api/admin/'+path);assert.equal(response.status(),401);assert.match(response.headers()['cache-control'],/no-store/);}
   for(const path of ['audit','system-health','system-information'])assert.equal((await get(trader,'/api/admin/'+path)).status(),403);
   assert.ok([401,503].includes((await post(anonymous,'/api/monitor/evidence',{})).status()));
   const data={requestId:randomUUID(),title:`CLOUD FIXTURE ${runId}`,description:'SYNTHETIC PRIVATE DESCRIPTION - MUST NOT APPEAR IN AUDIT',category:'issue',pagePath:'/settings'};
@@ -70,6 +70,10 @@ async function verify(){
   const resolved=(await okJson(await post(admin,'/api/admin/feedback/triage',triage))).item;assert.equal(resolved.revision,2);assert.equal(resolved.status,'resolved');
   assert.equal((await okJson(await post(admin,'/api/admin/feedback/triage',triage))).item.revision,2);
   assert.equal((await post(admin,'/api/admin/feedback/triage',{...triage,requestId:randomUUID()})).status(),409);
+  const deletion={requestId:randomUUID(),id:other.id,expectedRevision:other.revision};
+  assert.equal((await post(trader,'/api/admin/feedback/delete',deletion)).status(),403);
+  assert.equal((await okJson(await post(admin,'/api/admin/feedback/delete',deletion))).id,other.id);
+  assert.equal((await okJson(await get(admin,'/api/admin/feedback?scope=mine&search='+runId))).items.length,0);
   const duplicate=(await okJson(await post(trader,'/api/admin/feedback',{...data,requestId:randomUUID(),title:'  '+data.title.toLowerCase()+'  ',description:data.description.toLowerCase()}))).item;records.push({kind:'feedback',id:duplicate.id});save();assert.notEqual(duplicate.id,item.id);
   assert.equal((await okJson(await get(trader,'/api/admin/feedback/contributions'))).count,1);
   assert.equal((await okJson(await get(trader,'/api/admin/feedback/contributions?period=all'))).count,1);
@@ -103,9 +107,9 @@ async function verify(){
   await composer.getByLabel('Page (optional)',{exact:true}).selectOption('enquiry');
   const submission=traderPage.waitForResponse(r=>r.url()===base+'/api/admin/feedback'&&r.request().method()==='POST');
   await composer.getByRole('button',{name:'Submit feedback',exact:true}).click();const uiItem=(await okJson(await submission)).item;records.push({kind:'feedback',id:uiItem.id});save();
-  assert.equal(uiItem.submitterId,identities[1].id);assert.equal(uiItem.pagePath,'/enquiry');await expect(composer.getByRole('status')).toContainText(/Feedback submitted/i);
+  assert.equal(uiItem.submitterId,identities[1].id);assert.equal(uiItem.pagePath,'/enquiry');await expect(traderPage.locator('.feedback-receipt[role=status]')).toContainText(/Feedback submitted/i);
   await traderPage.screenshot({path:output+'/browser-feedback-submitted.png',fullPage:true});
-  await adminPage.getByRole('button',{name:'Settings',exact:true}).click();await adminPage.getByRole('button',{name:'Administration',exact:true}).click();
+  await adminPage.getByRole('button',{name:'Settings',exact:true}).click();await adminPage.getByRole('button',{name:'Feedback',exact:true}).click();
   await adminPage.getByLabel('Search Feedback',{exact:true}).fill(uiItem.title);await adminPage.getByRole('button',{name:new RegExp(uiItem.title)}).click();
   const details=adminPage.getByRole('complementary',{name:'Feedback details',exact:true});await expect(details).toBeVisible();
   await details.getByLabel('Status',{exact:true}).selectOption('resolved');await details.getByLabel('Assigned to',{exact:true}).selectOption(identities[0].id);
@@ -113,7 +117,7 @@ async function verify(){
   const saved=adminPage.waitForResponse(r=>r.url()===base+'/api/admin/feedback/triage'&&r.request().method()==='POST');
   await details.getByRole('button',{name:'Save changes',exact:true}).click();const uiResolved=(await okJson(await saved)).item;assert.equal(uiResolved.status,'resolved');assert.equal(uiResolved.assigneeId,identities[0].id);
   await expect(adminPage.locator('.admin-notice[role=status]')).toContainText(/Feedback updated/i);const resolvedRow=adminPage.getByRole('button',{name:new RegExp(uiItem.title)});await expect(resolvedRow).toBeVisible();await expect(resolvedRow).toContainText(/resolved/i);await expect(adminPage.getByText('Loading feedback…',{exact:true})).toHaveCount(0);await adminPage.screenshot({path:output+'/browser-admin-resolved.png',fullPage:true});
-  await traderPage.locator('.eco-feedback-portal > .tabs').getByRole('button',{name:'My feedback',exact:true}).click();
+  await traderPage.getByRole('region',{name:'My feedback',exact:true}).getByRole('button',{name:'Refresh',exact:true}).click();
   const ownFeedback=traderPage.getByRole('region',{name:'My feedback',exact:true});const ownRow=ownFeedback.locator('article').filter({hasText:uiItem.title});
   await expect(ownRow).toContainText(/resolved/i);await expect(ownRow).toContainText(/Verified shared browser submission and administrator resolution/i);
   await traderPage.setViewportSize({width:390,height:844});await traderPage.screenshot({path:output+'/browser-trader-status-mobile.png',fullPage:true});

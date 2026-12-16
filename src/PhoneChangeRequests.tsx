@@ -1,3 +1,4 @@
+import { useTimeZone } from './displayPreferences';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PhoneChangeRequest } from '../shared/access';
 import { accessRequest, useAccess } from './auth';
@@ -95,14 +96,15 @@ export function usePhoneChangeRequests() {
   return context;
 }
 
-function requestedTime(date: string) {
-  return new Date(date).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+function requestedTime(date: string, timeZone: string) {
+  return new Date(date).toLocaleString('en-GB', { timeZone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
 export function PhoneChangeRequestQueue({ compact = false, disabled = false, onReviewed }: {
   compact?: boolean; disabled?: boolean; onReviewed?: (request: PhoneChangeRequest) => void;
 }) {
   const access = useAccess();
+  const { timeZone } = useTimeZone();
   const { pendingRequests, loading, error, busy, reviewRequest, refresh } = usePhoneChangeRequests();
   const [reviewError, setReviewError] = useState('');
   const [notice, setNotice] = useState('');
@@ -126,7 +128,7 @@ export function PhoneChangeRequestQueue({ compact = false, disabled = false, onR
       <div className="phone-request-person"><strong>{request.displayName}</strong><span>{request.officeName}</span></div>
       {!compact && <span className="phone-request-email" data-email-value>{request.email}</span>}
       <dl><div><dt>Current number</dt><dd>{request.currentPhone || '—'}</dd></div><div><dt>Requested number</dt><dd>{request.requestedPhone}</dd></div></dl>
-      <div className="phone-request-footer"><time dateTime={request.requestedAt}>{requestedTime(request.requestedAt)}</time>
+      <div className="phone-request-footer"><time dateTime={request.requestedAt}>{requestedTime(request.requestedAt, timeZone)}</time>
         <div className="phone-request-actions"><button type="button" className="ui-button" disabled={busy || disabled} onClick={() => void review(request, 'decline')}>Decline</button>
           <button type="button" className="ui-button ui-button--primary" disabled={busy || disabled} onClick={() => void review(request, 'approve')}>Approve</button></div>
       </div>

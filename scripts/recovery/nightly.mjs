@@ -23,7 +23,7 @@ const MAX_DURATION_MS = 45 * 60_000;
 const PRIVATE_MARKER = 'AGE-SECRET-KEY-1';
 const DIAGNOSTIC_PREFIX = 'ECO_BACKUP_DIAGNOSTIC ';
 const DIAGNOSTIC_PHASES = new Set(['CONFIGURATION','RUN_LOCK','DRIVE_TARGET','DRIVE_RECOVERY','NEXTCLOUD_UPLOAD','DATABASE_CAPTURE','STORAGE','ENCRYPTION','DRIVE_UPLOAD','RETENTION','CLEANUP','WORKER']);
-const DIAGNOSTIC_CODES = new Set(['STARTED','COMPLETED','FAILED','TIMEOUT','CANCELLED','CLEANUP_FAILED','AUTHORIZATION_FAILED','OIDC_TOKEN_INVALID','SOURCE_LOCK_LOST','CHECKSUM_MISMATCH', ...DRIVE_BACKUP_DIAGNOSTIC_CODES, ...AUTHORIZATION_DIAGNOSTIC_CODES, ...NEXTCLOUD_DIAGNOSTIC_CODES]);
+const DIAGNOSTIC_CODES = new Set(['STARTED','COMPLETED','FAILED','TIMEOUT','CANCELLED','CLEANUP_FAILED','AUTHORIZATION_FAILED','OIDC_TOKEN_INVALID','SOURCE_LOCK_LOST','SOURCE_ROLE_UNSAFE','CHECKSUM_MISMATCH', ...DRIVE_BACKUP_DIAGNOSTIC_CODES, ...AUTHORIZATION_DIAGNOSTIC_CODES, ...NEXTCLOUD_DIAGNOSTIC_CODES]);
 const authorizationDiagnosticCodes = new Set(AUTHORIZATION_DIAGNOSTIC_CODES);
 
 /** Rebuild exactly three allowlisted scalar fields; never serialize an exception. */
@@ -66,6 +66,7 @@ function diagnosticCode(error) {
     if (authorizationDiagnosticCodes.has(error?.code)) return error.code;
     if (['AUTHORIZATION_RESPONSE_INVALID','DRIVE_AUTH_FAILED','HTTP_401','HTTP_403'].includes(error?.code)) return 'AUTHORIZATION_FAILED';
     if (error?.code === 'OIDC_TOKEN_INVALID') return 'OIDC_TOKEN_INVALID';
+    if (error?.code === 'SOURCE_ROLE_UNSAFE') return 'SOURCE_ROLE_UNSAFE';
     if (['RUN_LOCK_LOST','RUN_LOCK_UNAVAILABLE'].includes(error?.code)) return 'SOURCE_LOCK_LOST';
     if (['INVENTORY_CHECKSUM_MISMATCH','DOWNLOAD_HASH_MISMATCH','STORAGE_CHECKSUM_MISMATCH'].includes(error?.code)) return 'CHECKSUM_MISMATCH';
   } catch {}
@@ -192,7 +193,10 @@ export async function acquireRunLock({ bin, connection, projectRef, expectedSour
     const [row] = await session.rows(`SELECT pg_backend_pid() AS pid,current_user AS role,pg_try_advisory_lock(hashtextextended('eco-nightly:${projectRef}',0)) AS acquired`);
     check(row?.acquired === true && row.role === expectedSourceRole && Number.isInteger(row.pid), 'RUN_LOCK_UNAVAILABLE');
     originalPid = row.pid;
-  } catch { await session.close(); fail('RUN_LOCK_UNAVAILABLE'); }
+  } catch (error) {
+    await session.close();
+    fail(error?.code === 'SOURCE_ROLE_UNSAFE' ? error.code : 'RUN_LOCK_UNAVAILABLE');
+  }
   return {
     async assertAlive() {
       check(!session.ended, 'RUN_LOCK_LOST');

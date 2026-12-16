@@ -79,6 +79,31 @@ test('administration SQL against isolated native PostgreSQL',async t=>{
   assert.equal((await call(0,'eco_list_feedback',queryPage())).items.length,2);assert.equal((await call(0,'eco_list_feedback',queryPage({scope:'mine'}))).items.length,0);
   assert.equal((await call(1,'eco_list_feedback',queryPage({search:'not found'}))).items.length,0);
  });
+ await t.test('profile requests are private, visible to administrators and never credit or change the account',async()=>{
+  await seed();
+  const input=feedback({title:'Request change · Name',description:'Requested name',category:'profile-change'});
+  const item=await call(1,'eco_create_feedback',input);
+  assert.equal((await call(1,'eco_feedback_contributions')).count,0);
+  assert.equal((await call(2,'eco_list_feedback',queryPage())).items.length,0);
+  assert.equal((await call(0,'eco_list_feedback',queryPage())).items[0].id,item.id);
+  assert.equal(await query('select distinct display_name from eco_private.users'),'Person');
+  await assert.rejects(call(1,'eco_create_feedback',{...input,title:'Grant access'}),/Invalid input/);
+ });
+ await t.test('only admins can retire feedback, once, with audit and contribution history intact',async()=>{
+  await seed();
+  const item=await call(1,'eco_create_feedback',feedback());
+  const input={requestId:randomUUID(),id:item.id,expectedRevision:item.revision};
+  await assert.rejects(query('set role anon;select public.eco_delete_feedback(null)'),/permission denied/);
+  await assert.rejects(call(1,'eco_delete_feedback',input),/Forbidden/);
+  await assert.rejects(call(0,'eco_delete_feedback',{...input,expectedRevision:2}),/Revision conflict/);
+  const results=await Promise.all([0,0].map(i=>call(i,'eco_delete_feedback',input)));
+  assert.deepEqual(results,[{id:item.id},{id:item.id}]);
+  for(const i of [0,1]) assert.equal((await call(i,'eco_list_feedback',queryPage())).items.length,0);
+  assert.equal((await call(1,'eco_feedback_contributions')).count,1);
+  assert.equal(await query("select count(*) from eco_private.administration_events where action='feedback-deleted'"),'1');
+  await assert.rejects(call(0,'eco_delete_feedback',{...input,requestId:randomUUID()}),/Revision conflict/);
+  await assert.rejects(call(0,'eco_triage_feedback',{...input,requestId:randomUUID(),expectedRevision:2,status:'in-progress',priority:'normal',assigneeId:null,resolution:''}),/Unknown feedback/);
+ });
  await t.test('admin triage enforces revision, active admin assignee, resolution and one receipt',async()=>{
   await seed();const item=await call(1,'eco_create_feedback',feedback());
   const input={requestId:randomUUID(),id:item.id,expectedRevision:1,status:'in-progress',priority:'high',assigneeId:ids[0],resolution:''};
@@ -91,7 +116,7 @@ test('administration SQL against isolated native PostgreSQL',async t=>{
  });
  await t.test('role preview blocks every write and trader preview hides admin evidence and audit',async()=>{
   await seed();await as(0,"select public.eco_set_preview('trader','hk')");
-  for(const [name,payload] of [['eco_create_feedback',feedback()],['eco_begin_import',begin()],['eco_triage_feedback',{}],['eco_transition_import',{}],['eco_retry_import',{}]]) await assert.rejects(call(0,name,payload),/read.only|Forbidden/i);
+  for(const [name,payload] of [['eco_create_feedback',feedback()],['eco_begin_import',begin()],['eco_triage_feedback',{}],['eco_delete_feedback',{}],['eco_transition_import',{}],['eco_retry_import',{}]]) await assert.rejects(call(0,name,payload),/read.only|Forbidden/i);
   for(const name of ['eco_list_audit','eco_admin_health','eco_admin_evidence'])await assert.rejects(call(0,name,name==='eco_list_audit'?queryPage():undefined),/Forbidden/);
   assert.equal((await call(0,'eco_list_feedback',queryPage())).items.length,0);
  });

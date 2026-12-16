@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { TriangleAlert } from 'lucide-react';
+import { RefreshCw, TriangleAlert } from 'lucide-react';
 import { useAccess } from './auth';
 import { adminApi } from './lib/adminApi';
 import { backupNotice } from './lib/backupAlert';
@@ -55,8 +55,11 @@ export default function BackupAlert({ enabled = true }: { enabled?: boolean }) {
   const notice = backupNotice(result.health);
   if (!notice) return null;
   return <section className="backup-alert" aria-label="Backup alert" role="status" aria-busy={loading}>
-    <div className="backup-alert-heading"><TriangleAlert size={16} aria-hidden="true" /><strong>{notice.title}</strong></div>
+    <div className="backup-alert-heading">
+      <TriangleAlert size={16} aria-hidden="true" /><strong>{notice.title}</strong>
+      <button type="button" className="ui-button ui-button--icon" aria-label="REFRESH" title="REFRESH"
+        disabled={loading} onClick={() => refresh.current()}><RefreshCw size={16} aria-hidden="true" /></button>
+    </div>
     <p>{notice.detail}</p>
-    <button type="button" className="ui-button ui-button--secondary" disabled={loading} onClick={() => refresh.current()}>REFRESH</button>
   </section>;
 }

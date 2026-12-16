@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { acquireRunLock } from './nightly.mjs';
 import { SqlSession, validateConnection, assertSnapshotAlive, capturePostgres, assertReadOnlySourceRole } from './capture-postgres.mjs';
 
 const projectRef = 'abcdefghijklmnopqrst';
@@ -264,6 +265,8 @@ test('native PostgreSQL keeper and readonly role boundaries are enforced', async
     await writer.query('GRANT pg_read_all_data TO eco_backup_reader WITH SET FALSE;');
     await assertReadOnlySourceRole(reader, 'eco_backup_reader');
     await writer.query('GRANT INSERT ON snapshot_fixture TO PUBLIC;');
+    await assert.rejects(acquireRunLock({ bin, connection: { ...connection, PGUSER: 'eco_backup_reader' },
+      projectRef, expectedSourceRole: 'eco_backup_reader' }), { code: 'SOURCE_ROLE_UNSAFE' });
     await assert.rejects(assertReadOnlySourceRole(reader, 'eco_backup_reader'), /isolated read-only/);
     await writer.query('REVOKE INSERT ON snapshot_fixture FROM PUBLIC; CREATE FUNCTION public.synthetic_definer() RETURNS integer LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 $$;');
     await assert.rejects(assertReadOnlySourceRole(reader, 'eco_backup_reader'), /isolated read-only/);

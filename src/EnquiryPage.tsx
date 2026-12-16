@@ -1,3 +1,4 @@
+import { useTimeZone } from './displayPreferences';
 import { deliveryLabel, hasEnquiryImo } from '../shared/commercialEnquiries';
 import { ReleaseNotice, useBuyerCreditAvailable } from './ReleaseGate';
 import { ECO_2_RELEASE_NOTICE } from '../shared/ecoRelease';
@@ -127,8 +128,7 @@ function sentEnquiryText(fields: Omit<Parameters<typeof formatEnquiry>[0], 'buye
   return text.includes('[CONFIRM ') ? fields.vessel : text.replace(/\*([^*]+)\*/g, '$1');
 }
 
-const queueDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Hong_Kong', dateStyle: 'medium' });
-function QueueSummary({ vessel, context, status, stamp, unread }: { vessel: string; context?: string; status?: string; stamp?: string; unread?: boolean }) {
+function QueueSummary({ vessel, context, status, stamp, unread, queueDate }: { queueDate: Intl.DateTimeFormat; vessel: string; context?: string; status?: string; stamp?: string; unread?: boolean }) {
   const updated = stamp && queueDate.format(new Date(stamp));
   return <span className="center-queue-summary" title={[vessel, context, status, updated].filter(Boolean).join(' · ')}>
     <strong>{vessel}</strong>
@@ -148,6 +148,8 @@ export default function EnquiryPage({ open, onOpen, context }: { open: OpenModal
 
 function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: OpenWorkspace; context?: WorkspaceNavigationContext }) {
   const { state, actor, run, notify } = useDemo();
+  const { timeZone } = useTimeZone();
+  const queueDate = useMemo(() => new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'medium' }), [timeZone]);
   const { realUser, preview } = useAccess();
   const { dataMode } = useTestWorkspace();
   const live = dataMode === 'live';
@@ -365,7 +367,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const currentDraft = drafts.current.get(key);
     const name = (isDraft && currentDraft?.savedId === item.id ? currentDraft.fields.vessel : '') || item.vessel || 'Enquiry';
     const text = isDraft ? name : sentEnquiryText({ vessel: name, imo: item.imo, portName: item.port?.portName ?? '', eta: item.eta, products: item.products });
-    const summary = <QueueSummary vessel={text} context={own ? (isDraft ? item.port?.portName : undefined) : item.ownerName}
+    const summary = <QueueSummary queueDate={queueDate} vessel={text} context={own ? (isDraft ? item.port?.portName : undefined) : item.ownerName}
       status={!isDraft || item.outcome ? label : ''} stamp={own ? (isDraft ? item.updatedAt : item.createdAt) : undefined} />;
     return <article key={item.id} className={'center-incoming-row' + (selection.id === item.id || currentDraft?.savedId === item.id ? ' is-selected' : '')}
       data-commercial-id={item.id} data-delivery={item.queue?.delivery}>
@@ -452,7 +454,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
           aria-label={`Open ${enquiry.vessel}`}
           onClick={() => chooseRecord(enquiry.id)}
         >
-          <QueueSummary vessel={text} stamp={enquiry.createdAt}
+          <QueueSummary queueDate={queueDate} vessel={text} stamp={enquiry.createdAt}
             context={isDraft ? state.companies.find(company => company.id === enquiry.buyerId)?.name : undefined}
             status={enquiry.status === 'postponed' ? 'Postponed' : enquiry.status === 'sent' ? 'Confirmed' : ''} />
         </button>
@@ -467,7 +469,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     return <article key={row.id} className={'center-incoming-row' + (selection.id === row.id ? ' is-selected' : '')}
       data-draft-id={draftKey} data-incoming-id={draftKey ? undefined : row.id}>
       <button className="center-incoming-open" aria-label={'Open ' + vessel} onClick={() => void navigate(row)}>
-        <QueueSummary vessel={vessel} context={buyerCreditAvailable ? context : undefined} stamp={stamp} unread={unread} />
+        <QueueSummary queueDate={queueDate} vessel={vessel} context={buyerCreditAvailable ? context : undefined} stamp={stamp} unread={unread} />
       </button>
     </article>;
   }

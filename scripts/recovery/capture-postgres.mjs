@@ -99,7 +99,7 @@ export async function assertReadOnlySourceRole(session, expectedSourceRole) {
     || ['schema_create','table_writes','sequence_writes','app_definers','owned_objects','missing_schema_reads','missing_table_reads','missing_sequence_reads','read_grant_options'].some(key => role[key] !== 0)
     || !Array.isArray(role.memberships) || role.memberships.length !== 1 || role.memberships[0].role !== 'pg_read_all_data'
     || role.memberships[0].admin !== false || role.memberships[0].inherit !== true || role.memberships[0].set !== false) {
-    throw new Error('Source role is not an isolated read-only backup role');
+    throw Object.assign(new Error('Source role is not an isolated read-only backup role'), { code: 'SOURCE_ROLE_UNSAFE' });
   }
 }
 

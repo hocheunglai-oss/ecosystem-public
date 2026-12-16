@@ -21,11 +21,11 @@ function fixture(){
   if(name==='eco_claim_inbox_source')return {...lease,cursor:storedCursor} as T;
   if(name==='eco_resolve_inbox_sender')return {approved:true} as T;
   if(name==='eco_get_inbox_receipt'){const old=receipts.get(String(input.messageId));return (old?{id:old.id,status:'accepted'}:null) as T;}
-  if(name==='eco_ingest_enquiry'){
+  if(name==='eco_ingest_enquiry'||name==='eco_ingest_email_batch'){
    const key=String(input.messageId);const fingerprint=JSON.stringify({...input,leaseToken:null});const old=receipts.get(key);
    if(old&&old.fingerprint!==fingerprint)throw new Error('payload changed');
    const value=old??{id:`60000000-0000-4000-8000-${String(receipts.size+1).padStart(12,'0')}`,fingerprint};receipts.set(key,value);
-   return {id:value.id,status:input.identityVerified===true&&!input.quarantineReason?'accepted':'quarantined',duplicate:Boolean(old)} as T;
+   return {id:value.id,status:input.identityVerified===true&&!input.quarantineReason?'accepted':'quarantined',duplicate:Boolean(old),itemCount:Array.isArray(input.items)?input.items.length:undefined} as T;
   }
   if(name==='eco_checkpoint_inbox_source'){assert.equal(input.expectedCursor,storedCursor);storedCursor=String(input.cursor);return {cursor:storedCursor} as T;}
   return {released:true} as T;
@@ -225,7 +225,7 @@ test('untrusted or unmapped staff gets metadata-only quarantine with no body or 
  }
 });
 
-test('attachments, HTML, blank and oversized UTF8 bodies quarantine without storing content',async()=>{
+test('unsupported attachments, irrelevant HTML, blank and oversized UTF8 bodies quarantine without storing content',async()=>{
  for(const [reason,body]of [['unsupported_attachment','secret attachment'],['unsupported_body','<p>private</p>'],['oversized','🙂'.repeat(5001)],['malformed_message','  ']] as const){
   const f=fixture();if(reason==='unsupported_attachment')f.graph.attachments=async()=>'unsupported';
   f.graph.body=async id=>({id,subject:'private-subject',body:{contentType:reason==='unsupported_body'?'html':'text',content:body}});
@@ -312,7 +312,7 @@ test('complete inline image metadata is allowed within individual, aggregate and
  assert.equal(classifyAttachmentMetadata({value:Array.from({length:5},(_,i)=>inlineImage(`logo-${i}`,{size:512*1024}))}),'unsupported');
 });
 
-test('documents, embedded items, incomplete pages and uncertain attachment metadata remain unsupported',()=>{
+test('inline documents, embedded items, incomplete pages and uncertain attachment metadata remain unsupported',()=>{
  const rejected:Record<string,unknown>[]=[
   {},{value:null},{value:{}},{value:[null]},{value:[[]]},
   {value:[], '@odata.nextLink':'https://graph.microsoft.com/next'},
@@ -384,11 +384,62 @@ test('unsupported or uncertain attachment collections quarantine before body acc
  }
 });
 
-test('non-inline or missing attachment flags remain closed even if an inline-only list is claimed',async()=>{
+test('non-inline or missing attachment flags remain closed without PDF support',async()=>{
  for(const hasAttachments of [true,undefined,'false']){
   const f=fixture();f.graph.metadata=async id=>({...metadata(id),hasAttachments});
   f.graph.attachments=async()=>{throw new Error('Substantive or uncertain flag must not be overridden by another read');};
   const result=await pollEmail(config,f.store,f.graph,{now:clock});assert.equal(result.quarantined,1);assert.ok(!f.graphCalls.includes('body'));
   assert.equal(f.calls.find(c=>c.name==='eco_ingest_enquiry')!.input.quarantineReason,'unsupported_attachment');
  }
+});
+
+test('one HTML delivery checkpoints only its complete batch and a replay avoids all body reads',async()=>{
+ const f=fixture();
+ f.graph.body=async id=>({id,subject:'Request',body:{contentType:'html',content:
+  '<table><tr><td>ALPHA</td><td>SG</td><td>11.Nov</td><td>180</td><td>VLSFO</td></tr>'+
+  '<tr><td>BRAVO</td><td>SPORE</td><td>12.Nov</td><td>40</td><td>MGO 0.1%</td></tr></table>'}});
+ const rpc=f.store.rpc;
+ f.store.rpc=async(name,input)=>name==='eco_ingest_email_batch'?{id:ids.sourceId,duplicate:false,status:'accepted',itemCount:1} as never:rpc(name,input);
+ await assert.rejects(()=>pollEmail(config,f.store,f.graph,{now:clock}),/provider_error/);
+ assert.equal(f.getCursor(),null);
+ f.store.rpc=rpc;
+ assert.equal((await pollEmail(config,f.store,f.graph,{now:clock})).accepted,1);
+ const saved=f.calls.find(c=>c.name==='eco_ingest_email_batch')!.input;
+ assert.equal(saved.rawText,undefined);assert.equal(saved.contentHash,undefined);
+ assert.equal(saved.messageId,'message-1');assert.equal(saved.subject,'Request');
+ assert.deepEqual(saved.items,['VESSEL: ALPHA\nPORT: singapore\nETA: 11.Nov\nVLSFO: 180','VESSEL: BRAVO\nPORT: singapore\nETA: 12.Nov\nMGO 0.1%: 40']);
+ assert.deepEqual(f.calls.find(c=>c.name==='eco_checkpoint_inbox_source')!.input.receiptIds,[f.receipts.get('message-1')!.id]);
+ f.graph.body=async()=>{throw new Error('replayed body');};
+ assert.equal((await pollEmail(config,f.store,f.graph,{now:clock})).duplicates,1);
+});
+
+test('only a bounded collection of non-inline Graph PDFs can be read, from the fixed attachment path',async()=>{
+ const pdf=(id:string,size=500)=>inlineImage(id,{contentType:'application/pdf',isInline:false,size});
+ assert.deepEqual(classifyAttachmentMetadata({value:[pdf('a'),inlineImage(),pdf('b')]}),{pdfIds:['a','b']});
+ for(const value of [[pdf('..')],[pdf('a'),pdf('b'),pdf('c'),pdf('d')],[pdf('a',4194304),pdf('b')],[pdf('a'),inlineImage('b',{isInline:false})]])
+  assert.equal(classifyAttachmentMetadata({value}),'unsupported');
+ const calls:{url:string;init:RequestInit}[]=[];
+ const graph=microsoftGraph(config,async(url,init)=>{
+  calls.push({url:String(url),init:init!});
+  if(calls.length===1)return Response.json({access_token:'fixture',token_type:'Bearer',expires_in:3600});
+  return new Response('12345');
+ },clock,clock()+40000);
+ assert.equal((await graph.pdf!('message-1','a/b=',5)).length,5);
+ assert.ok(calls[1].url.endsWith('/messages/message-1/attachments/a%2Fb%3D/$value'));
+ assert.equal(calls[1].init.redirect,'error');
+ await assert.rejects(graph.pdf!('message-1','a',4),/response_oversized/);
+ await assert.rejects(graph.pdf!('message-1','..',100),/provider_error/);
+});
+
+test('unreadable documents quarantine the whole mail; transient PDF fetch failures retry without checkpoint',async()=>{
+ const f=fixture();
+ f.graph.metadata=async id=>({...metadata(id),hasAttachments:true});
+ f.graph.attachments=async()=>({pdfIds:['one']});
+ f.graph.pdf=async()=>{throw new EmailSyncError('provider_error',300);};
+ await assert.rejects(pollEmail(config,f.store,f.graph,{now:clock}),/provider_error/);
+ assert.equal(f.getCursor(),null);assert.equal(f.receipts.size,0);
+ f.graph.pdf=async()=>Buffer.from('invalid');
+ assert.equal((await pollEmail(config,f.store,f.graph,{now:clock})).quarantined,1);
+ const saved=f.calls.find(c=>c.name==='eco_ingest_enquiry')!.input;
+ assert.equal(saved.quarantineReason,'unsupported_attachment');assert.equal(saved.rawText,'');assert.equal(saved.subject,undefined);
 });

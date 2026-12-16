@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { EMAIL_IDENTITY_NAMESPACE, EMAIL_PROVIDER, EmailSyncError, UUID, type EmailConfig } from './config.ts';
-import { deltaUrl, type GraphApi } from './microsoft.ts';
+import { deltaUrl, MAX_PDF_BYTES, type GraphApi } from './microsoft.ts';
+import { emailHtmlText } from './html.ts';
+import { emailEnquiries } from './enquiries.ts';
+import { extractPdfText } from './pdf.ts';
 
 export interface EmailStore { rpc<T>(name:string,input:Record<string,unknown>):Promise<T> }
 export interface SourceLease {sourceId:string;leaseToken:string;cursor:string|null;cutoverAt:string;leaseExpiresAt:string;provider:string;accountId:string;destinationId:string;identityNamespace:string}
-interface Receipt {id:string;status:'accepted'|'quarantined';duplicate:boolean}
+interface Receipt {id:string;status:'accepted'|'quarantined';duplicate:boolean;itemCount?:number}
 export interface SyncResult {pages:number;accepted:number;quarantined:number;duplicates:number;more:boolean}
 function record(value:unknown):Record<string,unknown> {return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
 function address(value:unknown):string {const raw=record(record(value).emailAddress).address;return typeof raw==='string'&&raw.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(raw)?raw.toLowerCase():'';}
@@ -22,6 +25,42 @@ function messageIdentity(item:unknown):{id:string;receivedAt:string}|null {
   if(typeof value.id!=='string'||!value.id||value.id.length>1024||typeof value.receivedDateTime!=='string'||!Number.isFinite(Date.parse(value.receivedDateTime)))throw new EmailSyncError('provider_error');
   return {id:value.id,receivedAt:new Date(value.receivedDateTime).toISOString()};
 }
+// Only called after both the Exchange provenance and the staff binding are verified.
+async function readMessage(graph: GraphApi, id: string, hasAttachments: unknown) {
+  const unsupported = { quarantineReason: 'unsupported_attachment' };
+  if (typeof hasAttachments !== 'boolean' || (hasAttachments && !graph.pdf)) return unsupported;
+  const parts = await graph.attachments(id);
+  // Graph's attachment flag excludes inline signature images.
+  if (parts === 'unsupported' || (typeof parts === 'object') !== hasAttachments) return unsupported;
+  const response = await graph.body(id);
+  if (response.id !== id) throw new EmailSyncError('provider_error');
+  const body = record(response.body);
+  if (typeof body.content !== 'string' || (body.contentType !== 'text' && body.contentType !== 'html'))
+    return { quarantineReason: 'unsupported_body' };
+  const text = body.contentType === 'html' ? emailHtmlText(body.content) : body.content;
+  if (Buffer.byteLength(text) > 120000) return { quarantineReason: 'oversized' };
+  if ((!text.trim() && !hasAttachments) || /[\p{Cc}\uD800-\uDFFF]/u.test(text.replace(/[\r\n\t]/g, '')))
+    return { quarantineReason: 'malformed_message' };
+  const documents: string[] = [];
+  if (typeof parts === 'object' && graph.pdf) {
+    let remaining = MAX_PDF_BYTES;
+    for (const attachment of parts.pdfIds) {
+      const bytes = await graph.pdf(id, attachment, remaining);
+      remaining -= bytes.byteLength;
+      if (remaining < 0) return unsupported;
+      try { documents.push(await extractPdfText(bytes)); }
+      catch { return unsupported; }
+    }
+  }
+  const subject = typeof response.subject === 'string' && Buffer.byteLength(response.subject) <= 1000 &&
+    !/[\p{Cc}\uD800-\uDFFF]/u.test(response.subject) ? response.subject : undefined;
+  const items = emailEnquiries(text, documents, subject);
+  if (!items.length) return { quarantineReason: Buffer.byteLength(text) > 20000 ? 'oversized' : 'unsupported_body' };
+  const fields = subject ? {subject} : {};
+  if (items.length > 1) return { ...fields, items };
+  return { ...fields, rawText: items[0], contentHash: createHash('sha256').update(items[0]).digest('hex') };
+}
+
 export async function pollEmail(config:EmailConfig,store:EmailStore,graph:GraphApi,options:{now?:()=>number;deadline?:number;requestId?:string}={}):Promise<SyncResult> {
   const now=options.now??Date.now;const deadline=options.deadline??now()+40000;
   const lease=await store.rpc<SourceLease>('eco_claim_inbox_source',{sourceId:config.sourceId,requestId:options.requestId??randomUUID()});
@@ -49,22 +88,13 @@ export async function pollEmail(config:EmailConfig,store:EmailStore,graph:GraphA
           if(sender.verified) {
             const binding=await store.rpc<{approved:boolean}>('eco_resolve_inbox_sender',{sourceId:config.sourceId,leaseToken:lease.leaseToken,senderIdentity:sender.identity,identityNamespace:EMAIL_IDENTITY_NAMESPACE});
             input.identityVerified=binding.approved===true;
-            if(binding.approved===true) {
-              // Graph's hasAttachments excludes inline images; true means substantive attachments.
-              if(metadata.hasAttachments!==false||await graph.attachments(identity.id)==='unsupported')input.quarantineReason='unsupported_attachment';
-              else {
-                const bodyResponse=await graph.body(identity.id);const body=record(bodyResponse.body);
-                if(bodyResponse.id!==identity.id)throw new EmailSyncError('provider_error');
-                if(typeof body.content!=='string'||body.contentType!=='text')input.quarantineReason='unsupported_body';
-                else if(Buffer.byteLength(body.content,'utf8')>20000)input.quarantineReason='oversized';
-                else if(!body.content.trim()||/[\p{Cc}\uD800-\uDFFF]/u.test(body.content.replace(/[\r\n\t]/g,'')))input.quarantineReason='malformed_message';
-                else {input.rawText=body.content;if(typeof bodyResponse.subject==='string'&&Buffer.byteLength(bodyResponse.subject,'utf8')<=1000&&!/[\p{Cc}\uD800-\uDFFF]/u.test(bodyResponse.subject))input.subject=bodyResponse.subject;}
-                if(typeof body.content==='string')input.contentHash=createHash('sha256').update(body.content).digest('hex');
-              }
-            }
+            if(binding.approved===true) Object.assign(input, await readMessage(graph,identity.id,metadata.hasAttachments));
           }
         }catch(error){if(error instanceof EmailSyncError&&['response_oversized','message_unavailable'].includes(error.code))input.quarantineReason=error.code==='response_oversized'?'oversized':'message_unavailable';else throw error;}
-        const receipt=await store.rpc<Receipt>('eco_ingest_enquiry',input);
+        const count=Array.isArray(input.items)?input.items.length:1;
+        if(count>1)delete input.rawText;
+        const receipt=await store.rpc<Receipt>(count>1?'eco_ingest_email_batch':'eco_ingest_enquiry',input);
+        if(count>1&&receipt.itemCount!==count)throw new EmailSyncError('provider_error');
         if(!UUID.test(receipt.id)||!['accepted','quarantined'].includes(receipt.status)||typeof receipt.duplicate!=='boolean')throw new EmailSyncError('provider_error');
         receiptIds.push(receipt.id);if(receipt.duplicate)result.duplicates++;else result[receipt.status]++;
       }

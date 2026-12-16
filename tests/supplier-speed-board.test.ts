@@ -5,6 +5,8 @@ import { amendment } from '../tools/eco-spc-speed-board/enquiry.js';
 import {
   batch,
   duplicates,
+  feedGroups,
+  batchSummary,
   pending,
   supportsBoard,
   verifiedQuote,
@@ -17,6 +19,15 @@ const normal = {
   event: 'created',
   eventRevision: 0,
 };
+test('batch only open rows from a single email, ordered by receipt, keeping repeated vessel names', () => {
+  const group = [3,1,2].map(n => ({...normal,id:'row'+n,batchId:'source',batchPosition:n,
+    text:normal.text.replace('9 DEC',n+' DEC')}));
+  const singles = [{...normal,batchId:'other'}, {...group[0],id:'closed',status:'lost'}];
+  const grouped = feedGroups([...group,...singles]);
+  assert.deepEqual(grouped.map(rows=>rows.map(r=>r.id)),[['row1','row2','row3'],['a'],['closed']]);
+  assert.match(batchSummary(grouped[0]).detail,/VLSFO 3/);
+  assert.equal(feedGroups(group.slice(0,2)).length,2);
+});
 test('open enquiries match by IMO and per-grade quantity, with exact taking priority', () => {
   for (const [label, text] of [
     ['DUP-EXACT', normal.text],

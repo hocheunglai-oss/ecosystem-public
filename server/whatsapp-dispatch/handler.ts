@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { amendment } from '../../tools/eco-spc-speed-board/enquiry.js';
 import { ecoConnections } from '../../config/ecoConnections.ts';
-import { formatSingaporeMessage, type SingaporeEnquiryMessage } from './message.ts';
+import { combinedSingaporeMessage, formatSingaporeMessage, type SingaporeEnquiryMessage } from '../../shared/singaporeMessage.ts';
 import type { AuthConfig } from '../auth/config.ts';
 import type { createAuthGateway } from '../auth/gateway.ts';
 import { ApiError } from '../auth/validation.ts';
@@ -9,6 +9,7 @@ import { ApiError } from '../auth/validation.ts';
 type AccountGateway = Pick<ReturnType<typeof createAuthGateway>, 'authenticatedRpc' | 'cookies'>;
 type DispatchRpc = (args: { p_token_hash: string; p_action: string; p_enquiry?: string; p_claim?: string }) => Promise<unknown>;
 type Delivery = SingaporeEnquiryMessage & {
+  items?: SingaporeEnquiryMessage[];
   previous?: SingaporeEnquiryMessage | null;
   id: string; claimToken: string; groupName: string; reference: string; event?: 'created' | 'amend' | 'reoffer';
 };
@@ -18,6 +19,11 @@ const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 function outgoingText(job: Delivery): string {
   // Limit the device to the reviewed operational fields. The private source,
   // buyer and free-form notes stay private, including when the format is edited.
+  if (job.items !== undefined) {
+    const combined = job.event === 'created' && combinedSingaporeMessage(job.items);
+    if (!combined) throw new ApiError(422, 'Review the delivery details.');
+    return combined;
+  }
   const message = formatSingaporeMessage(job);
   if (!message || !/^ECO-\d{8,}$/.test(job.reference)) throw new ApiError(422, 'Review the delivery details.');
   if (job.event === 'amend') {

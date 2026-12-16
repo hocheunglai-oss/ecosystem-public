@@ -37,7 +37,8 @@ export function credentialFindings(content, environment = {}) {
 }
 
 export async function inspectBuild(directory, budgets, environment = {}) {
-  const metrics = { fileCount: 0, totalBuildBytes: 0, javaScriptGzipBytes: 0, coreJavaScriptGzipBytes: 0, optionalPdfJavaScriptGzipBytes: 0, optionalPdfAssetBytes: 0, cssGzipBytes: 0 };
+  const metrics = { fileCount: 0, totalBuildBytes: 0, javaScriptGzipBytes: 0, coreJavaScriptGzipBytes: 0, startupJavaScriptGzipBytes: 0, optionalPdfJavaScriptGzipBytes: 0, optionalPdfAssetBytes: 0, cssGzipBytes: 0 };
+  const entryHtml = await readFile(join(directory, 'index.html'), 'utf8');
   const findings = [];
   async function walk(current) {
     for (const entry of await readdir(current, { withFileTypes: true })) {
@@ -64,12 +65,23 @@ export async function inspectBuild(directory, budgets, environment = {}) {
         // They remain scanned above and counted in total bytes; the core ceiling
         // stays unchanged instead of being increased for an optional reader.
         if (name.startsWith(pdfPreviewAssetPath) && /^(?:pdf(?:\.worker)?\.min\.mjs|wasm\/(?:jbig2|openjpeg)_nowasm_fallback\.js)$/.test(name.slice(pdfPreviewAssetPath.length))) metrics.optionalPdfJavaScriptGzipBytes += size;
-        else metrics.coreJavaScriptGzipBytes += size;
+        else {
+          metrics.coreJavaScriptGzipBytes += size;
+          // Count unknown chunks and preloaded views against startup as well as the overall ceiling.
+          if (!/^assets\/(EmailBatchDialog|SpcPortStatistics)-[\w-]+\.js$/.test(name) || entryHtml.includes(entry.name))
+            metrics.startupJavaScriptGzipBytes += size;
+        }
       }
       if (extension === '.css') metrics.cssGzipBytes += gzipSync(bytes, { level: 9 }).length;
     }
   }
   await walk(directory);
+  if (budgets.maxStartupJavaScriptGzipBytes !== undefined) {
+    if (!Number.isSafeInteger(budgets.maxStartupJavaScriptGzipBytes) || budgets.maxStartupJavaScriptGzipBytes <= 0)
+      throw new Error('Invalid startup budget');
+    if (metrics.startupJavaScriptGzipBytes > budgets.maxStartupJavaScriptGzipBytes)
+      findings.push({ file: 'dist', rule: 'budget:startupJavaScriptGzipBytes' });
+  }
   if (!(await stat(join(directory, 'index.html'))).isFile()) throw new Error('Missing build entry');
   for (const [metric, limit] of [
     ['coreJavaScriptGzipBytes', 'maxJavaScriptGzipBytes'], ['cssGzipBytes', 'maxCssGzipBytes'], ['totalBuildBytes', 'maxTotalBuildBytes'],

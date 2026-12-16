@@ -79,6 +79,16 @@ test('device claims project verified fields only and stop incomplete jobs before
   assert.doesNotMatch(delivery.message, /ECO-\d|0\.5%/);
   assert.doesNotMatch(delivery.message, /PRIVATE/);
   assert.equal(account.calls.length, 0);
+  const bundle = { ...job, event: 'created', items: [job, { ...job, vessel: 'SECOND SHIP' }] };
+  const together = await handleWhatsAppDispatch(post({ action: 'claim' }, auth), config, account, async () => ({ job: bundle }));
+  assert.equal((await together.json()).job.message, delivery.message + '\n\n' + delivery.message.replace('SYNTHETIC TRADER', 'SECOND SHIP'));
+  const attempts: string[] = [];
+  const blocked = await handleWhatsAppDispatch(post({ action: 'claim' }, auth), config, account, async args => {
+    attempts.push(args.p_action);
+    return { job: { ...bundle, items: [job, { ...job, imo: '' }] } };
+  });
+  assert.deepEqual(await blocked.json(), { job: null });
+  assert.deepEqual(attempts, ['claim', 'failed-before-send']);
   for (const invalid of [{ eta: '10/11' }, { imo: '' }, { vessel: ' ' }, { products: [] }]) {
     const actions: string[] = [];
     const held = await handleWhatsAppDispatch(post({ action: 'claim' }, auth), config, account, async args => {

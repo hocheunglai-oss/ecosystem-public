@@ -47,8 +47,8 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal(await query(`select count(*) from eco_private.${table}`),'0');assert.equal(await query(`select relrowsecurity from pg_class where oid='eco_private.${table}'::regclass`),'t');
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
-   for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry','eco_enquiry_vessel_history'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261216104500');
+   for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry','eco_enquiry_vessel_history','eco_write_email_batch'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261216112635');
   });
   await t.test('own draft survives new sessions; admin cannot read private details; queue is a strict projection',async()=>{
    await seed();const input=payload();const saved=await mutate(1,input);assert.equal(saved.item.status,'draft');assert.equal(saved.item.revision,1);assert.equal(saved.item.source.rawText,input.source.rawText);assert.equal(saved.item.reference,'ECO-00000001');
@@ -629,6 +629,60 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     await assert.rejects(mutate(1,{...input,requestId:randomUUID(),action:'confirm',expectedRevision:closed.item.revision}),/revision conflict/);
   });
 
+  await t.test('email batch: owned, complete, ordered and atomic with a single reserved WhatsApp message', async () => {
+    await seed();
+    const token='c'.repeat(64), batchId=randomUUID(), inbox=[randomUUID(),randomUUID(),randomUUID()];
+    const items=inbox.map((inboxId,i)=>{
+      const p=payload({action:'confirm',source:{rawText:'PRIVATE '+i,parsed:null,parserVersion:null,inboxId}});
+      p.reviewed.vessel='TEST '+i;
+      return p;
+    });
+    const input={action:'confirm-batch',batchId,items,requestId:randomUUID(),dataMode:'live'};
+    const write=(v=input,i=1)=>call(i,'eco_write_email_batch',v);
+    const read=i=>as(i,`select public.eco_get_email_batch(${lit(batchId)})`).then(JSON.parse);
+    const op=(action,job)=>query(`set role service_role;select public.eco_whatsapp_dispatch(${lit(token)},${lit(action)},${job?lit(job.id):'null'},${job?lit(job.claimToken):'null'})`).then(JSON.parse);
+    await query(`insert into eco_private.inbox_messages(id,source_id,provider,account_id,destination_id,provider_message_id,fingerprint,channel,sender_identity,sender_display,owner_id,status,raw_text,received_at,email_batch,batch_position,batch_size)
+      values ${inbox.map((id,i)=>`(${lit(id)},${lit(sourceId)},'fixture','fixture-account','fixture-destination',${lit('mail-'+i)},repeat('b',64),'email','example','Example',${lit(users[1])},'accepted','PRIVATE ${i}',now(),${lit(batchId)},${i+1},3)`).join(',')}`);
+    assert.deepEqual((await read(1)).items.map(row=>row.inboxId),inbox);
+    await assert.rejects(read(0),/outstanding/);
+    await assert.rejects(write(input,0),/not found/);
+    await assert.rejects(write(),/route unavailable/);
+    await query(`insert into eco_private.whatsapp_routes(centre,owner_id,group_name,may_connect,enabled_at) values
+      ('singapore',${lit(users[0])},'Fixture device',true,now()),('singapore',${lit(users[1])},'Fixture destination',false,now())`);
+    await as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(token)})`);
+    for(const partial of [items.slice(0,2),[items[0],items[0],items[2]],[...items].reverse()])
+      await assert.rejects(write({...input,items:partial}),/outstanding/);
+    const saved={...input,action:'save-batch',requestId:randomUUID(),items:items.map(item=>({...item,action:'save',requestId:randomUUID()}))};
+    saved.items[2].reviewed={...saved.items[2].reviewed,imo:''};
+    await write(saved);
+    assert.equal((await read(1)).items[2].record.reviewed.imo,'');
+    for(const item of items)item.expectedRevision=1;
+    const bad=structuredClone(input);bad.items[2].reviewed.imo='';
+    await assert.rejects(write(bad),/seven-digit/);
+    assert.equal((await read(1)).items[0].record.revision,1);
+    assert.deepEqual(await op('claim'),{job:null});
+    const [one,two]=await Promise.all([write(),write()]);
+    assert.deepEqual(one,two);
+    assert.deepEqual(one.ids,items.map(row=>row.id));
+    await assert.rejects(write({...input,requestId:randomUUID()}),/outstanding/);
+    const {job}=await op('claim');
+    assert.deepEqual(job.items.map(i=>i.vessel),items.map(i=>i.reviewed.vessel));
+    assert.doesNotMatch(JSON.stringify(job),/PRIVATE|rawText|buyer|source|remarks|formattedText|warnings/);
+    const board=JSON.parse(await as(2,'select public.eco_read_supplier_board()'));
+    assert.ok(board.items.every(row=>row.batchId===batchId && row.delivery==='claimed'));
+    assert.doesNotMatch(JSON.stringify(board),/PRIVATE|rawText|providerMessageId/);
+    assert.deepEqual(await op('reserve',{...job,id:items[1].id}),{accepted:false});
+    await assert.rejects(mutate(1,{id:items[1].id,action:'cancel',requestId:randomUUID(),dataMode:'live',expectedRevision:2}),/batch delivery/);
+    assert.equal((await op('reserve',job)).accepted,true);
+    assert.equal((await op('reserve',job)).accepted,false);
+    assert.equal((await op('sent',job)).accepted,true);
+    assert.deepEqual(await op('claim'),{job:null});
+    assert.deepEqual((await get(1)).items.map(i=>i.queue.delivery),['sent','sent','sent']);
+    const amendment=structuredClone(items[1]);amendment.reviewed.eta='21 OCT';
+    await mutate(1,{...amendment,requestId:randomUUID(),action:'amend',expectedRevision:2});
+    const next=(await op('claim')).job;
+    assert.equal(next.event,'amend');assert.equal(next.id,items[1].id);assert.equal(next.items,undefined);
+  });
   await t.test('local ECO dispatcher sees only new jobs for enabled routes and holds ambiguous attempts', async () => {
     await seed();
     const credential = 'a'.repeat(64), replacement = 'b'.repeat(64);

@@ -40,6 +40,7 @@ export function deliveryLabel(queue: CommercialQueue): string {
 }
 /** Safe projection used by both lists; never contains source, buyer or private notes. */
 export interface CommercialEnquirySummary {
+  batchId?: string; batchSize?: number; batchPosition?: number;
   id: string; reference: string; ownerId: string; ownerName: string; revision: number;
   status: CommercialEnquiryStatus; vessel: string; imo: string; eta: string;
   products: CommercialProduct[]; port: CommercialPort | null; queue: CommercialQueue | null;
@@ -59,4 +60,10 @@ export type CommercialEnquiryDecision = Pick<CommercialEnquiryMutation, 'id' | '
   ({ action: 'cancel' | 'postpone' | 'confirm-not-sent' } | { action: 'lost'; lostReason: BuyerLostReason });
 export type CommercialDeliveryRetry = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> & { action: 'retry-delivery' };
 export interface CommercialEnquiryMutationResult { requestId: string; item: CommercialEnquiry }
+export interface EmailBatchRow { inboxId: string; rawText: string; receivedAt: string; record: CommercialEnquiry | null }
+export interface EmailBatchWrite {
+  dataMode: 'live'; requestId: string; batchId: string; action: 'save-batch' | 'confirm-batch';
+  items: CommercialEnquiryMutation[];
+}
+export const emailBatchBytes = 2_000_000;
 export type CommercialEnquiryQuery = { dataMode: 'live'; id: string } | { dataMode: 'live'; inboxId: string } | { dataMode: 'live'; scope: CommercialEnquiryScope; limit: number; cursor?: string };

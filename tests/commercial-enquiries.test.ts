@@ -46,6 +46,27 @@ test('vessel lookup uses a scoped read and rejects extra identity, invalid data 
    assert.deepEqual(blocked.calls,[]);
  }
 });
+test('complete owned email batches use one RPC and reject skipped checks before dispatch',async()=>{
+ const batchId=randomUUID(), items=[1,2].map(()=>({...payload(),source:{...payload().source,inboxId:randomUUID()}}));
+ const batch={action:'confirm-batch',dataMode:'live',batchId,requestId:randomUUID(),items};
+ const submit=(body:unknown, f=fixture())=>handleCommercialEnquiries(new Request(url+'?batch='+batchId,post(body)),config,f.gateway);
+ const ok=fixture();
+ assert.equal((await submit(batch,ok)).status,200);
+ assert.deepEqual(ok.calls,[{name:'eco_write_email_batch',args:{p_input:batch}}]);
+ for(const reviewed of [{imo:''},{eta:'33 AUG'},{portId:'port-tokyo'},{products:[]}]) {
+   const f=fixture();
+   const response=await submit({...batch,items:[items[0],{...items[1],reviewed:{...items[1].reviewed,...reviewed}}]},f);
+   assert.equal(response.status,400);
+   assert.deepEqual(f.calls,[]);
+ }
+ assert.equal((await submit({...batch,items:[items[0],items[0]]})).status,400);
+ assert.equal((await submit({...batch,batchId:randomUUID()})).status,400);
+ assert.equal((await submit(batch,fixture(null))).status,401);
+ assert.equal((await submit(batch,fixture(user,{role:'trader',officeId:'hk',officeName:'Hong Kong',readOnly:true}))).status,403);
+ const f=fixture();
+ f.gateway.authenticatedRpc=async<T>()=>({batchId,ownerId:randomUUID(),items:[]} as T);
+ assert.equal((await handleCommercialEnquiries(get('?batch='+batchId),config,f.gateway)).status,404);
+});
 test('commercial reads and writes require active authentication, LIVE and no VIEW AS',async()=>{
  for(const actor of [null,{...user,isActive:false},{...user,activated:false}]){const f=fixture(actor);for(const r of [get(),post(payload())])assert.equal((await handleCommercialEnquiries(r,config,f.gateway)).status,401);assert.deepEqual(f.calls,[]);}
  for(const r of [get('',{'X-Eco-Data-Mode':'test'}),new Request(url),post({...payload(),dataMode:'test'})]){const f=fixture();assert.equal((await handleCommercialEnquiries(r,config,f.gateway)).status,403);assert.deepEqual(f.calls,[]);}

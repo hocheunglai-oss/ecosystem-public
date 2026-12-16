@@ -299,6 +299,9 @@ test('shared LIVE inbox SQL on isolated native PostgreSQL17',async t=>{
    const page=await list(1);
    assert.equal(page.unreadCount,3);
    assert.deepEqual(page.items.map(r=>r.rawText).sort(),[...input.items].sort());
+   assert.ok(page.items[0].batchId);
+   assert.ok(page.items.every(row=>row.batchId===page.items[0].batchId && row.batchSize===3));
+   assert.deepEqual([...page.items].sort((a,b)=>a.batchPosition-b.batchPosition).map(row=>row.rawText),input.items);
    const hash=createHash('sha256').update(input.messageId).digest('hex');
    for(const i of [2,3]){
     const child=await lookup(`eco:email:${hash}:${i}`);

@@ -1,6 +1,8 @@
 import { amendment } from './enquiry.js';
 import {
   batch,
+  batchSummary,
+  feedGroups,
   defaultOpening,
   duplicates,
   key,
@@ -32,6 +34,7 @@ const clock = new Intl.DateTimeFormat('en-GB', {
   minute: '2-digit',
 });
 const selected = new Map();
+const expanded = new Set();
 const removed = new Set();
 const queue = [];
 const removalPrefix = (owner) => 'eco-spc-removed:' + owner + ':';
@@ -82,6 +85,7 @@ function reset(message) {
   dragging = undefined;
   queue.length = 0;
   selected.clear();
+  expanded.clear();
   main.hidden = true;
   removed.clear();
   actionError();
@@ -202,8 +206,11 @@ async function snapshot(oldToken) {
   for (const item of next) if (dismissed[prefix + item.id]) removed.add(item.id);
   if (same) {
     const previous = new Set(items.map((item) => item.id));
+    const notified = new Set();
     for (const item of next)
       if (open(item) && !previous.has(item.id) && !removed.has(item.id) && Date.parse(item.createdAt) > prefs.start) {
+        if (item.batchId && notified.has(item.batchId)) continue;
+        if (item.batchId) notified.add(item.batchId);
         if (!dragging) $('feed').scrollTop = 0;
         void notify('new', item);
       }
@@ -213,7 +220,7 @@ async function snapshot(oldToken) {
     return ongoing || Date.parse(b.createdAt) - Date.parse(a.createdAt);
   });
   token = data.token;
-  for (const [id, k] of selected) if (find(id)?.key !== k || !open(find(id))) selected.delete(id);
+  for (const [id, k] of selected) if (find(id)?.key !== k || removed.has(id) || !open(find(id))) selected.delete(id);
   $('connection').hidden = true;
   main.hidden = false;
   renderFeed();
@@ -381,13 +388,79 @@ function leadingControl(item) {
   return reply;
 }
 
+function startEnquiryDrag(event, li, grab) {
+  beginDrag({ refs: refs(grab) });
+  event.dataTransfer.effectAllowed = 'copy';
+  event.dataTransfer.setData('application/x-eco-board', 'enquiries');
+  for (const row of $('feed').children) {
+    if (grab.some(i => i.id === row.dataset.id || (i.batchId && i.batchId === row.dataset.batch))) row.dataset.dragging = '';
+  }
+  event.dataTransfer.setDragImage(li, Math.min(40, li.offsetWidth), 12);
+}
+
+function batchHeader(members, warnings) {
+  const id = members[0].batchId;
+  const shown = expanded.has(id);
+  const count = members.filter(item => selected.has(item.id)).length;
+  const amendments = members.filter(isPending);
+  const blocked = !!amendments.length || !members.every(open);
+  const header = element('li', 'record batch-row');
+  header.dataset.batch = id;
+  header.dataset.closed = 'false';
+  header.dataset.new = String(members.some(item => !prefs.seen.includes(item.id)));
+  header.dataset.amended = String(!!amendments.length);
+  header.dataset.selected = String(count === members.length);
+  const toggle = button(shown ? '▾' : '▸', () => {
+    if (shown) expanded.delete(id);
+    else expanded.add(id);
+    renderFeed();
+    $('feed').querySelector('[data-batch="' + id + '"] .batch-toggle')?.focus({ preventScroll: true });
+  }, 'batch-toggle', shown ? 'Collapse batch' : 'Expand batch');
+  toggle.setAttribute('aria-expanded', String(shown));
+  const { title, detail } = batchSummary(members);
+  const pick = button('', () => {
+    if (chosen().some(isPending)) selected.clear();
+    for (const item of members) {
+      if (count === members.length) selected.delete(item.id);
+      else selected.set(item.id, item.key);
+      remember(item);
+    }
+    save();
+    renderFeed();
+    $('feed').querySelector('[data-batch="' + id + '"] .pick')?.focus({ preventScroll: true });
+  }, 'pick', 'Select batch ' + title);
+  pick.disabled = blocked;
+  pick.setAttribute('aria-pressed', count === 0 ? 'false' : count === members.length ? 'true' : 'mixed');
+  pick.append(element('strong', 'vessel', title), element('span', 'batch-detail', detail));
+  const meta = element('div', 'meta');
+  if (blocked) meta.append(element('b', 'changed', amendments.length ? 'AMENDED' : 'INCOMPLETE'));
+  for (const label of new Set(members.map(item => warnings.get(item.id)).filter(Boolean)))
+    meta.append(element('b', 'duplicate', label));
+  if (count) meta.append(element('b', '', count + ' SELECTED'));
+  meta.append(element('b', 'trader', members[0].buyerTrader.toUpperCase()), '· ' + clock.format(Date.parse(members[0].createdAt)).toUpperCase());
+  const body = element('div', 'record-body');
+  body.append(pick, meta);
+  header.append(toggle, body);
+  header.draggable = !blocked;
+  header.ondragstart = event => {
+    const extra = chosen().filter(item => item.batchId !== id);
+    if (blocked || extra.some(isPending)) {
+      actionError('SEND AMENDMENTS INDIVIDUALLY');
+      return event.preventDefault();
+    }
+    startEnquiryDrag(event, header, [...members, ...extra]);
+  };
+  header.ondragend = endDrag;
+  return header;
+}
+
 function renderFeed(focusId) {
   if (!prefs || dragging) return;
   const visibleItems = items.filter((item) => !removed.has(item.id));
   const warnings = duplicates(visibleItems);
   const ul = $('feed'),
     scroll = ul.scrollTop;
-  const rows = visibleItems.map((item) => {
+  function recordRow(item) {
     const li = element('li', 'record');
     li.dataset.id = item.id;
     const amend = isPending(item) && open(item);
@@ -447,14 +520,19 @@ function renderFeed(focusId) {
       const selection = chosen();
       const grab =
         !isPending(item) && !selection.some(isPending) && selection.length >= 2 ? selection : [item];
-      beginDrag({ refs: refs(grab) });
-      event.dataTransfer.effectAllowed = 'copy';
-      event.dataTransfer.setData('application/x-eco-board', 'enquiries');
-      for (const row of ul.children) if (grab.some((i) => i.id === row.dataset.id)) row.dataset.dragging = '';
-      event.dataTransfer.setDragImage(li, Math.min(40, li.offsetWidth), 12);
+      startEnquiryDrag(event, li, grab);
     };
     li.ondragend = endDrag;
     return li;
+  }
+  const rows = feedGroups(visibleItems).flatMap(members => {
+    if (members.length === 1) return [recordRow(members[0])];
+    const children = expanded.has(members[0].batchId) ? members : members.filter(isPending);
+    return [batchHeader(members, warnings), ...children.map(item => {
+      const li = recordRow(item);
+      li.classList.add('batch-member');
+      return li;
+    })];
   });
   ul.replaceChildren(...(rows.length ? rows : [element('li', 'empty', 'NO ENQUIRIES')]));
   ul.scrollTop = scroll;

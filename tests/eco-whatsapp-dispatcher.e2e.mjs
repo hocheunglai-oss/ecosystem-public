@@ -11,6 +11,7 @@ const code = 'a'.repeat(43);
 const chromeUrl = 'chrome-extension://synthetic/connect.html';
 const waUrl = 'https://web.whatsapp.com/';
 const job = { id: 'example-job', claimToken: 'example-claim', groupName: group, message: text };
+const bundle = Array.from({length:7},(_,i) => 'TEST VESSEL ' + i + ' (9876543) / SG ' + (10+i) + ' JAN / VLSFO 100 MT').join('\n\n');
 
 const shorter = '*AMENDED*\nTEST MERIDIAN (9876543) / SG 20 - 27 NOV / VLSFO 490 MT';
 function fakeWhatsApp({ duplicate, draft, pending, prior, plain }) {
@@ -48,6 +49,7 @@ const browser = await chromium.launch({ headless: true });
 try {
   for (const [label, options, expected, extra] of [
     ['exact group and fresh acknowledgement', {}, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['seven enquiries, one group message', { bundle }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['shorter amendment with an earlier two-grade message', { prior: shorter+' / LSMGO 210-260 MT' }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['exact prior amendment still requires review', { prior: shorter }, ['heartbeat','claim','review'], { sends: 0 }],
     ['exact prior message with only a time footer', { prior: shorter, plain: true }, ['heartbeat','claim','review'], { sends: 0 }],
@@ -75,7 +77,7 @@ try {
           assert.equal(request.headers.Authorization, 'Bearer '+code);
           const input = JSON.parse(request.body);
           actions.push(input.action);
-          return { ok: true, json: async () => input.action === 'claim' ? { job: options.prior ? { ...job, message: shorter } : job } :
+          return { ok: true, json: async () => input.action === 'claim' ? { job: { ...job, message: options.bundle || (options.prior ? shorter : text) } } :
             input.action === 'reserve' ? { accepted: true, sendWindowMs: 10000 } : { accepted: true } };
         },
         setTimeout: (fn, ms) => setTimeout(fn, Math.max(35,ms/12)), AbortSignal, JSON, URL, performance,
@@ -93,6 +95,7 @@ try {
       const result = await invoke({ type: 'poll' }, whatsapp);
       assert.deepEqual(actions, expected, JSON.stringify(result));
       assert.equal(await page.evaluate(() => window.sends), extra.sends);
+      if (options.bundle) assert.deepEqual((await page.locator('#messages .message-out').textContent()).split(/\n+/), bundle.split(/\n+/));
       assert.equal((await page.locator('#search').innerText()).trim(), '');
       if (extra.draft) assert.equal(await page.locator('#composer').innerText(), extra.draft);
       console.log('PASS dispatcher · ' + label);

@@ -1,6 +1,6 @@
-import { formatEnquiry, reviewEnquiryEta, specialEnquiryRemarks } from '../../src/lib/parser.ts';
-import { hasEnquiryImo, type CommercialProduct } from '../../shared/commercialEnquiries.ts';
-import { parseProductQuantity } from '../../shared/productQuantity.ts';
+import { formatEnquiry, reviewEnquiryEta, specialEnquiryRemarks } from '../src/lib/parser.ts';
+import { hasEnquiryImo, type CommercialProduct } from './commercialEnquiries.ts';
+import { parseProductQuantity } from './productQuantity.ts';
 
 export interface SingaporeEnquiryMessage {
   vessel: string;
@@ -20,4 +20,11 @@ export function formatSingaporeMessage(enquiry: SingaporeEnquiryMessage): string
     portName: 'Singapore', buyerName: '', products: enquiry.products, rmk: enquiry.rmk, vlsfoMaxRemarks: enquiry.viscosity,
     remarks: specialEnquiryRemarks.filter(term => enquiry.specialTerms?.includes(term)).join(' / ') });
   return message.includes('[CONFIRM ') ? '' : message;
+}
+
+export function combinedSingaporeMessage(items: readonly SingaporeEnquiryMessage[]): string {
+  if (!Array.isArray(items) || items.length < 2 || items.length > 60) return '';
+  const parts = items.map(formatSingaporeMessage);
+  const message = parts.join('\n\n');
+  return parts.every(Boolean) && message.length <= 60000 ? message : '';
 }

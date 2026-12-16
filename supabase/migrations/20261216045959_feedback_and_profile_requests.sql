@@ -103,4 +103,4 @@ language sql set search_path='' as $$select eco_private.delete_feedback(p_input)
 revoke all on function eco_private.delete_feedback(jsonb),public.eco_delete_feedback(jsonb) from public,anon,authenticated,service_role;
 grant execute on function eco_private.delete_feedback(jsonb),public.eco_delete_feedback(jsonb) to authenticated;
 
-update eco_private.platform_versions set migration_head='20261216052400' where component='administration';
+update eco_private.platform_versions set migration_head='20261216045959' where component='administration';

@@ -57,7 +57,7 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
       return (scope === 'lost' ? item.outcome === 'lost' : active) ? [item, ...rows] : rows;
     });
   }
-  return { rows: enabled ? rows : [], cursor: enabled ? cursor : null, busy, error,
+  return { rows: enabled ? rows.filter(item => item.ownerId === owner) : [], cursor: enabled ? cursor : null, busy, error,
     remove: (id: string) => setRows(current => current.filter(row => row.id !== id)),
     reload: () => load(), more: () => cursor ? load(cursor) : Promise.resolve(), accept };
 }

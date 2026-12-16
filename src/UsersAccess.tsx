@@ -83,7 +83,7 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
   }
   function editDraft<K extends keyof UserDraft>(key: K, value: UserDraft[K]) {
     if (mutationLocked) return;
-    setDraft(previous => ({ ...previous, [key]: value })); requestId.current = crypto.randomUUID();
+    setNotice(''); setDraft(previous => ({ ...previous, [key]: value })); requestId.current = crypto.randomUUID();
   }
   function editPassword(value: string) {
     if (mutationLocked) return;
@@ -113,10 +113,13 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
     if (!definiteInitialRejection) setPending(operation);
     else if (operation.kind !== 'create' && detail.status === 409) setConflict(true);
   }
+  const normalizedDraft = { ...draft, displayName: draft.displayName.trim(), phone: normalizeAccessPhone(draft.phone) };
+  const changed = creating || Boolean(selected && Object.entries(userDraft(selected)).some(
+    ([key, value]) => normalizedDraft[key as keyof UserDraft] !== value,
+  ));
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (preview || inFlight.current || resetting || deleting || conflict || (pending && pending.kind !== 'create')) return;
-    const normalizedDraft = { ...draft, phone: normalizeAccessPhone(draft.phone) };
+    if (!changed || preview || inFlight.current || resetting || deleting || conflict || (pending && pending.kind !== 'create')) return;
     setDraft(normalizedDraft);
     const operation: PendingOperation | null = creating ? (pending?.kind === 'create' ? pending : { kind: 'create', requestId: requestId.current, payload: normalizedDraft }) : null;
     inFlight.current = true; setBusy(true); setError(''); setNotice(''); setActiveRequestId(operation?.requestId ?? null);
@@ -228,7 +231,7 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
     <div className={`users-access-layout${selected || creating ? ' has-editor' : ''}`}>
       <nav aria-label="Offices" className="users-access-offices">{offices.map(office => <button key={office.id} className={!query && officeId === office.id ? 'active' : ''}
         aria-pressed={!query && officeId === office.id} onClick={() => { setOfficeId(office.id); setSearch(''); closeEditor(); setNotice(''); }} disabled={locked}>
-        <span>{office.name}</span><span>{users.filter(user => user.officeId === office.id).length}</span></button>)}</nav>
+        <span>{office.name}</span><span>{users.filter(user => user.officeId === office.id && user.isActive).length}</span></button>)}</nav>
       <div className="users-access-directory">
         {loading ? <p className="users-access-empty" role="status">Loading users…</p> : !filtered.length && <p className="users-access-empty">No users found.</p>}
         <div className="users-access-list">{[...activeUsers, ...inactiveUsers].map((user, index) => <Fragment key={user.id}>
@@ -255,7 +258,7 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
               disabled={mutationLocked || resetting || deleting || (selected?.id === administratorId && (key === 'isAdmin' || key === 'isActive'))} />{accessLabels[key]}</label>)}</div>
           {creating && administratorPasswordField}
           {creating && pendingNotice}
-          {!resetting && !deleting && <div className="users-access-actions"><button className="lime-control" type="submit" disabled={busy || conflict || Boolean(preview)}>{busy ? 'Saving…' : pending ? 'Retry request' : creating ? 'Add user' : 'Save changes'}</button>
+          {!resetting && !deleting && <div className="users-access-actions"><button className="lime-control" type="submit" disabled={!changed || busy || conflict || Boolean(preview)}>{busy ? 'Saving…' : pending ? 'Retry request' : creating ? 'Add user' : 'Save changes'}</button>
             {!creating && selected?.id !== administratorId && <><button type="button" className="button" disabled={busy || conflict || Boolean(preview)} onClick={() => { setResetting(true); setError(''); setNotice(''); clearCredentials(); }}>Reset password</button>
               <button type="button" className="button danger" disabled={busy || conflict || Boolean(preview)} onClick={() => { setDeleting(true); setError(''); setNotice(''); clearCredentials(); }}>Delete user</button></>}
           </div>}

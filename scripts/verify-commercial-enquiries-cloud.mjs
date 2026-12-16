@@ -258,18 +258,22 @@ async function verify() {
     await result(await post(owner, '/api/enquiries/records', { ...confirm, action: 'save', requestId: randomUUID(), expectedRevision: confirmed.item.revision }), 409);
     await result(await get(other, '?scope=singapore&limit=25'), 403);
     for (const ctx of [spc, admin]) {
-      const page = await result(await get(ctx, '?scope=singapore&limit=25'));
-      const queued = page.items.find(item => item.id === draft.id); assert.ok(queued);
-      const serialized = JSON.stringify(queued);
-      assert.ok(serialized.includes('awaiting_connection'));
-      for (const excluded of ['SYNTHETIC PRIVATE BUYER', 'SYNTHETIC PRIVATE REMARK', '"rawText"', '"source"', '"formattedText"', '"buyerText"']) assert.ok(!serialized.includes(excluded), 'Shared queue must exclude private source/commercial content.');
+      for (const scope of ['workbench','singapore']) {
+        const page = await result(await get(ctx, '?scope='+scope+'&limit=25'));
+        assert.ok(!page.items.some(item=>item.id===draft.id));
+      }
     }
+    const page = await result(await get(owner, '?scope=workbench&limit=25'));
+    const queued = page.items.find(item => item.id === draft.id); assert.ok(queued);
+    const serialized = JSON.stringify(queued);
+    assert.ok(serialized.includes('awaiting_connection'));
+    for (const excluded of ['SYNTHETIC PRIVATE BUYER', 'SYNTHETIC PRIVATE REMARK', '"rawText"', '"source"', '"formattedText"', '"buyerText"']) assert.ok(!serialized.includes(excluded), 'List must exclude private source/commercial content.');
     const nonSg = input('ROTTERDAM', { action: 'confirm' }); nonSg.reviewed.portId = 'port-rotterdam';
     const nonSgResult = await result(await post(owner, '/api/enquiries/records', nonSg)); assert.equal(nonSgResult.item.status, 'confirmed');
-    assert.ok(!(await result(await get(spc, '?scope=singapore&limit=25'))).items.some(item => item.id === nonSg.id));
+    assert.equal(nonSgResult.item.queue,null);
     const unknown = input('UNKNOWN', { action: 'confirm' }); unknown.reviewed.portId = null;
     await result(await post(owner, '/api/enquiries/records', unknown), 400);
-    checks.push('atomic-confirm-and-queue', 'concurrent-submit-deduplicated', 'no-buyer-master-required', 'shared-queue-projection', 'non-singapore-not-queued', 'unknown-port-denied');
+    checks.push('atomic-confirm-and-queue', 'concurrent-submit-deduplicated', 'no-buyer-master-required', 'owner-only-queue-projection', 'non-singapore-not-queued', 'unknown-port-denied');
 
     mark('real-browser-save-reload-confirm');
     await browserWorkflow(manifest.identities[0], passwords[0], browser, 1440, 'light', 'chromium');

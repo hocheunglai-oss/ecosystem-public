@@ -64,7 +64,16 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
       if (input && 'version' in input) return respond(await gateway.authenticatedRpc('eco_mutate_fixture_register', { p_input: input }));
       return respond(await gateway.authenticatedRpc(query ? 'eco_get_fixtures' : 'eco_mutate_fixture', query ? {p_query:query} : {p_input:input}));
     }
-    return respond(await gateway.authenticatedRpc(query ? 'eco_get_commercial_enquiries' : 'eco_mutate_commercial_enquiry', query ? {p_query:query} : {p_input:input}));
+    if (!query) return respond(await gateway.authenticatedRpc('eco_mutate_commercial_enquiry', {p_input:input}));
+    type Owned = { ownerId: string };
+    if ('scope' in query) {
+      const page = await gateway.authenticatedRpc<{items: Owned[]; nextCursor: string | null}>('eco_get_commercial_enquiries', {p_query:query});
+      if (page.items.some(row => row.ownerId !== actor.id)) throw new ApiError(503, 'Enquiry service unavailable.');
+      return respond(page);
+    }
+    const detail = await gateway.authenticatedRpc<{item: Owned | null}>('eco_get_commercial_enquiries', {p_query:query});
+    if (detail.item !== null && detail.item.ownerId !== actor.id) throw new ApiError(404, 'Record not found.');
+    return respond(detail);
   } catch (error) {
     return respond({message:error instanceof ApiError ? error.message : 'Enquiry service unavailable.'},error instanceof ApiError ? error.status : 503);
   }

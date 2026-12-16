@@ -72,9 +72,8 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         if (path === '/api/enquiries/records') {
           assert.equal(preview,null);
           assert.equal(url.searchParams.get('scope'),'workbench');
-          const eligible = actor.isAdmin || actor.isSpcTrader;
-          if (eligible) queueReads++;
-          return respond({items:eligible?[queueRow]:[],nextCursor:null});
+          queueReads++;
+          return respond({items:[{...queueRow,ownerId:actor.id,ownerName:actor.displayName,vessel:actor.displayName+' VESSEL'}],nextCursor:null});
         }
         if (path === '/api/enquiries/inbox') return respond({items:[],nextCursor:null,unreadCount:0});
         if (path.startsWith('/api/admin/')) return respond({items:[],count:0,nextCursor:null});
@@ -123,7 +122,13 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await entry.click();
         const office=account.getByRole('combobox',{name:'Office',exact:true});
         const manager=account.getByRole('checkbox',{name:'Credit Manager',exact:true});
+        const saveChanges=account.getByRole('button',{name:'Save changes',exact:true});
+        await expect(saveChanges).toBeDisabled();
         await expect(manager).not.toBeChecked();
+        await manager.check();
+        await expect(saveChanges).toBeEnabled();
+        await manager.uncheck();
+        await expect(saveChanges).toBeDisabled();
         await manager.check();
         await office.selectOption('sg');
         await expect(account.getByRole('checkbox',{name:'Manager',exact:true})).toBeChecked();
@@ -133,6 +138,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await shot('credit-manager-edit');
         await account.getByRole('button',{name:'Save changes',exact:true}).click();
         await expect(entry).toContainText('Credit Manager');
+        await expect(saveChanges).toBeDisabled();
         await account.locator('.users-access-editor').getByRole('button',{name:'Close',exact:true}).click();
         await entry.scrollIntoViewIfNeeded();
         await shot('credit-manager-badge');
@@ -190,7 +196,8 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           await expect(page.getByRole('button',{name:'View as',exact:true})).toHaveCount(0);
           const read=page.waitForResponse(response=>new URL(response.url()).searchParams.get('scope')==='workbench');
           const dialog=await enquiries(); await read;
-          await expect(dialog.getByText('SHARED SYNTHETIC QUEUE',{exact:true})).toHaveCount(role==='spc-trader'?1:0);
+          await expect(dialog.getByRole('button',{name:'Open '+actor.displayName+' VESSEL',exact:true})).toBeVisible();
+          await expect(dialog.getByText('SHARED SYNTHETIC QUEUE',{exact:true})).toHaveCount(0);
           await expect(dialog.getByRole('button',{name:'Singapore queue',exact:true})).toHaveCount(0);
           await close();
           const privateDetails=await details();

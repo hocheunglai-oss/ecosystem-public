@@ -85,8 +85,7 @@ async function fixture(context, records=new Map(), operations=new Map()) {
         response={item:structuredClone([...records.values()].find(item=>item.ownerId===state.user.id&&item.source.inboxId===url.searchParams.get('inboxId'))??null)};
       } else {
         const scope=url.searchParams.get('scope');
-        const shared=state.user.isAdmin||state.user.isSpcTrader;
-        const visible=[...records.values()].filter(item=>item.ownerId===state.user.id||shared&&item.queue);
+        const visible=[...records.values()].filter(item=>item.ownerId===state.user.id);
         response={items:visible.filter(item=>scope==='lost'?item.outcome==='lost':!['lost','cancelled'].includes(item.outcome)).map(summary),nextCursor:null};
       }
       if(state.hold){const hold=state.hold;state.hold=null;await hold();}
@@ -228,12 +227,12 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await dialog.locator(`[data-commercial-id="${id}"]`).scrollIntoViewIfNeeded();await shot('confirmed');
       const otherId='40000000-0000-4000-8000-000000000002';
       state.records.set(otherId,{...structuredClone(state.records.get(id)),id:otherId,ownerId:other.id,ownerName:other.displayName,vessel:otherVessel,reviewed:{...state.records.get(id).reviewed,buyerText:'PRIVATE BUYER',remarks:'PRIVATE REMARK'},source:{...state.records.get(id).source,inboxId:null,rawText:'PRIVATE SOURCE'}});
+      const refreshed=page.waitForResponse(response=>new URL(response.url()).searchParams.get('scope')==='workbench');
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-      await expect(dialog.locator(`[data-commercial-id="${otherId}"]`)).toContainText(otherVessel);
-      await expect(dialog.locator(`[data-commercial-id="${otherId}"]`).getByRole('button')).toHaveCount(0);
-      await expect(dialog.locator(`[data-commercial-id="${otherId}"] .center-queue-summary`)).toHaveAttribute('title',new RegExp(otherVessel));
-      await expect(dialog).not.toContainText('PRIVATE SOURCE');await expect(dialog).not.toContainText('PRIVATE BUYER');await expect(dialog).not.toContainText('PRIVATE REMARK');
-      await dialog.locator(`[data-commercial-id="${otherId}"]`).scrollIntoViewIfNeeded();await shot('singapore-queue');
+      await refreshed;
+      await expect(dialog.locator(`[data-commercial-id="${otherId}"]`)).toHaveCount(0);
+      for(const field of [otherVessel,'PRIVATE SOURCE','PRIVATE BUYER','PRIVATE REMARK'])await expect(dialog).not.toContainText(field);
+      await shot('owner-queue');
       assert.equal(await dialog.locator('.center-incoming-list').evaluate(el=>getComputedStyle(el).overflowY), 'visible');
       const ownCard = dialog.locator(`[data-commercial-id="${id}"]`);
       state.records.get(id).queue.delivery = 'manual_review';
@@ -267,7 +266,9 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await second.goto(base,{waitUntil:'domcontentloaded'});const secondDialog=await openEnquiry(second);
       await secondDialog.locator(`[data-commercial-id="${id}"]`).getByRole('button',{name:/^Open /}).click();
       await expect(secondDialog.getByLabel('Vessel',{exact:true})).toHaveValue(reviewedVessel);
-      await expect(secondDialog).toContainText('Awaiting connection');await device.close();
+      await expect(secondDialog.locator(`[data-commercial-id="${id}"]`)).toContainText('(SENT TO SPC)');
+      await expect(secondDialog.locator(`[data-commercial-id="${otherId}"]`)).toHaveCount(0);
+      await device.close();
 
       const activeCard=dialog.locator('[data-commercial-id="'+id+'"]');
       await activeCard.getByRole('button',{name:'AMEND',exact:true}).click();
@@ -463,4 +464,4 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
     }catch(error){await shot('failure').catch(()=>{});throw error;}finally{await context.close();}
   }}finally{await browser.close();}
 }
-await writeFile(resolve(out,'results.json'),JSON.stringify({base,results,scope:'Hosted/local UI with synthetic API fixture. Automatic drafts/idempotent retry/conflict/reload/device/late account response/permission revocation, long-name text bounds, shared SPC summary and owner/TEST/VIEW AS boundaries. Actual API/database verification is separate.'},null,2));
+await writeFile(resolve(out,'results.json'),JSON.stringify({base,results,scope:'Hosted/local UI with synthetic API fixture. Automatic drafts/idempotent retry/conflict/reload/device/late account response/permission revocation, long-name text bounds, owner-only queue and owner/TEST/VIEW AS boundaries. Actual API/database verification is separate.'},null,2));

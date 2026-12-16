@@ -20,7 +20,7 @@ import Administration, { FeedbackAdmin, FeedbackWorkspace } from './Administrati
 import ParserReports from './ParserReports';
 import { PasswordSettings } from './PasswordSettings';
 import PrivacyDetails from './PrivacyDetails';
-import { PersonalDetails } from './ProfileMenu';
+import { PersonalDetails, Preferences } from './ProfileMenu';
 import { useAccess } from './auth';
 import { ContributionPage } from "./OperationsPages";
 import type { OpenModal } from "./types";
@@ -152,6 +152,7 @@ function SettingsWorkspace({ open, onAdminOperationPending }: { open: OpenModal;
       {selectedTab === 'personal' && <div className="personal-settings">
         <PersonalDetails />
         <section className="personal-password" aria-labelledby="password-heading"><h2 id="password-heading">Change password</h2><PasswordSettings /></section>
+        <Preferences />
       </div>}
       {selectedTab === 'privacy' && <PrivacyDetails />}
       {selectedTab === 'users' && <UsersAccess onPendingChange={onPendingChange} />}

@@ -204,10 +204,17 @@ async function mock(context, options = {}) {
         ...item,
         ...body,
         description: body.description,
-        id: "20000000-0000-4000-8000-000000000002",
+        id: body.requestId,
       };
       state.items.unshift(created);
       return reply({ item: created });
+    }
+    if (path === "feedback/delete") {
+      const body = route.request().postDataJSON();
+      const current = state.items.find(x => x.id === body.id);
+      assert.equal(body.expectedRevision, current.revision);
+      state.items = state.items.filter(x => x.id !== body.id);
+      return reply({ id: body.id });
     }
     if (path === "feedback/triage") {
       const body = route.request().postDataJSON();
@@ -236,10 +243,14 @@ async function mock(context, options = {}) {
             .toLowerCase()
             .includes(url.searchParams.get("search").toLowerCase()),
         );
-      return reply({
-        items,
-        nextCursor: url.searchParams.has("cursor") ? null : "fixture-page-2",
-      });
+      if (url.searchParams.has("cursor")) {
+        assert.equal(url.searchParams.get("cursor"), "fixture-page-2");
+        return reply({
+          items: [{ ...item, id: "20000000-0000-4000-8000-000000000002", title: "Earlier feedback" }],
+          nextCursor: null,
+        });
+      }
+      return reply({ items, nextCursor: "fixture-page-2" });
     }
     if (path === "audit")
       return reply({
@@ -371,7 +382,26 @@ for (const [engine, type] of [
           }));
           if (width > 760) assert.ok(Math.abs(cards[0].height - cards[1].height) < 1, "Personal settings cards align");
           else assert.ok(cards[1].y >= cards[0].y + cards[0].height, "Personal settings cards stack");
+          const preferences = page.getByRole("region", { name: "Preferences", exact: true });
+          await expect(preferences.getByLabel("Background")).toBeVisible();
+          await expect(page.getByText("SPC WhatsApp group", { exact: true })).toBeVisible();
+          const zone = preferences.getByLabel("Time zone");
+          await expect(zone.locator("option:checked")).toHaveText(/Office · Hong Kong/i);
           await shot("personal-details");
+          await zone.selectOption("America/New_York");
+          await preferences.scrollIntoViewIfNeeded();
+          await shot("preferences");
+          await page.getByRole("button", { name: "Request change", exact: true }).click();
+          const field = page.getByRole("combobox", { name: "Request change", exact: true });
+          for (const label of ["Name", "Office", "Email", "SPC WhatsApp group"]) {
+            await field.selectOption({ label });
+            await expect(page.getByLabel("New " + label, { exact: true })).toBeVisible();
+          }
+          await field.selectOption({ label: "Email" });
+          await page.getByLabel("New Email", { exact: true }).fill("CaseSensitive@example.test");
+          await page.locator(".personal-phone-form").scrollIntoViewIfNeeded();
+          await shot("request-change");
+          await page.getByRole("button", { name: "Cancel", exact: true }).click();
           const users = settings.getByRole("button", { name: "User Management", exact: true });
           assert.equal(await users.evaluate(button => button.nextElementSibling.textContent), "Feedback");
           await users.click();
@@ -434,6 +464,7 @@ for (const [engine, type] of [
           ).toBeVisible();
           await page.getByRole("button", { name: "Next", exact: true }).click();
           await expect(page.getByText(/Page 2 ·/)).toBeVisible();
+          await expect(page.getByRole("button", { name: /Earlier feedback/ })).toBeVisible();
           // A cleared search must not leave a debounce timer that silently resets
           // pagination. Deliberately cross that timer boundary before returning.
           await page.waitForTimeout(350);
@@ -443,6 +474,28 @@ for (const [engine, type] of [
             .getByRole("button", { name: "Previous", exact: true })
             .click();
           await expect(page.getByText(/Page 1 ·/)).toBeVisible();
+          await selectRecord(page.getByRole("button", { name: /Delivery window needs clarification/ }));
+          await detail.getByRole("button", { name: "Delete", exact: true }).click();
+          await detail.getByRole("button", { name: "Cancel", exact: true }).click();
+          assert.equal(state.items.length, 1);
+          assert.equal(state.requests.filter(x => x.path === "feedback/triage").length, 1);
+          await detail.getByRole("button", { name: "Delete", exact: true }).click();
+          await shot("delete-confirm");
+          await detail.getByRole("button", { name: "Delete feedback", exact: true }).click();
+          await expect(page.getByText("Feedback deleted.", { exact: true })).toBeVisible();
+          await expect(page.getByText("No matching feedback", { exact: true })).toBeVisible();
+          assert.equal(state.items.length, 0);
+          await settings.getByRole("button", { name: "Personal details", exact: true }).click();
+          await expect(zone).toHaveValue("America/New_York");
+          await page.getByRole("button", { name: "Request change", exact: true }).click();
+          await field.selectOption({ label: "Email" });
+          await page.getByLabel("New Email", { exact: true }).fill("CaseSensitive@example.test");
+          await page.getByRole("button", { name: "Submit request", exact: true }).click();
+          await expect(page.getByRole("status").filter({ hasText: "Change requested." })).toBeVisible();
+          assert.equal(state.items[0].description, "CaseSensitive@example.test");
+          assert.equal(state.items[0].category, "profile-change");
+          assert.equal(state.items[0].title, "Request change · Email");
+          await expect(page.locator(".personal-identity")).toContainText(user.email);
           await settings.getByRole("button", { name: "Administration", exact: true }).click();
           const nav = page.getByRole("navigation", { name: "Administration", exact: true });
           await expect(nav.getByRole("button", { name: "Audit Log", exact: true })).toHaveAttribute("aria-current", "page");
@@ -531,7 +584,8 @@ for (const [engine, type] of [
             .click();
           await expect(
             page.getByRole("region", { name: "My feedback", exact: true }),
-          ).toContainText("Delivery window needs clarification");
+          ).toContainText("Request change · Email");
+          await expect(page.getByRole("region", { name: "My feedback", exact: true })).not.toContainText("Delivery window needs clarification");
           await feedbackTabs
             .getByRole("button", { name: "Submit feedback", exact: true })
             .click();
@@ -543,17 +597,15 @@ for (const [engine, type] of [
             .getByRole("button", { name: "Submit feedback", exact: true })
             .click();
           await expect.poll(() => state.items.length).toBe(2);
-          await expect(composer.getByRole("status")).toContainText(
-            "Feedback submitted.",
-          );
-          await expect(
-            composer.getByLabel("Title", { exact: true }),
-          ).toHaveValue("");
-          await feedbackTabs
-            .getByRole("button", { name: "My feedback", exact: true })
-            .click();
+          await expect(page.locator(".feedback-receipt[role=status]")).toContainText("Feedback submitted.");
+          await expect(page.locator(".feedback-receipt[role=status]")).toContainText("A");
+          await expect(feedbackTabs.getByRole("button", { name: "My feedback", exact: true })).toHaveAttribute("aria-pressed", "true");
+          await expect(composer).toBeHidden();
           await expect(page.getByRole("region", { name: "My feedback", exact: true }).getByText("A", { exact: true })).toBeVisible();
           await shot("my-feedback");
+          await feedbackTabs.getByRole("button", { name: "Submit feedback", exact: true }).click();
+          await expect(composer.getByLabel("Title", { exact: true })).toHaveValue("");
+          await expect(page.locator(".feedback-receipt")).toHaveCount(0);
           assert.ok(
             state.requests.some(
               (request) =>
@@ -567,7 +619,7 @@ for (const [engine, type] of [
             state.requests.filter(
               (x) => x.method === "POST" && x.path === "feedback",
             ).length,
-            1,
+            2,
           );
           assert.deepEqual(errors, []);
           reports.push({ engine, width, theme, passed: true });

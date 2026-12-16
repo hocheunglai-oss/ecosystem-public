@@ -49,16 +49,17 @@ export function WhatsAppRouteDetails() {
       setError('Could not copy the code.');
     }
   }
-  if (!routes.length && !error) return null;
-  return <div>
-    <dt>WhatsApp group</dt>
-    {routes.map(route => <dd key={route.centre} className="personal-phone-value">
-      <span data-preserve-case>{route.groupName}</span>
-      {route.canConnect && !route.connected && dataMode === 'live' && !code && !copyStatus &&
-        <button type="button" className="ui-button" disabled={busy} onClick={() => void connect()}>Connect dispatcher</button>}
-    </dd>)}
-    {code && <dd className="personal-phone-actions"><button type="button" className="ui-button" onClick={() => void copy()}>Copy connection code</button></dd>}
-    {copyStatus && <dd role="status">{copyStatus}</dd>}
-    {error && <dd role="alert">{error}</dd>}
-  </div>;
+  return <>
+    {routes.map(route => <div key={route.centre}>
+      <dt>{route.centre.toLowerCase() === 'singapore' ? 'SPC' : route.centre} WhatsApp group</dt>
+      <dd className="personal-phone-value">
+        <span data-preserve-case>{route.groupName}</span>
+        {route.canConnect && !route.connected && dataMode === 'live' && !code && !copyStatus &&
+          <button type="button" className="ui-button" disabled={busy} onClick={() => void connect()}>Connect dispatcher</button>}
+      </dd>
+      {route.canConnect && code && <dd className="personal-phone-actions"><button type="button" className="ui-button" onClick={() => void copy()}>Copy connection code</button></dd>}
+      {route.canConnect && copyStatus && <dd role="status">{copyStatus}</dd>}
+    </div>)}
+    {error && <div><dt>SPC WhatsApp group</dt><dd role="alert">{error}</dd></div>}
+  </>;
 }

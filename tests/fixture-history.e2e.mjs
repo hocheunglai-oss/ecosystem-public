@@ -466,7 +466,7 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         await expect(supply).toContainText('ONLY AN ADMINISTRATOR CAN RESTORE IT FROM THE AUDIT LOG.');
         await shot('fixture-delete');
         await supply.getByRole('button', { name: 'CONFIRM DELETE', exact: true }).click();
-        // Rows are also absent during refresh. Wait for the seller's result before switching users.
+        // Rows also disappear during a refresh. Wait for the post-delete register before switching actors.
         await expect(ledger.getByRole('status')).toHaveText('1–100 OF 101');
         await expect(bookingRow).toHaveCount(0);
         await expect(ledger.getByRole('button', { name: /DELETED|RESTORE/ })).toHaveCount(0);

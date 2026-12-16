@@ -12,6 +12,20 @@ const feedback={requestId:reqid,title:'Fixture feedback',description:'Synthetic 
 function fixture(user:AccessUser|null=member,preview:RolePreview|null=null){const calls:{name:string,args?:Record<string,unknown>}[]=[];const gateway:AdministrationGateway={cookies:[],currentUser:async()=>user,getPreview:async()=>preview,authenticatedRpc:async<T>(name:string,args?:Record<string,unknown>)=>{calls.push({name,args});return {items:[],nextCursor:null} as T;}};return{gateway,calls};}
 function request(path:string,body?:unknown,headers:Record<string,string>={}){return new Request(config.origin+'/api/admin/'+path,body===undefined?{}:{method:'POST',headers:{origin:config.origin,'content-type':'application/json','x-eco-request':'1',...headers},body:JSON.stringify(body)});}
 const services={health:async()=>({status:'healthy'}),system:async()=>({build:'fixture'})};
+test('feedback deletion requires a real administrator, an exact target and a positive revision',async()=>{
+ const input={id:member.id,requestId:reqid,expectedRevision:1};
+ const admin={...member,isAdmin:true};
+ for(const [user,expected] of [[null,401],[member,403],[admin,200]] as const){
+  const f=fixture(user);
+  assert.equal((await handleAdministration(request('feedback/delete',input),config,f.gateway)).status,expected);
+  assert.deepEqual(f.calls,expected===200?[{name:'eco_delete_feedback',args:{p_input:input}}]:[]);
+ }
+ for(const body of [{...input,actor:member.id},{...input,expectedRevision:0},{...input,id:'unknown'}]){
+  const f=fixture(admin);
+  assert.equal((await handleAdministration(request('feedback/delete',body),config,f.gateway)).status,400);
+  assert.equal(f.calls.length,0);
+ }
+});
 test('anonymous sessions cannot access any administration read or write path',async()=>{
  for(const [path,body] of [['feedback',undefined],['imports',undefined],['audit',undefined],['system-health',undefined],['system-information',undefined],['feedback',feedback]] as const){const f=fixture(null);const response=await handleAdministration(request(path,body),config,f.gateway,services);assert.equal(response.status,401,path);assert.equal(f.calls.length,0);}
 });

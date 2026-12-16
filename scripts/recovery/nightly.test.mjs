@@ -259,6 +259,16 @@ test('failure stages are fixed enums and underlying provider errors never enter 
     }finally{await rm(f.directory,{recursive:true,force:true});}
   }
 });
+test('an unsafe source role stops the backup with a distinct, sanitized diagnostic', async () => {
+  const f = await fixture(), diagnostics = [];
+  f.deps.onDiagnostic = value => diagnostics.push(value);
+  f.deps.lock = async () => { throw Object.assign(new Error(password), { code: 'SOURCE_ROLE_UNSAFE' }); };
+  try {
+    await assert.rejects(runNightly(f.payload, f.deps));
+    assert.match(publicDiagnostic(diagnostics.at(-1)), /phase=RUN_LOCK code=SOURCE_ROLE_UNSAFE /);
+    assert.ok(!JSON.stringify(diagnostics).includes(password));
+  } finally { await rm(f.directory, { recursive: true, force: true }); }
+});
 test('nested storage authorization failure retains its stage and only an approved error code',async()=>{
   for(const [code,expected]of [['AUTHORIZATION_RESPONSE_INVALID','AUTHORIZATION_FAILED'],['OIDC_TOKEN_INVALID','OIDC_TOKEN_INVALID'],['STORAGE_AUTH_HTTP_503','STORAGE_AUTH_HTTP_503'],['OIDC_HTTP_403','OIDC_HTTP_403'],['PRIVATE_TOKEN_WITH_SQL SELECT * FROM auth.users','FAILED']]){
     const f=await fixture(),diagnostics=[],original=f.deps.capture;

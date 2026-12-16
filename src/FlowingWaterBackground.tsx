@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import type { RefObject } from 'react';
 import { drawWaterNightStill } from './waterNightPalette';
 import { createVideoNightPalette } from './flowingWaterVideoPalette';
-import type { WaterBackground } from './backgroundPreference';
+import type { WaterBackground } from './displayPreferences';
 
 const backgroundMedia = {
   diffuse: {

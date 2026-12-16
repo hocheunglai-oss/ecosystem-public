@@ -1,7 +1,7 @@
 import { buyerLostReasons, deliveryStates } from '../../shared/commercialEnquiries';
 import type {
   CommercialDeliveryRetry, CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquiryMutationResult,
-  CommercialEnquiryPage, CommercialEnquiryScope, CommercialEnquirySummary,
+  CommercialEnquiryPage, CommercialEnquiryScope, CommercialEnquirySummary, VesselHistoryRow, EnquiryVesselQuery,
 } from '../../shared/commercialEnquiries';
 import { assertPreviewWritable } from './previewGuard';
 import { assertLiveDataWritable } from './testWorkspaceGuard';
@@ -20,7 +20,7 @@ function summary(value: unknown, owner: string): CommercialEnquirySummary {
     || !['draft', 'confirmed'].includes(String(value.status))
     || value.outcome !== undefined && !['postponed', 'lost', 'cancelled'].includes(String(value.outcome))
     || value.outcome === 'lost' && !buyerLostReasons.some(reason => reason === value.lostReason)
-    || !['reference', 'ownerName', 'vessel', 'imo', 'eta', 'createdAt', 'updatedAt'].every(key => typeof value[key] === 'string')
+    || !strings(value, ['reference', 'ownerName', 'vessel', 'imo', 'eta', 'createdAt', 'updatedAt'])
     || !Array.isArray(value.products) || value.products.some(item => !record(item) || !['HSFO', 'VLSFO', 'LSMGO'].includes(String(item.grade)) || typeof item.quantityText !== 'string')
     || value.port !== null && !strings(value.port, ['id', 'countryCode', 'countryName', 'portName'])
     || value.queue !== null && (!record(value.queue) || value.queue.status !== 'awaiting_connection' || typeof value.queue.queuedAt !== 'string'
@@ -48,7 +48,7 @@ export function commercialPage(value: unknown, owner: string): CommercialEnquiry
   if (!record(value) || !Array.isArray(value.items) || value.items.length > 100 || value.nextCursor !== null && typeof value.nextCursor !== 'string') throw unavailable();
   return { items: value.items.map(item => summary(item, owner)), nextCursor: value.nextCursor };
 }
-async function request(query: URLSearchParams, input?: CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
+async function request(query: URLSearchParams, input?: EnquiryVesselQuery | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
   // Reads also stay closed in TEST and VIEW AS; neither mode may reveal LIVE records.
   assertPreviewWritable(); assertLiveDataWritable();
   const path = resource === 'fixture-history' ? '/api/access/fixture-history' : `/api/enquiries/${resource}`;
@@ -67,6 +67,12 @@ async function request(query: URLSearchParams, input?: CommercialEnquiryMutation
   return data;
 }
 export const commercialEnquiryApi = {
+  vesselHistory: async (query: Pick<EnquiryVesselQuery, 'imo' | 'vessel' | 'products'>, signal: AbortSignal): Promise<VesselHistoryRow[]> => {
+    const data = await request(new URLSearchParams(), { ...query, action: 'vessel-history', dataMode: 'live' }, signal);
+    if (!Array.isArray(data) || data.some(row => !strings(row, ['label','value'])
+      || (row.date !== undefined && !isFixtureDate(row.date)))) throw unavailable();
+    return data;
+  },
   page: async (owner: string, scope: CommercialEnquiryScope, cursor?: string, signal?: AbortSignal) =>
     commercialPage(await request(new URLSearchParams({ scope, limit: '25', ...(cursor ? { cursor } : {}) }), undefined, signal), owner),
   detail: async (owner: string, id: string, signal?: AbortSignal) => {

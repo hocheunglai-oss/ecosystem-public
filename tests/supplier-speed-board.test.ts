@@ -17,28 +17,31 @@ const normal = {
   event: 'created',
   eventRevision: 0,
 };
-test('active enquiry duplicate and identity warnings follow SPC priority without merging bookings', () => {
-  const variations = [
-    ['DUPLICATE', normal.text],
-    ['DUP EX QTY', normal.text.replace('90 MT', '100 MT')],
-    ['CHECK IMO', normal.text.replace('9876543', '9876544')],
-    ['CHECK VSL NAME', normal.text.replace('EXAMPLE', 'NEW NAME')],
-    [undefined, normal.text.replace('9 DEC', '1 NOV')],
-    [undefined, normal.text.replace('COQ REQUIRED', 'BIMCO')],
-  ];
-  for (const [label, text] of variations) {
+test('open enquiries match by IMO and per-grade quantity, with exact taking priority', () => {
+  for (const [label, text] of [
+    ['DUP-EXACT', normal.text],
+    ['DUP-EXACT', 'RENAMED (9876543) / SG 1 NOV / VLSFO *180CST MAX* 90.0 MT / *BIMCO*'],
+    ['DUP-PARTIAL', normal.text.replace('90 MT', '100 MT')],
+    ['DUP-PARTIAL', normal.text.replace('VLSFO', 'LSMGO')],
+    ['DUP-PARTIAL', normal.text + ' / HSFO 10 MT'],
+    [undefined, normal.text.replace('9876543', '9876544')],
+    [undefined, normal.text.replace(' (9876543)', '')],
+    [undefined, normal.text.replace('90 MT', 'XX MT')],
+  ] as const) {
     const other = { ...normal, id: 'b', text };
     assert.equal(duplicates([normal, other]).get('a'), label);
+    assert.equal(duplicates([normal, other]).get('b'), label);
     assert.equal(duplicates([normal, { ...other, status: 'lost' }]).size, 0);
   }
-  assert.equal(
-    duplicates([
-      normal,
-      { ...normal, id: 'b', text: normal.text.replace('90 MT', '120 MT') },
-      { ...normal, id: 'c' },
-    ]).get('a'),
-    'DUPLICATE',
-  );
+  const a = { ...normal, text: normal.text + ' / RMK 900-1,200 MT' };
+  const b = { ...a, id: 'b', text: a.text.replace('1,200', '1,100') };
+  const c = { ...a, id: 'c', text: 'OTHER (9876543) / SG 8 NOV / HSFO 900 – 1200 MT / VLSFO 90 MT' };
+  for (const rows of [[a, b, c], [c, a, b]]) {
+    const labels = duplicates(rows);
+    assert.equal(labels.get('a'), 'DUP-EXACT');
+    assert.equal(labels.get('b'), 'DUP-PARTIAL');
+    assert.equal(labels.get('c'), 'DUP-EXACT');
+  }
 });
 test('amendments go alone until the current trader acknowledges the specific commercial revision', () => {
   const edit = {

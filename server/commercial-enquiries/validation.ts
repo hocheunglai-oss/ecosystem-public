@@ -1,4 +1,4 @@
-import { buyerLostReasons, hasEnquiryImo, type BuyerLostReason, type CommercialDeliveryRetry, type CommercialEnquiryDecision, type CommercialEnquiryMutation, type CommercialEnquiryQuery, type CommercialProduct } from '../../shared/commercialEnquiries.ts';
+import { buyerLostReasons, hasEnquiryImo, type BuyerLostReason, type CommercialDeliveryRetry, type CommercialEnquiryDecision, type CommercialEnquiryMutation, type CommercialEnquiryQuery, type EnquiryVesselQuery, type CommercialProduct } from '../../shared/commercialEnquiries.ts';
 import { enquiryViscosities, reviewEnquiryEta } from '../../src/lib/parser.ts';
 import { parseProductQuantity } from '../../shared/productQuantity.ts';
 import { supplierPortById } from '../../shared/supplierPorts.ts';
@@ -15,6 +15,27 @@ function text(value: unknown, max: number, min = 0): string {
 }
 function uuid(value: unknown): string { return typeof value === 'string' && UUID.test(value) ? value : fail(); }
 function warnings(value: unknown): string[] { if (!Array.isArray(value) || value.length > 100) return fail(); return value.map(item => text(item, 2000)); }
+function commercialProducts(value: unknown): CommercialProduct[] {
+  if (!Array.isArray(value) || value.length > 3) return fail();
+  const products = value.map(item => {
+    const p = object(item, ['grade','quantityText']);
+    if (!['HSFO','VLSFO','LSMGO'].includes(String(p.grade))) return fail();
+    return {grade:p.grade as CommercialProduct['grade'],quantityText:text(p.quantityText,100)};
+  });
+  if (new Set(products.map(p => p.grade)).size !== products.length) return fail();
+  return products;
+}
+
+export function vesselQuery(value: unknown): EnquiryVesselQuery {
+  const v = object(value, ['dataMode','action','imo','vessel','products']);
+  if (v.action !== 'vessel-history' || v.dataMode !== 'live') return fail();
+  const imo = text(v.imo, 7);
+  if (!hasEnquiryImo(imo)) return fail();
+  const products = commercialProducts(v.products);
+  if (products.some(product => !parseProductQuantity(product.quantityText))) return fail();
+  return { dataMode: 'live', action: 'vessel-history', imo, vessel: text(v.vessel, 500), products };
+}
+
 export function commercialMutation(value: unknown): CommercialEnquiryMutation {
   const workingText = Boolean(value && typeof value === 'object' && 'workingText' in value);
   const v = object(value, ['dataMode','requestId','id','expectedRevision','action','source','reviewed', ...(workingText ? ['workingText'] : [])]);
@@ -24,13 +45,7 @@ export function commercialMutation(value: unknown): CommercialEnquiryMutation {
   const r = object(v.reviewed, ['vessel','imo','eta','portId','buyerText','buyerId','products','remarks','rmk','viscosity','formattedText','warnings']);
   if (r.portId !== null && !supplierPortById(text(r.portId, 100, 1))) return fail();
   if (r.buyerId !== null || typeof r.rmk !== 'boolean' || !Array.isArray(r.viscosity) || r.viscosity.length > enquiryViscosities.length || new Set(r.viscosity).size !== r.viscosity.length || r.viscosity.some(item => !enquiryViscosities.includes(item))) return fail();
-  if (!Array.isArray(r.products) || r.products.length > 3) return fail();
-  const products = r.products.map(item => {
-    const p = object(item, ['grade','quantityText']);
-    if (!['HSFO','VLSFO','LSMGO'].includes(String(p.grade))) return fail();
-    return {grade:p.grade as CommercialProduct['grade'],quantityText:text(p.quantityText,100)};
-  });
-  if (new Set(products.map(p => p.grade)).size !== products.length) return fail();
+  const products = commercialProducts(r.products);
   const reviewed = {vessel:text(r.vessel,500),imo:text(r.imo,50),eta:text(r.eta,500),portId:r.portId as string|null,buyerId:null,
     buyerText:r.buyerText === null ? null : text(r.buyerText,500),products,remarks:text(r.remarks,3000),rmk:r.rmk,
     viscosity:r.viscosity as string[],formattedText:text(r.formattedText,20000),warnings:warnings(r.warnings)};

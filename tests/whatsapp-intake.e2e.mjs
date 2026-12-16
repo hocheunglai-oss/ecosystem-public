@@ -36,7 +36,16 @@ async function installFixture(context) {
     }
     if (url.pathname === '/api/enquiries/test-policy') return route.fulfill({ json: { enabled: true, generation } });
     if (url.pathname === '/api/enquiries/records') {
-      assert.equal(req.method(), 'GET'); assert.equal(req.headers()['x-eco-data-mode'], 'live');
+      assert.equal(req.headers()['x-eco-data-mode'], 'live');
+      if (body?.action === 'vessel-history') {
+        assert.equal(req.headers()['x-eco-request'], '1');
+        assert.deepEqual(body, {
+          action: 'vessel-history', dataMode: 'live', imo: '9074729', vessel: 'WHATSAPP SYNTHETIC',
+          products: [{ grade: 'VLSFO', quantityText: '500' }, { grade: 'LSMGO', quantityText: '40' }],
+        });
+        return route.fulfill({ json: [{ label: 'DUP-EXACT', value: other.displayName }] });
+      }
+      assert.equal(req.method(), 'GET');
       return route.fulfill({ json: url.searchParams.has('inboxId') ? { item: null } : { items: [], nextCursor: null } });
     }
     if (url.pathname === '/api/enquiries/inbox') {
@@ -108,6 +117,8 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
       await expect(enquiry.getByRole('textbox', { name: 'Remarks', exact: true })).toHaveValue('');
       await expect(enquiry.getByRole('button', { name: 'COQ REQUIRED', exact: true })).toHaveAttribute('aria-pressed', 'false');
       await expect(enquiry.getByLabel('Standard format', { exact: true })).not.toHaveValue(/COQ REQUIRED/);
+      await page.clock.runFor(300);
+      await expect(enquiry.getByRole('region', { name: 'Vessel history' })).toContainText(other.displayName);
       assert.equal(session.items[0].read, true); assert.equal(session.mutations.filter(item => item.action === 'read').length, 1);
       await enquiry.getByRole('textbox', { name: 'Vessel', exact: true }).scrollIntoViewIfNeeded(); await shot('parser');
       await page.clock.resume(); await page.reload({ waitUntil: 'domcontentloaded' });

@@ -52,7 +52,17 @@ install_backup_tools() {
     "$backup_tools_dir/pgdg.asc" 2>/dev/null | verify_pgdg_key_listing
   sudo install -d /usr/share/postgresql-common/pgdg
   sudo install -m 644 "$backup_tools_dir/pgdg.asc" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-  cat > "$backup_tools_dir/pgdg.sources" <<'SOURCE'
+  # Only these repositories supply the recovery tools. Unrelated runner feeds
+  # can be unavailable independently. Keep signature verification on both.
+  local sources="$backup_tools_dir/apt-sources"
+  mkdir -m 700 "$sources"
+  if test -s /etc/apt/sources.list.d/ubuntu.sources; then
+    install -m 644 /etc/apt/sources.list.d/ubuntu.sources "$sources/ubuntu.sources"
+  else
+    test -s /etc/apt/sources.list
+    install -m 644 /etc/apt/sources.list "$sources/ubuntu.list"
+  fi
+  cat > "$sources/pgdg.sources" <<'SOURCE'
 Types: deb
 URIs: https://apt.postgresql.org/pub/repos/apt
 Suites: noble-pgdg
@@ -60,9 +70,10 @@ Architectures: amd64
 Components: main
 Signed-By: /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
 SOURCE
-  sudo install -m 644 "$backup_tools_dir/pgdg.sources" /etc/apt/sources.list.d/pgdg.sources
-  sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=30 update -qq
-  sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=30 \
+  local apt_options=(-o Dir::Etc::sourcelist=- -o "Dir::Etc::sourceparts=$sources"
+    -o Acquire::Retries=2 -o Acquire::https::Timeout=30)
+  sudo apt-get "${apt_options[@]}" update -qq
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get "${apt_options[@]}" \
     install --yes --no-install-recommends postgresql-17 postgresql-client-17
   # A major-specific package keeps security patches current without silently
   # changing archive format major. Reject an unexpectedly old package source.

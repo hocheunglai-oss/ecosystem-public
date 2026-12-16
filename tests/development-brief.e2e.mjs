@@ -110,7 +110,9 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await expect(dialog.locator('iframe')).toHaveAttribute('src', '/api/admin/platform-brief?embed=1');
       const frame = page.frameLocator('iframe[title="DEVELOPMENT BRIEF"]');
       const reader = frame.locator('main');
-      const instance = () => reader.evaluate(el => el.ownerDocument.defaultView.performance.timeOrigin);
+      // WebKit can round timeOrigin differently across reads of the same document.
+      // This test-only marker survives hiding the reader but never a new document.
+      const instance = () => reader.evaluate(el => el.ownerDocument.ecoTestInstance ??= crypto.randomUUID());
       await expect(reader).toBeVisible();
       const firstInstance = await instance();
       if (packetRoot) {

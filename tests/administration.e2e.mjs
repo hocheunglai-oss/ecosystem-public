@@ -222,11 +222,11 @@ async function mock(context, options = {}) {
         body.expectedRevision,
         state.items.find((x) => x.id === body.id).revision,
       );
+      assert.deepEqual(Object.keys(body).sort(), ["expectedRevision","id","requestId","resolution","status"]);
       const updated = {
         ...state.items.find((x) => x.id === body.id),
         ...body,
         revision: body.expectedRevision + 1,
-        assigneeName: body.assigneeId ? user.displayName : null,
       };
       state.items = state.items.map((x) => (x.id === body.id ? updated : x));
       return reply({ item: updated });
@@ -446,15 +446,21 @@ for (const [engine, type] of [
             name: "Feedback details",
           });
           await expect(detail).toBeVisible();
+          await expect(detail.getByLabel("Assigned to")).toHaveCount(0);
+          await expect(detail.getByLabel("Priority")).toHaveCount(0);
+          await expect(page.getByText(/normal priority|unassigned/i)).toHaveCount(0);
+          await expect(detail.locator("select option")).toHaveText([/new/i,/in progress/i,/^resolved$/i]);
+          await expect(page.getByLabel("Feedback status").locator("option[value=closed]")).toHaveCount(0);
+          const saveFeedback = detail.getByRole("button", { name: "Save changes", exact: true });
+          await expect(saveFeedback).toBeDisabled();
           await detail
             .getByLabel("Status", { exact: true })
             .selectOption("resolved");
+          await expect(saveFeedback).toBeDisabled();
           await detail
             .getByLabel("Resolution", { exact: true })
             .fill("Port delivery guidance updated and checked.");
-          await detail
-            .getByLabel("Assigned to", { exact: true })
-            .selectOption(user.id);
+          await expect(saveFeedback).toBeEnabled();
           await shot("feedback-detail");
           await detail
             .getByRole("button", { name: "Save changes", exact: true })

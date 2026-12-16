@@ -20,6 +20,7 @@
   "dependencies": {
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.117.3",
+    "jose": "6.3.1",
     "lucide-react": "^1.47.0",
     "parse5": "8.1.1",
     "pdfjs-dist": "6.4.299",

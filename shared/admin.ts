@@ -1,21 +1,19 @@
 /** Versioned, shared browser/server contract. Actor identity and timestamps always come from ECO. */
 export const adminContractVersion = 1 as const;
 export const feedbackCategories = ['issue', 'idea', 'data', 'profile-change'] as const;
-export const feedbackStatuses = ['new', 'in-progress', 'resolved', 'closed'] as const;
-export const feedbackPriorities = ['low', 'normal', 'high'] as const;
+export const feedbackStatuses = ['new', 'in-progress', 'resolved'] as const;
 export type FeedbackCategory = typeof feedbackCategories[number];
 export type FeedbackStatus = typeof feedbackStatuses[number];
-export type FeedbackPriority = typeof feedbackPriorities[number];
 export interface FeedbackItem {
   id: string; title: string; description: string; category: FeedbackCategory;
-  status: FeedbackStatus; priority: FeedbackPriority; pagePath: string;
+  status: FeedbackStatus; pagePath: string;
   submitterId: string; submitterName: string; officeName: string;
-  assigneeId: string | null; assigneeName: string | null; resolution: string;
+  resolution: string;
   createdAt: string; updatedAt: string; revision: number;
 }
 export interface FeedbackCreate { requestId: string; title: string; description: string; category: FeedbackCategory; pagePath?: string }
 export interface FeedbackMutation { requestId: string; id: string; expectedRevision: number }
-export interface FeedbackTriage extends FeedbackMutation { status: FeedbackStatus; priority: FeedbackPriority; assigneeId: string | null; resolution: string }
+export interface FeedbackTriage extends FeedbackMutation { status: FeedbackStatus; resolution: string }
 export interface AdminPage<T> { items: T[]; nextCursor: string | null }
 export interface AdminListQuery { scope?: 'mine' | 'all'; search?: string; status?: string; cursor?: string; limit?: number }
 export interface AuditItem {

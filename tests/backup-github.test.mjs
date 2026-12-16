@@ -244,6 +244,16 @@ function installerFunction(name, { input = '', env = {} } = {}) {
 const pub = 'pub:-:4096:1:7FCC7D46ACCC4CF8:1328641284:::-:::scSC:::\n';
 const fpr = 'fpr:::::::::B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8:\n';
 
+test('recovery update and install use the same isolated Ubuntu and signed PostgreSQL sources', async () => {
+  const installer = await readFile(source, 'utf8');
+  assert.ok(installer.includes('Dir::Etc::sourcelist=- -o "Dir::Etc::sourceparts=$sources"'));
+  assert.ok(installer.includes('install -m 644 /etc/apt/sources.list.d/ubuntu.sources "$sources/ubuntu.sources"'));
+  assert.ok(installer.includes('cat > "$sources/pgdg.sources"'));
+  assert.match(installer, /Signed-By: \/usr\/share\/postgresql-common\/pgdg\/apt\.postgresql\.org\.asc/);
+  assert.deepEqual(installer.match(/apt-get [^\n]+/g)?.map(line => line.startsWith('apt-get "${apt_options[@]}"')), [true, true]);
+  assert.doesNotMatch(installer, /allow-unauthenticated|AllowInsecureRepositories|Trusted:\s*yes/i);
+});
+
 test('installer verifies one exact PGDG primary key and rejects appended, revoked or incomplete keys', () => {
   const correct = pub + fpr;
   assert.equal(installerFunction('verify_pgdg_key_listing', { input: correct }).status, 0);

@@ -7,7 +7,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { join, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { feedbackCategories, feedbackStatuses, feedbackPriorities, importKinds, importStatuses } from '../shared/admin.ts';
+import { feedbackCategories, feedbackStatuses, importKinds, importStatuses } from '../shared/admin.ts';
 const exec=promisify(execFile),lit=v=>`'${String(v).replaceAll("'","''")}'`,json=v=>`${lit(JSON.stringify(v))}::jsonb`;
 const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333'];
 const sessions=['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','cccccccc-cccc-4ccc-8ccc-cccccccccccc'];
@@ -48,7 +48,7 @@ test('administration SQL against isolated native PostgreSQL',async t=>{
   await assert.rejects(as(0,`select public.eco_record_monitor_evidence('{}')`),/permission denied/);
  });
  await t.test('shared UI/API options match the applied database contract on every upgrade',async()=>{
-  for(const [table,field,values] of [['feedback','category',feedbackCategories],['feedback','status',feedbackStatuses],['feedback','priority',feedbackPriorities],['import_jobs','kind',importKinds],['import_jobs','status',importStatuses]]){
+  for(const [table,field,values] of [['feedback','category',feedbackCategories],['feedback','status',[...feedbackStatuses,'closed']],['feedback','priority',['low','normal','high']],['import_jobs','kind',importKinds],['import_jobs','status',importStatuses]]){
    const definition=await query(`select pg_get_constraintdef(oid) from pg_constraint where conrelid='eco_private.${table}'::regclass and conname='${table}_${field}_check'`);
    const stored=[...definition.matchAll(/'([a-z-]+)'::text/g)].map(match=>match[1]);assert.deepEqual(stored.sort(),[...values].sort(),`${table}.${field} differs from shared contract`);
   }
@@ -102,17 +102,69 @@ test('administration SQL against isolated native PostgreSQL',async t=>{
   assert.equal((await call(1,'eco_feedback_contributions')).count,1);
   assert.equal(await query("select count(*) from eco_private.administration_events where action='feedback-deleted'"),'1');
   await assert.rejects(call(0,'eco_delete_feedback',{...input,requestId:randomUUID()}),/Revision conflict/);
-  await assert.rejects(call(0,'eco_triage_feedback',{...input,requestId:randomUUID(),expectedRevision:2,status:'in-progress',priority:'normal',assigneeId:null,resolution:''}),/Unknown feedback/);
+  await assert.rejects(call(0,'eco_triage_feedback',{...input,requestId:randomUUID(),expectedRevision:2,status:'in-progress',resolution:''}),/Unknown feedback/);
  });
- await t.test('admin triage enforces revision, active admin assignee, resolution and one receipt',async()=>{
+ await t.test('admin triage enforces revision, only current fields, resolution and one receipt',async()=>{
   await seed();const item=await call(1,'eco_create_feedback',feedback());
-  const input={requestId:randomUUID(),id:item.id,expectedRevision:1,status:'in-progress',priority:'high',assigneeId:ids[0],resolution:''};
+  const input={requestId:randomUUID(),id:item.id,expectedRevision:1,status:'in-progress',resolution:''};
   await assert.rejects(call(1,'eco_triage_feedback',input),/Forbidden/);
-  await assert.rejects(call(0,'eco_triage_feedback',{...input,assigneeId:ids[2]}),/Invalid assignee/);
+  for (const extra of [{priority:'high'},{assigneeId:ids[2]},{recipient:'other@example.test'},{status:'closed'}]) await assert.rejects(call(0,'eco_triage_feedback',{...input,...extra}),/Invalid input/);
   await assert.rejects(call(0,'eco_triage_feedback',{...input,status:'resolved'}),/Resolution required/);
-  const races=await Promise.allSettled([call(0,'eco_triage_feedback',input),call(0,'eco_triage_feedback',{...input,requestId:randomUUID(),priority:'low'})]);
+  const races=await Promise.allSettled([call(0,'eco_triage_feedback',input),call(0,'eco_triage_feedback',{...input,requestId:randomUUID(),resolution:'Edited'})]);
   assert.equal(races.filter(x=>x.status==='fulfilled').length,1);assert.equal(races.filter(x=>x.status==='rejected').length,1);
   assert.equal(await query("select count(*) from eco_private.administration_events where action='feedback-triaged'"),'1');
+ });
+ const claim=async()=>JSON.parse((await query('set role service_role;select public.eco_claim_feedback_mail()'))||'null');
+ const finish=(job,outcome)=>query(`set role service_role;select public.eco_finish_feedback_mail(${lit(job.id)},${lit(job.claim)},${lit(outcome)})`);
+ const resolveInput=item=>({requestId:randomUUID(),id:item.id,expectedRevision:item.revision,status:'resolved',resolution:'Resolved for submitter'});
+ await t.test('one private delivery per resolution, locked to the verified submitter and current claim',async()=>{
+  await seed();
+  for(const role of ['anon','authenticated']){
+   await assert.rejects(query('set role '+role+';select public.eco_claim_feedback_mail()'),/permission denied/);
+   await assert.rejects(query("set role "+role+";select public.eco_finish_feedback_mail(null,null,'accepted')"),/permission denied/);
+  }
+  const item=await call(1,'eco_create_feedback',feedback());
+  const input=resolveInput(item);
+  const resolved=await call(0,'eco_triage_feedback',input);
+  assert.deepEqual(await call(0,'eco_triage_feedback',input),resolved);
+  assert.doesNotMatch(JSON.stringify(resolved),/priority|assignee|recipient|claim|mail_state/i);
+  const jobs=(await Promise.all([claim(),claim(),claim()])).filter(Boolean);
+  assert.equal(jobs.length,1);
+  const [job]=jobs;
+  assert.equal(job.recipient,'person1@example.test');
+  assert.equal(job.title,item.title);assert.equal(job.resolution,input.resolution);
+  assert.deepEqual(Object.keys(job).sort(),['claim','id','recipient','resolution','title']);
+  assert.equal(await finish({...job,claim:randomUUID()},'accepted'),'f');
+  assert.equal(await finish(job,'retry'),'t');
+  assert.equal(await claim(),null);
+  await query("update eco_private.feedback set resolution_mail_after=now()");
+  const retry=await claim();
+  assert.notEqual(retry.claim,job.claim);
+  assert.equal(await finish(job,'accepted'),'f');
+  assert.equal(await finish(retry,'accepted'),'t');
+  const edit=await call(0,'eco_triage_feedback',{...resolveInput(resolved),resolution:'Correction'});
+  assert.equal(await claim(),null);
+  const reopen=await call(0,'eco_triage_feedback',{...resolveInput(edit),status:'in-progress',resolution:''});
+  await call(0,'eco_triage_feedback',resolveInput(reopen));
+  const second=await claim();assert.ok(second);
+  assert.equal(await finish(second,'unconfirmed'),'t');assert.equal(await claim(),null);
+ });
+ await t.test('old closed records, deleted items, reopened items and verification accounts never send',async()=>{
+  await seed();
+  const first=await call(1,'eco_create_feedback',feedback());
+  await query("update eco_private.feedback set status='closed',resolution='Old answer',priority='high'");
+  const page=await call(1,'eco_list_feedback',queryPage({status:'resolved'}));
+  assert.equal(page.items[0].status,'resolved');assert.ok(!('priority' in page.items[0]));
+  await call(0,'eco_triage_feedback',resolveInput(first));assert.equal(await claim(),null);
+  assert.equal(await query("select priority from eco_private.feedback"),'high');
+  for(const action of ['delete','reopen','verification']){
+   const item=await call(1,'eco_create_feedback',feedback());
+   const current=await call(0,'eco_triage_feedback',resolveInput(item));
+   if(action==='delete')await call(0,'eco_delete_feedback',{id:item.id,requestId:randomUUID(),expectedRevision:current.revision});
+   if(action==='reopen')await call(0,'eco_triage_feedback',{...resolveInput(current),status:'new',resolution:''});
+   if(action==='verification')await query("update auth.users set raw_app_meta_data=jsonb_build_object('eco_verification',true)");
+   assert.equal(await claim(),null);
+  }
  });
  await t.test('role preview blocks every write and trader preview hides admin evidence and audit',async()=>{
   await seed();await as(0,"select public.eco_set_preview('trader','hk')");

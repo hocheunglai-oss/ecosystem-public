@@ -30,10 +30,13 @@ test('commercial API blocks LIVE reads before fetch in TEST and VIEW AS', async 
   const original = globalThis.fetch; let calls = 0;
   globalThis.fetch = async () => { calls++; throw new Error('Fetch must not run'); };
   try {
+    const history = () => commercialEnquiryApi.vesselHistory({ imo: '9876543', vessel: 'SAMPLE', products: [] }, new AbortController().signal);
     setWorkspaceDataMode('test');
+    await assert.rejects(history(), /Switch to LIVE/);
     await assert.rejects(commercialEnquiryApi.page(owner, 'mine'), /Switch to LIVE/);
     setWorkspaceDataMode('live'); setPreviewReadOnly(true);
     await assert.rejects(commercialEnquiryApi.detail(owner, row.id), /READ ONLY/);
+    await assert.rejects(history(), /READ ONLY/);
     assert.equal(calls, 0);
   } finally { globalThis.fetch = original; setWorkspaceDataMode('live'); setPreviewReadOnly(false); }
 });

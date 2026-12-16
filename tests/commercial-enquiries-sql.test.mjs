@@ -19,6 +19,9 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
  const as=(i,sql,extra={})=>query(`begin;set local role authenticated;do $$begin perform set_config('request.jwt.claims',${lit(JSON.stringify({sub:users[i],session_id:sessions[i],aal:'aal1',...extra}))},true);end$$;${sql};commit;`);
  const call=async(i,name,input)=>JSON.parse(await as(i,`select public.${name}(${json(input)})`));
  const mutate=(i,input)=>call(i,'eco_mutate_commercial_enquiry',input),get=(i,extra={})=>call(i,'eco_get_commercial_enquiries',{dataMode:'live',...extra});
+ const vesselHistory=(i,extra={})=>call(i,'eco_enquiry_vessel_history',{
+   dataMode:'live',imo:'9876543',vessel:'SYNTHETIC VESSEL',products:payload().reviewed.products,...extra,
+ });
  const seed=async()=>{
   await query(`truncate eco_private.whatsapp_deliveries,eco_private.whatsapp_dispatchers,eco_private.whatsapp_routes,eco_private.fixture_supply_lines,eco_private.fixture_bookings,eco_private.commercial_enquiry_mutations,eco_private.commercial_enquiry_history,eco_private.commercial_enquiry_queue,eco_private.commercial_enquiries restart identity;truncate eco_private.administration_events,eco_private.administration_requests;truncate eco_private.inbox_mutations,eco_private.inbox_messages,eco_private.inbox_sender_bindings,eco_private.inbox_sources;truncate auth.users cascade;
    insert into auth.users(id,email,email_confirmed_at,encrypted_password) values ${users.map((id,i)=>`(${lit(id)},${lit(`commercial-fixture-${i}@example.test`)},now(),'synthetic')`).join(',')};
@@ -44,8 +47,8 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal(await query(`select count(*) from eco_private.${table}`),'0');assert.equal(await query(`select relrowsecurity from pg_class where oid='eco_private.${table}'::regclass`),'t');
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
-   for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261216093000');
+   for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry','eco_enquiry_vessel_history'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261216104500');
   });
   await t.test('own draft survives new sessions; admin cannot read private details; queue is a strict projection',async()=>{
    await seed();const input=payload();const saved=await mutate(1,input);assert.equal(saved.item.status,'draft');assert.equal(saved.item.revision,1);assert.equal(saved.item.source.rawText,input.source.rawText);assert.equal(saved.item.reference,'ECO-00000001');
@@ -123,6 +126,27 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    for(const table of ['commercial_enquiry_queue','commercial_enquiry_history','commercial_enquiry_mutations']){assert.equal(await query(`select count(*) from eco_private.${table} where enquiry_id=${lit(first.item.id)}`),'0');assert.equal(await query(`select count(*) from eco_private.${table} where enquiry_id=${lit(second.item.id)}`),'1');}
    assert.equal((await get(1)).items.length,1);
   });
+  await t.test('vessel history projects only same-IMO open peer matches and loss dates and reasons', async () => {
+   await seed();
+   await query(`update eco_private.users set display_name=case when id=${lit(users[1])} then 'Trader A' else 'Trader B' end`);
+   const confirm=async(i,fields={})=> (await mutate(i,payload({action:'confirm',reviewed:{...payload().reviewed,...fields}}))).item;
+   await confirm(0);
+   const other=await confirm(1,{vessel:'NEW NAME',eta:'21 OCT',products:[{grade:'VLSFO',quantityText:'100.00 – 200 MT'}]});
+   await confirm(2,{products:[{grade:'LSMGO',quantityText:'100-200'}]});
+   await confirm(2,{imo:'1234567'});
+   await mutate(1,payload());
+   assert.deepEqual(await vesselHistory(0),{peers:[{trader:'Trader A',exact:true},{trader:'Trader B',exact:false}],stems:[],losses:[]});
+   assert.deepEqual((await vesselHistory(0,{products:[]})).peers,[]);
+   assert.deepEqual((await vesselHistory(1)).peers,[{trader:'Trader B',exact:true},{trader:'Trader B',exact:false}]);
+   assert.deepEqual((await vesselHistory(0,{imo:'1111111'})),{peers:[],stems:[],losses:[]});
+   assert.equal((await get(0)).items.length,1);
+   await mutate(1,{dataMode:'live',id:other.id,expectedRevision:other.revision,requestId:randomUUID(),action:'lost',lostReason:'NOT TIMELY OFFERED'});
+   const after=await vesselHistory(0);
+   assert.deepEqual(after.peers,[{trader:'Trader B',exact:false}]);
+   assert.deepEqual(after.losses,[{date:await query("select (now() at time zone 'Asia/Hong_Kong')::date"),reason:'NOT TIMELY OFFERED'}]);
+   for(const extra of [{imo:''},{imo:'987654'}, {dataMode:'test'}, {ownerId:users[0]}]) await assert.rejects(vesselHistory(1,extra));
+   assert.equal(await query("select has_function_privilege('anon','public.eco_enquiry_vessel_history(jsonb)','execute')"),'f');
+  });
   await t.test('buyer assignment, supplier confirmation and split fuel lines are atomic and account scoped', async () => {
    await seed();
    const input=payload({action:'confirm'});
@@ -148,6 +172,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    const supplierBoard = JSON.parse(await as(2,'select public.eco_read_supplier_board()'));
    const assignedItem = supplierBoard.items.find(item=>item.id===enquiry.id);
    assert.equal(assignedItem.status,'stem');
+   assert.deepEqual(await vesselHistory(2),{peers:[],stems:[],losses:[]});
    assert.equal(assignedItem.canReply,false);
    assert.deepEqual(await write(1,assign),booking);
    assert.equal((await get(1)).items[0].fixture.id,booking.id);
@@ -183,6 +208,8 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.deepEqual(saved.lines.map(item=>[item.quantity,item.supplier,item.buyPrice,item.accountId,item.account]),
      [[500,'SYNTHETIC A',510,'sg','Singapore'],[250,'SYNTHETIC B',490,'hk','Hong Kong']]);
    assert.equal((await list(1)).items[0].vlsfo,'750');
+   assert.deepEqual((await vesselHistory(1)).stems,[{date:assign.date,nameOnly:false,suppliers:['SYNTHETIC A','SYNTHETIC B']}]);
+   assert.deepEqual((await vesselHistory(3)).stems,[]);
    assert.equal((await list(1)).items[0].price,null);
    assert.equal((await read(1,{id:booking.id})).confirmedAt,saved.confirmedAt);
    assert.equal((await get(1)).items[0].fixture.status,'confirmed');
@@ -199,6 +226,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.equal(cancelled.cancelled,true);
    assert.equal(cancelled.canCancel,false);
    assert.equal(cancelled.cancellation.reason,'Fixture withdrawn');
+   assert.deepEqual((await vesselHistory(1)).stems,[]);
    assert.deepEqual(cancelled.lines,saved.lines);
    assert.deepEqual(await write(2,cancel),cancelled);
    assert.equal((await list(1)).items[0].cancelled,true);
@@ -303,6 +331,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    await assert.rejects(register(0,{deleted:true,missing:true}),/Invalid fixture filters/);
    await as(0,"select public.eco_set_preview('trader','hk')");
    await assert.rejects(register(0),/unavailable in preview/);
+   await assert.rejects(vesselHistory(0),/Preview is read only/);
    await as(0,"select public.eco_set_preview(null,null)");
    const supplier = randomUUID();
    await query(`insert into eco_private.suppliers (id,source_key,record) values
@@ -337,6 +366,13 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
      values ('2026-01-25',${lit(users[2])},${lit(users[1])},${lit(supplier)},'SYNTHETIC HOLD BETA','155','501',
        '${workbook}',1,3,repeat('b',64),'{}')`);
    assert.equal(await countsInStatistics(),'t');
+   assert.deepEqual((await vesselHistory(0,{vessel:'synthetic hold beta'})).stems,
+     [{date:'2026-01-25',nameOnly:true,suppliers:['SYNTHETIC']}]);
+   assert.deepEqual((await vesselHistory(0,{vessel:'SYNTHETIC HOLD'})).stems,[]);
+   await query("update eco_private.fixture_history set imo='1234567' where vessel='SYNTHETIC HOLD BETA'");
+   assert.deepEqual((await vesselHistory(0,{vessel:'SYNTHETIC HOLD BETA'})).stems,[]);
+   assert.deepEqual((await vesselHistory(0,{imo:'1234567',vessel:'NEW NAME'})).stems,
+     [{date:'2026-01-25',nameOnly:false,suppliers:['SYNTHETIC']}]);
    assert.equal((await register(0,{search:'',missing:true})).total,0);
    assert.equal(await query(`select count(*) from ${holds}`),'2');
   });
@@ -645,6 +681,8 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal(amended.queue.delivery,'queued');
     const board = async (args='') => JSON.parse(await as(2,'select public.eco_read_supplier_board('+args+')'));
     const first = await board();
+    await query(`update eco_private.users set is_spc_trader=true where id=${lit(users[3])}`);
+    assert.deepEqual(JSON.parse(await as(3,'select public.eco_read_supplier_board()')),first);
     const boardAmend = first.items.find(item=>item.id===amended.id);
     assert.equal(boardAmend.event,'amend');
     assert.equal(boardAmend.eventRevision,amended.revision);

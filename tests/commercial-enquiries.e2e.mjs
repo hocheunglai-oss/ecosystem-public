@@ -39,6 +39,18 @@ async function fixture(context, records=new Map(), operations=new Map()) {
     if(url.pathname==='/api/enquiries/records') {
       assert.equal(req.headers()['x-eco-data-mode'],'live');state.calls.push(url.search);
       if(!state.user||state.preview)return route.fulfill({status:403,json:{message:'Unavailable in preview.'}});
+      if (body?.action === 'vessel-history') {
+        assert.equal(req.headers()['x-eco-request'],'1');
+        assert.deepEqual(Object.keys(body).sort(),['action','dataMode','imo','products','vessel']);
+        if (body.imo !== '9319466') return route.fulfill({json:[]});
+        return route.fulfill({json:[
+          ...(body.products[0]?.quantityText === '450' ? [{label:'DUP-EXACT',value:'TEST TRADER A'}] : []),
+          {label:'DUP-PARTIAL',value:'TEST TRADER B'},
+          {label:'Stemmed',date:'2026-10-05',value:'SUPPLIER A · SUPPLIER B',nameOnly:false},
+          {label:'Stemmed',date:'2025-10-10',value:'SUPPLIER C',nameOnly:true},
+          {label:'Lost',date:'2026-10-06',value:'NOT TIMELY OFFERED'},
+        ]});
+      }
       if(body) {
         state.writes.push(structuredClone(body));assert.equal(req.headers()['x-eco-request'],'1');assert.equal(body.dataMode,'live');
         let response=operations.get(body.requestId);
@@ -170,6 +182,14 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       assert.equal(state.records.size,1);const id=state.writes[0].id;
       await expect(dialog.getByRole('button',{name:'Save draft',exact:true})).toHaveCount(0);
       await expect(dialog.getByRole('alert')).toHaveCount(0);
+      const history=dialog.getByRole('region',{name:'Vessel history',exact:true});
+      await expect(history).toContainText('DUP-EXACTTEST TRADER A');
+      await expect(history).toContainText('DUP-PARTIALTEST TRADER B');
+      await expect(history).toContainText('5 Oct 2026SUPPLIER A · SUPPLIER B');
+      await expect(history).toContainText('Name only');
+      await expect(history).toContainText('6 Oct 2026NOT TIMELY OFFERED');
+      await history.scrollIntoViewIfNeeded();
+      await shot('vessel-history');
       await assertCardText(dialog.locator(`[data-commercial-id="${id}"]`),longVessel);
       await dialog.locator(`[data-commercial-id="${id}"]`).scrollIntoViewIfNeeded();await shot('saved-draft');
       assert.equal(state.records.get(id).source.rawText,raw);assert.equal(state.records.get(id).reviewed.remarks,'REVIEWED REMARK');

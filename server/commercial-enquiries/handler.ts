@@ -1,11 +1,29 @@
+import type { BuyerLostReason, VesselHistoryRow } from '../../shared/commercialEnquiries.ts';
 import type { AdministrationGateway } from '../admin/handler.ts';
 import type { AuthConfig } from '../auth/config.ts';
 import { ApiError } from '../auth/validation.ts';
-import { commercialWrite, commercialQuery } from './validation.ts';
+import { commercialWrite, commercialQuery, vesselQuery } from './validation.ts';
 import { fixtureQuery, fixtureWrite } from './fixtures.ts';
 import { formatSingaporeMessage, type SingaporeEnquiryMessage } from '../whatsapp-dispatch/message.ts';
 
 import { readSupplierBoard } from './speedBoard.ts';
+
+interface EnquiryVesselHistory {
+  peers: { trader: string; exact: boolean }[];
+  stems: { date: string; suppliers: string[]; nameOnly: boolean }[];
+  losses: { date: string; reason: BuyerLostReason }[];
+}
+
+function vesselHistoryRows({ peers, stems, losses }: EnquiryVesselHistory): VesselHistoryRow[] {
+  const rows: VesselHistoryRow[] = [];
+  for (const exact of [true, false]) {
+    const names = peers.filter(peer => peer.exact === exact).map(peer => peer.trader);
+    if (names.length) rows.push({ label: exact ? 'DUP-EXACT' : 'DUP-PARTIAL', value: names.join(' · ') });
+  }
+  for (const { date, suppliers, nameOnly } of stems) rows.push({ label: 'Stemmed', date, value: suppliers.join(' · '), nameOnly });
+  for (const { date, reason } of losses) rows.push({ label: 'Lost', date, value: reason });
+  return rows;
+}
 
 interface SpeedBoardRow extends SingaporeEnquiryMessage {
   id: string;
@@ -38,13 +56,19 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
       const raw = await request.text();
       if (Buffer.byteLength(raw,'utf8') > 131072) throw new ApiError(413,'Request too large.');
       try { input = JSON.parse(raw); } catch { throw new ApiError(400,'Invalid enquiry request.'); }
-      input = fixtures ? fixtureWrite(input) : commercialWrite(input);
+      // Keep the vessel name and offered quantities out of request URLs.
+      input = fixtures ? fixtureWrite(input) : input?.action === 'vessel-history' ? vesselQuery(input) : commercialWrite(input);
     }
     const board = request.method === 'GET' && !fixtures && (url.search === '?board=1' || url.searchParams.get('board') === '2');
     const query = request.method === 'GET' && !board ? fixtures ? fixtureQuery(url) : commercialQuery(url) : null;
     const actor = await gateway.currentUser();
     if (!actor?.isActive || !actor.activated) throw new ApiError(401,'Sign in required.');
     if (await gateway.getPreview()) throw new ApiError(403,'Shared enquiries are unavailable in preview.');
+    if (input?.action === 'vessel-history') {
+      const { dataMode, imo, vessel, products } = input;
+      const result = await gateway.authenticatedRpc<EnquiryVesselHistory>('eco_enquiry_vessel_history', { p_query: { dataMode, imo, vessel, products } });
+      return respond(vesselHistoryRows(result));
+    }
     if (board) {
       if (!actor.isAdmin && !actor.isSpcTrader) throw new ApiError(403,'Access denied.');
       if (url.searchParams.get('board') === '2') return respond(await readSupplierBoard(url, actor.id, gateway));

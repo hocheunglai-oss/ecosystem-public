@@ -10,6 +10,15 @@ export const buyerLostReasons = [
 ] as const;
 export type BuyerLostReason = typeof buyerLostReasons[number];
 export interface CommercialProduct { grade: 'HSFO' | 'VLSFO' | 'LSMGO'; quantityText: string }
+export interface EnquiryVesselQuery {
+  dataMode: 'live'; action: 'vessel-history'; imo: string; vessel: string; products: CommercialProduct[];
+}
+export interface VesselHistoryRow {
+  label: 'DUP-EXACT' | 'DUP-PARTIAL' | 'Stemmed' | 'Lost';
+  value: string;
+  date?: string;
+  nameOnly?: boolean;
+}
 export const hasEnquiryImo = (value: string) => /^[0-9]{7}$/.test(value.trim());
 /** Immutable, client-reported parsing evidence; an inbox link is independently verified. */
 export interface CommercialSource { rawText: string; parsed: ParserSnapshot | null; parserVersion: string | null; inboxId: string | null }

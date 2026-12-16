@@ -13,9 +13,39 @@ import {ApiError} from '../server/auth/validation.ts';
 const origin='https://eco.example.test',url=origin+'/api/enquiries/records',config={origin,deploymentOrigin:'https://staged.example.test'} as AuthConfig;
 const user:AccessUser={id:randomUUID(),email:'synthetic@example.test',displayName:'Synthetic',officeId:'CREDIT',officeName:'Credit',isActive:true,activated:true,isAdmin:false,isSpcTrader:false,isManager:false,passwordChangeSuggested:false,revision:1};
 const payload=()=>({dataMode:'live',requestId:randomUUID(),id:randomUUID(),expectedRevision:0,action:'confirm',source:{rawText:'SYNTHETIC PORT SINGAPORE',parsed:null,parserVersion:null,inboxId:null},reviewed:{vessel:'SYNTHETIC',imo:'9876543',eta:'20 OCT',portId:'port-singapore',buyerText:null,buyerId:null,products:[{grade:'VLSFO',quantityText:'100-200'}],remarks:'',rmk:false,viscosity:[],formattedText:'SYNTHETIC',warnings:[]}});
-function fixture(actor:AccessUser|null=user,preview:RolePreview|null=null){const calls:unknown[]=[];const gateway:AdministrationGateway={cookies:[],currentUser:async()=>actor,getPreview:async()=>preview,authenticatedRpc:async<T>(name:string,args?:Record<string,unknown>)=>{calls.push({name,args});return {items:[],nextCursor:null} as T;}};return {calls,gateway};}
+function fixture(actor:AccessUser|null=user,preview:RolePreview|null=null){const calls:unknown[]=[];const gateway:AdministrationGateway={cookies:[],currentUser:async()=>actor,getPreview:async()=>preview,authenticatedRpc:async<T>(name:string,args?:Record<string,unknown>)=>{calls.push({name,args});
+ if (name==='eco_enquiry_vessel_history') return {
+   peers:[{exact:false,trader:'PARTIAL'},{exact:true,trader:'FIRST'},{exact:true,trader:'SECOND'}],
+   stems:[{date:'2026-04-17',suppliers:['A','B'],nameOnly:true,price:'PRIVATE'}],
+   losses:[{date:'2025-12-15',reason:'MINIMUM MARGIN',notes:'PRIVATE'}]
+ } as T;
+ return {items:[],nextCursor:null} as T;}};return {calls,gateway};}
 const get=(suffix='',headers:Record<string,string>={})=>new Request(url+suffix,{headers:{'X-Eco-Data-Mode':'live',...headers}});
 const post=(body:unknown,headers:Record<string,string>={})=>new Request(url,{method:'POST',headers:{origin,'Content-Type':'application/json','X-Eco-Request':'1','X-Eco-Data-Mode':'live',...headers},body:JSON.stringify(body)});
+test('vessel lookup uses a scoped read and rejects extra identity, invalid data and previews',async()=>{
+ const f=fixture();
+ const input={dataMode:'live',action:'vessel-history',imo:'9876543',vessel:'TEST',products:[{grade:'VLSFO',quantityText:'100 – 200'}]};
+ const response=await handleCommercialEnquiries(post(input),config,f.gateway);
+ assert.equal(response.status,200);
+ assert.match(response.headers.get('cache-control')!,/no-store/);
+ assert.deepEqual(await response.json(),[
+   {label:'DUP-EXACT',value:'FIRST · SECOND'},{label:'DUP-PARTIAL',value:'PARTIAL'},
+   {label:'Stemmed',value:'A · B',date:'2026-04-17',nameOnly:true},
+   {label:'Lost',value:'MINIMUM MARGIN',date:'2025-12-15'},
+ ]);
+ const {action,...p_query}=input;
+ assert.deepEqual(f.calls,[{name:'eco_enquiry_vessel_history',args:{p_query}}]);
+ for(const change of [{imo:'1'}, {ownerId:user.id}, {dataMode:'test'}, {products:[...input.products,...input.products]},
+  {products:[{grade:'HSFO',quantityText:'-10'}]}, {products:[{grade:'VLSFO',quantityText:'90',remarks:'private'}]}]){
+  assert.equal((await handleCommercialEnquiries(post({...input,...change}),config,f.gateway)).status,400);
+ }
+ assert.equal(f.calls.length,1);
+ for(const [actor,preview,status] of [[null,null,401],[user,{role:'trader'} as RolePreview,403]] as const) {
+   const blocked=fixture(actor,preview);
+   assert.equal((await handleCommercialEnquiries(post(input),config,blocked.gateway)).status,status);
+   assert.deepEqual(blocked.calls,[]);
+ }
+});
 test('commercial reads and writes require active authentication, LIVE and no VIEW AS',async()=>{
  for(const actor of [null,{...user,isActive:false},{...user,activated:false}]){const f=fixture(actor);for(const r of [get(),post(payload())])assert.equal((await handleCommercialEnquiries(r,config,f.gateway)).status,401);assert.deepEqual(f.calls,[]);}
  for(const r of [get('',{'X-Eco-Data-Mode':'test'}),new Request(url),post({...payload(),dataMode:'test'})]){const f=fixture();assert.equal((await handleCommercialEnquiries(r,config,f.gateway)).status,403);assert.deepEqual(f.calls,[]);}

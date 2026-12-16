@@ -9,6 +9,7 @@ import ParserFixPanel from './ParserFixPanel';
 import { captureParserSnapshot, parserFields, reviewSavedEnquiryEta } from './lib/parserCapture';
 import { useAccess } from './auth';
 import { useTestWorkspace } from './TestWorkspace';
+import { EnquiryVesselHistory } from './EnquiryVesselHistory';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 import { useCommercialEnquiries } from './useCommercialEnquiries';
 import { FixtureHandoff } from './FixtureDialogs';
@@ -739,7 +740,8 @@ function Composer({
   const fingerprint = JSON.stringify([raw, currentSnapshot, draft.preview, rmk, viscosity, dataMode, generation]);
   if (revision.current.value !== fingerprint) revision.current = { value: fingerprint, id: crypto.randomUUID() };
   const sourceRevision = revision.current.id;
-  const products = productsFromFields(fields);
+  const products = useMemo(() => productsFromFields(fields), [fields]);
+  const validAmounts = products.every(product => (parseProductQuantity(product.quantityText)?.max ?? Infinity) <= 1_000_000);
   const peers = dataMode === 'test' ? activeAccountTraders(state, fields.buyerId, actor.id, savedId) : [];
   const history = dataMode === 'test' ? enquiryImoHistory(state, fields.imo, savedId) : { wins: [], losses: [] };
   function hasContent(input: Draft) {
@@ -785,7 +787,7 @@ function Composer({
       validImo &&
       etaReview.eta &&
       products.length &&
-      products.every((product) => (parseProductQuantity(product.quantityText)?.max ?? Infinity) <= 1_000_000) &&
+      validAmounts &&
       stripCommercialDetails(formatted).trim(),
   );
   function update(key: Exclude<ParserField, 'portText'> | 'buyerId' | 'portId', value: string) {
@@ -1122,19 +1124,22 @@ function Composer({
               {buyer.overdue > 0 && <p>Overdue payment: {money(buyer.overdue)}.</p>}
               <button className="text-button" type="button" onClick={() => open({ type: "credit", companyId: buyer.id, enquiryId: saved?.buyerId === buyer.id ? saved.id : undefined })}>Credit request</button>
             </section>}
+            {dataMode === 'live' && !preview && !pending && validImo && (
+              <EnquiryVesselHistory
+                key={JSON.stringify([actor.id, fields.imo, fields.vessel, products])}
+                imo={fields.imo.trim()} vessel={fields.vessel.trim()}
+                products={validAmounts ? products : undefined}
+              />
+            )}
             {peers.length > 0 && (
               <section
                 className="center-account-notice"
                 aria-label="Account activity"
               >
                 {peers.map((peer) => {
-                  const vesselKey = (name: string) => name.replace(/^M[VT][ .\/]+/i, '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
-                  const relations = [...new Set(peer.enquiries.map(enquiry => {
-                    const useImo = validImo && hasEnquiryImo(enquiry.imo);
-                    const own = useImo ? fields.imo.trim() : vesselKey(fields.vessel);
-                    const other = useImo ? enquiry.imo.trim() : vesselKey(enquiry.vessel);
-                    return own && other ? (own === other ? 'SAME VESSEL' : 'DIFFERENT VESSEL') : '';
-                  }).filter(Boolean))];
+                  const relations = validImo ? [...new Set(peer.enquiries
+                    .filter(enquiry => hasEnquiryImo(enquiry.imo))
+                    .map(enquiry => fields.imo.trim() === enquiry.imo.trim() ? 'SAME VESSEL' : 'DIFFERENT VESSEL'))] : [];
                   return (
                     <p key={peer.trader.id}>
                       <strong>

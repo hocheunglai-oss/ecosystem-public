@@ -70,7 +70,7 @@ for (const [width, colorScheme] of [
       routeName = 'Buyer Desk';
     const records = [
       record(1, 'TEST FIRST', { delivery: 'manual_review' }),
-      record(2, 'TEST NEXT', { createdAt: '2026-11-19T00:00:00Z' }),
+      record(2, 'TEST NEXT', { text: 'TEST NEXT (9876543) / SG 9 DEC / VLSFO 95 MT', createdAt: '2026-11-19T00:00:00Z' }),
       record(3, 'TEST FIRST', { createdAt: '2026-11-18T00:00:00Z' }),
       record(4, 'TEST AMENDED', {
         event: 'amend',
@@ -161,7 +161,8 @@ for (const [width, colorScheme] of [
     await expect(board.locator('#connection')).toContainText('SIGN IN TO ECO');
     role = 200;
     await expect(feed).toContainText('TEST FIRST');
-    await expect(row(1)).toContainText('DUPLICATE');
+    await expect(row(1)).toContainText('DUP-EXACT');
+    await expect(row(2)).toContainText('DUP-PARTIAL');
     await expect(row(5)).toHaveCount(0);
     await expect(feed.locator('.record').first()).toHaveAttribute('data-id', records[0].id);
     await expect(feed.locator('.outcome')).toHaveText(['S','L','P','C']);
@@ -391,6 +392,14 @@ for (const [width, colorScheme] of [
     }
     await row(3).getByRole('button', { name: 'Remove from board' }).click();
     await expect(row(3)).toHaveCount(0);
+    // Both traders get the same feed token. Each × belongs only to its account.
+    account = other;
+    await expect(row(3)).toBeVisible();
+    await row(2).getByRole('button', { name: 'Remove from board' }).click();
+    await expect(row(2)).toHaveCount(0);
+    account = actor;
+    await expect(row(2)).toBeVisible();
+    await expect(row(3)).toHaveCount(0);
     records[2] = { ...records[2], key: 'e'.repeat(32), revision: 3, status: 'lost' };
     token = 'e'.repeat(32);
     await wa.reload();
@@ -419,6 +428,7 @@ for (const [width, colorScheme] of [
     await expect(board.locator('#supplier .chat')).toHaveCount(0);
     await expect(row(3)).toBeVisible();
     await expect(row(5)).toBeVisible();
+    await expect(row(2)).toHaveCount(0);
     assert.equal(await wa.evaluate(() => Boolean(window.scheduled)), false);
     console.log('PASS', width, colorScheme, reads);
   } finally {

@@ -1,9 +1,5 @@
 const grades = /^(HSFO|RMK|VLSFO|LSMGO)\b/;
 const plain = (text) => text.replaceAll('*', '').trim();
-export const token = (text) =>
-  plain(text)
-    .toUpperCase()
-    .replace(/[\s–—-]+/g, '');
 
 export function parts(text) {
   const [ship = '', date = '', ...rest] = text.split(/\s+\/\s+/);
@@ -19,6 +15,20 @@ export function parts(text) {
 }
 
 const fuelParts = (line) => plain(line).match(/^(.*?)\s+([\d.,]+(?:\s*[-–]\s*[\d.,]+)?\s*MT)$/i);
+// The Singapore message formatter has already validated the amounts and
+// normalised grade aliases, thousands separators and range endpoints.
+export function quantityKey(fuels) {
+  const amounts = [];
+  for (const [grade, line] of fuels) {
+    const value = fuelParts(line)?.[2];
+    if (!value) return '';
+    const [min, max = min] = value.replace(/,|MT|\s/gi, '').split(/[-–]/).map(Number);
+    if (!(min > 0 && max >= min && Number.isFinite(max))) return '';
+    amounts.push(grade + ':' + min + ':' + max);
+  }
+  return amounts.sort().join('|');
+}
+
 const bold = (value) => '*' + plain(value) + '*';
 
 // Both delivery paths compare only the reviewed text that is safe to forward.

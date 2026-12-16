@@ -1,4 +1,4 @@
-import { amendment, parts, token } from './enquiry.js';
+import { amendment, parts, quantityKey } from './enquiry.js';
 
 export const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const key = /^[0-9a-f]{32}$/;
@@ -6,36 +6,25 @@ export const open = (item) => item.status === 'open' && Boolean(item.text);
 export const pending = (item, ack) => item.event === 'amend' && item.eventRevision > (ack[item.id] || 0);
 export const defaultOpening = 'Good day, please quote for the following enquiries.';
 export function duplicates(items) {
-  const labels = new Map(),
-    groups = new Map();
+  const labels = new Map();
+  const vessels = new Map();
   for (const item of items.filter(open)) {
-    const p = parts(item.text);
-    if (!p.imo) continue;
-    const name = token(p.vessel),
-      date = token(p.date),
-      terms = p.terms.map(token).sort();
-    const fuel = [...p.fuels.values()].map(token).sort();
-    // Most specific matching group wins irrespective of feed order.
-    const shapes = [
-      [name, p.imo, date, terms, fuel],
-      [name, p.imo, date, terms],
-      [name, date, terms, fuel],
-      [p.imo, date, terms, fuel],
-    ];
-    shapes.forEach((shape, priority) => {
-      const group = JSON.stringify([priority, shape]);
-      const members = groups.get(group) || [];
-      members.push(item.id);
-      groups.set(group, members);
-    });
+    const { imo, fuels } = parts(item.text);
+    const key = quantityKey(fuels);
+    if (!imo || !key) continue;
+    const groups = vessels.get(imo) ?? new Map();
+    const ids = groups.get(key) ?? [];
+    ids.push(item.id);
+    groups.set(key, ids);
+    vessels.set(imo, groups);
   }
-  const warnings = ['DUPLICATE', 'DUP EX QTY', 'CHECK IMO', 'CHECK VSL NAME'];
-  for (const [group, members] of groups)
-    if (members.length > 1) {
-      const priority = JSON.parse(group)[0];
-      for (const id of members) labels.set(id, Math.min(priority, labels.get(id) ?? Infinity));
+  for (const groups of vessels.values()) {
+    for (const ids of groups.values()) {
+      if (ids.length === 1 && groups.size === 1) continue;
+      for (const id of ids) labels.set(id, ids.length > 1 ? 'DUP-EXACT' : 'DUP-PARTIAL');
     }
-  return new Map([...labels].map(([id, rank]) => [id, warnings[rank]]));
+  }
+  return labels;
 }
 
 export function batch(items, ack, opening) {

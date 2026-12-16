@@ -1195,6 +1195,44 @@ body {
   margin-top: 3px;
   color: #7d805b;
 }
+.enquiry-vessel-history {
+  display: grid;
+  margin-top: 14px;
+  color: var(--ui-ink);
+  font-size: var(--ui-text-label);
+  border-block: 1px solid var(--ui-line);
+}
+.enquiry-vessel-history > div {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: 8em 7.5em minmax(0, 1fr);
+  gap: 4px 8px;
+  padding: 7px 4px;
+}
+.enquiry-vessel-history > div + div { border-top: 1px solid var(--ui-line); }
+.enquiry-vessel-history strong + span { grid-column: 2 / -1; }
+.enquiry-vessel-history strong:first-child:has(+ span),
+.enquiry-vessel-history small {
+  background: var(--ui-raised);
+  border: 1px solid var(--ui-line);
+  border-radius: 4px;
+  padding: 1px 5px;
+  justify-self: start;
+  white-space: nowrap;
+}
+.enquiry-vessel-history span { overflow-wrap: anywhere; }
+.enquiry-vessel-history time,
+.enquiry-vessel-history small { color: var(--ui-muted); }
+.enquiry-vessel-history small {
+  display: inline-block;
+  margin-inline-start: 6px;
+  font-size: var(--ui-text-meta);
+}
+@media (max-width: 1000px) {
+  .enquiry-vessel-history > div { grid-template-columns: 8em minmax(0, 1fr); }
+  .enquiry-vessel-history time + span { grid-column: 1 / -1; }
+}
+
 .center-history-compact {
   margin-top: 15px;
   font-size: 10px;

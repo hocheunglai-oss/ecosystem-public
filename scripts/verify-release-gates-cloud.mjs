@@ -539,7 +539,7 @@ async function verify() {
   assert.ok(reviewHead && expectedHistory.versions.includes(reviewHead));
   assert.equal(rows("select migration_head from eco_private.platform_versions where component='parser-review'")[0]?.migration_head, reviewHead);
   checks.push(`migration:parser-review:${reviewHead}`);
-  const inboxHead = hostedMigrationVersion(expectedHistory, 'eco_shared_enquiry_inbox');
+  const inboxHead = hostedMigrationVersion(expectedHistory, ['eco_shared_enquiry_inbox', 'email_enquiry_batches']);
   assert.ok(inboxHead && expectedHistory.versions.includes(inboxHead));
   assert.equal(rows("select migration_head from eco_private.platform_versions where component='enquiry-inbox'")[0]?.migration_head,inboxHead);
   checks.push(`migration:enquiry-inbox:${inboxHead}`);

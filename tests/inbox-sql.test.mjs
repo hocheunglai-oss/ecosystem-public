@@ -49,7 +49,7 @@ test('shared LIVE inbox SQL on isolated native PostgreSQL17',async t=>{
     assert.equal(await query(`select relrowsecurity from pg_class where oid='eco_private.${table}'::regclass`),'t');
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
-   for(const role of ['anon','authenticated'])for(const name of ['eco_ingest_enquiry','eco_ingest_whatsapp_enquiry','eco_claim_inbox_source','eco_checkpoint_inbox_source','eco_release_inbox_source','eco_resolve_inbox_sender','eco_get_inbox_receipt'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
+   for(const role of ['anon','authenticated'])for(const name of ['eco_ingest_enquiry','eco_ingest_email_batch','eco_ingest_whatsapp_enquiry','eco_claim_inbox_source','eco_checkpoint_inbox_source','eco_release_inbox_source','eco_resolve_inbox_sender','eco_get_inbox_receipt'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
    for(const name of ['eco_list_enquiry_inbox','eco_mutate_enquiry_inbox'])await assert.rejects(query(`set role anon;select public.${name}('{}')`),/permission denied/);
    await assert.rejects(query("set role service_role;select eco_private.inbox_unread(null)"),/permission denied/);
   });
@@ -277,6 +277,89 @@ test('shared LIVE inbox SQL on isolated native PostgreSQL17',async t=>{
    let locked=false;for(let i=0;i<30&&!locked;i++)locked=await query(`select exists(select 1 from pg_locks l join pg_stat_activity a on a.pid=l.pid where a.application_name=${lit(tag)} and l.locktype='advisory' and l.granted)`) === 't';assert.equal(locked,true);
    const receipt=await waIngest(waPayload());await pending;assert.equal(receipt.reason,'unknown_sender');
    assert.equal((await waIngest(waPayload({senderIdentity:'85290000006'}))).status,'accepted');
+  });
+  const batch=input=>svc('eco_ingest_email_batch',input);
+  const batchSeed=async()=>{
+   await directorySeed();
+   const {leaseToken}=await svc('eco_claim_inbox_source',{sourceId:emailSource,requestId:randomUUID()});
+   return {sourceId:emailSource,leaseToken,provider:'microsoft-graph',accountId:'fixture-tenant',destinationId:'fixture-mailbox',
+    identityNamespace:'exchange-authenticated-internal-v1',senderIdentity:'fixture-1@example.test',identityVerified:true,
+    messageId:randomUUID(),receivedAt:'2026-10-15T10:00:00Z',subject:'Synthetic batch',
+    items:['  SYNTHETIC A\r\nSINGAPORE\t100 MT\n','SYNTHETIC B SINGAPORE','SYNTHETIC C SINGAPORE']};
+  };
+  await t.test('email batches keep the Graph receipt and checkpoint, exact child text and historical owner across concurrent retries',async()=>{
+   const input={...await batchSeed(),messageId:'A'.repeat(1024)},fence={sourceId:emailSource,leaseToken:input.leaseToken};
+   const replies=await Promise.all(Array.from({length:4},()=>batch(input)));
+   const first=replies.find(r=>!r.duplicate);
+   assert.deepEqual(first,{id:first.id,status:'accepted',duplicate:false,itemCount:3});
+   assert.equal(replies.filter(r=>!r.duplicate).length,1);
+   for(const r of replies)assert.deepEqual(r,{...first,duplicate:r.duplicate});
+   const lookup=messageId=>svc('eco_get_inbox_receipt',{...fence,messageId});
+   assert.deepEqual(await lookup(input.messageId),{id:first.id,status:'accepted'});
+   const page=await list(1);
+   assert.equal(page.unreadCount,3);
+   assert.deepEqual(page.items.map(r=>r.rawText).sort(),[...input.items].sort());
+   const hash=createHash('sha256').update(input.messageId).digest('hex');
+   for(const i of [2,3]){
+    const child=await lookup(`eco:email:${hash}:${i}`);
+    assert.equal(page.items.find(r=>r.id===child.id).rawText,input.items[i-1]);
+   }
+   await svc('eco_checkpoint_inbox_source',{...fence,expectedCursor:null,cursor:'https://graph.microsoft.com/v1.0/batch',receiptIds:[first.id]});
+   await svc('eco_release_inbox_source',fence);
+   await assert.rejects(batch(input),/lease expired/);
+   const next=await svc('eco_claim_inbox_source',{sourceId:emailSource,requestId:randomUUID()});
+   await query(`update eco_private.users set email='former@example.test' where id=${lit(owners[1])};
+    update eco_private.users set email='fixture-1@example.test' where id=${lit(owners[2])}`);
+   assert.deepEqual(await batch({...input,leaseToken:next.leaseToken,receivedAt:'2026-10-15T18:00:00+08:00'}),{...first,duplicate:true});
+   assert.equal((await list(1)).items.length,3);assert.equal((await list(2)).items.length,0);
+  });
+  await t.test('email batches reject edited, reordered, shortened, extended, missing and differently owned receipts atomically',async()=>{
+   const input=await batchSeed(),[a,b,c]=input.items,first=await batch(input);
+   for(const items of [[a],[a,b],[a,b,c,'extra'],[a,c,b],[a,b,'changed'],['changed',b,c]])
+    await assert.rejects(batch({...input,items}),/delivery conflict/);
+   assert.equal((await list(1)).items.length,3);
+   const one={...input,messageId:randomUUID(),items:[a]};
+   assert.equal((await batch(one)).itemCount,1);
+   await assert.rejects(batch({...one,items:[a,b]}),/delivery conflict/);
+   assert.equal((await list(1)).items.length,4);
+   await query(`update eco_private.inbox_messages set owner_id=${lit(owners[2])} where raw_text=${lit(b)}`);
+   await assert.rejects(batch(input),/delivery conflict/);
+   await query(`delete from eco_private.inbox_messages where raw_text=${lit(b)}`);
+   await assert.rejects(batch(input),/delivery conflict/);
+   assert.equal(await query(`select count(*) from eco_private.inbox_messages where raw_text=${lit(b)}`),'0');
+   await query(`delete from eco_private.inbox_messages where id=${lit(first.id)}`);
+   await assert.rejects(batch(input),/delivery conflict/);
+   assert.equal(await query('select count(*) from eco_private.inbox_messages'),'2');
+  });
+  await t.test('email batch rejects wrong channels, forged fields, malformed later items and UTF-8 size violations without partial receipts',async()=>{
+   const input=await batchSeed();
+   await assert.rejects(query(`select public.eco_ingest_email_batch(${json(input)})`),/Forbidden/);
+   await assert.rejects(batch({...input,sourceId,leaseToken:undefined}),/source mismatch/);
+   await assert.rejects(batch({...input,leaseToken:randomUUID()}),/lease expired/);
+   await assert.rejects(batch({...input,identityNamespace:'untrusted'}),/source mismatch/);
+   for(const change of [{owner:owners[0]},{rawText:''},{quarantineReason:'unsupported_body'},{contentHash:'a'.repeat(64)},{identityVerified:'true'},{messageId:'eco:email:reserved'}])
+    await assert.rejects(batch({...input,...change}),/Invalid/);
+   for(const items of [undefined,null,{},'text',[],Array(61).fill('x'),...['',' \t',null,1,{},[],true,'bad\u0001','港'.repeat(6667)].map(v=>['valid',v])])
+    await assert.rejects(batch({...input,items}),/Invalid/);
+   const max=Array(6).fill('港'.repeat(6666)+'xy');
+   await assert.rejects(batch({...input,items:[...max,'x']}),/Invalid inbox batch size/);
+   assert.equal(await query('select count(*) from eco_private.inbox_messages'),'0');
+   assert.equal((await batch({...input,items:max})).itemCount,6);
+   const sixty={...input,messageId:randomUUID(),items:Array(60).fill('same text')};
+   assert.equal((await batch(sixty)).itemCount,60);assert.equal((await batch(sixty)).duplicate,true);
+   assert.equal((await list(1)).unreadCount,66);
+  });
+  await t.test('email batch preserves provenance and private quarantine if approval is revoked after sender resolution',async()=>{
+   const input=await batchSeed(),{leaseToken,senderIdentity,identityNamespace}=input;
+   assert.deepEqual(await svc('eco_resolve_inbox_sender',{sourceId:emailSource,leaseToken,senderIdentity,identityNamespace}),{approved:true});
+   assert.equal((await batch({...input,messageId:randomUUID(),identityVerified:false})).reason,'unverified_identity');
+   await query(`update eco_private.users set is_active=false where id=${lit(owners[1])}`);
+   const result=await batch(input);
+   assert.deepEqual(result,{id:result.id,status:'quarantined',reason:'inactive_owner',duplicate:false,itemCount:3});
+   await query(`update eco_private.users set is_active=true where id=${lit(owners[1])}`);
+   assert.deepEqual(await batch(input),{...result,duplicate:true});
+   assert.equal(await query("select count(*) from eco_private.inbox_messages where status='quarantined' and owner_id is null and raw_text is null and subject is null"),'6');
+   assert.equal((await list(1)).unreadCount,0);
   });
   await t.test('email leases fence ingestion, resolve and checkpoint; durable receipt replay works after reclaim',async()=>{
    await seed();const claimInput={sourceId:emailSource,requestId:randomUUID()},claim=await svc('eco_claim_inbox_source',claimInput);assert.equal(claim.cursor,null);assert.deepEqual(await svc('eco_claim_inbox_source',claimInput),claim);

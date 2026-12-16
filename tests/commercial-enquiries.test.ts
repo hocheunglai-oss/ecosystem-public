@@ -160,3 +160,16 @@ test('Node adapter bounds both parsed and streamed bodies',async()=>{
  const p=payload();assert.deepEqual(await (await commercialNodeRequest(req(p),origin)).json(),p);assert.deepEqual(await (await commercialNodeRequest(req(undefined,[Buffer.from(JSON.stringify(p))]),origin)).json(),p);
  for(const r of [req('x'.repeat(131073)),req(undefined,[Buffer.alloc(131073)])])await assert.rejects(commercialNodeRequest(r,origin),/too large/);
 });
+
+test('personal endpoints never forward a mismatched RPC response, including to administrators and SPC traders', async () => {
+  for (const actor of [user, {...user,isManager:true}, {...user,isAdmin:true}, {...user,isSpcTrader:true}]) {
+    const {gateway}=fixture(actor);
+    const foreign={ownerId:randomUUID(),vessel:'PRIVATE VESSEL'};
+    gateway.authenticatedRpc=async<T>()=>({items:[{ownerId:actor.id},foreign],item:foreign,nextCursor:null} as T);
+    for(const suffix of ['?scope=mine','?scope=workbench','?scope=lost','?scope=singapore','?id='+randomUUID(),'?inboxId='+randomUUID()]){
+      const response=await handleCommercialEnquiries(get(suffix),config,gateway);
+      assert.equal(response.ok,false);
+      assert.doesNotMatch(await response.text(),/PRIVATE VESSEL/);
+    }
+  }
+});

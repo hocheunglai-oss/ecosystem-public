@@ -21,6 +21,13 @@ export const ecoConnections = Object.freeze({
     // Retain exact historical names while public run history spans releases.
     githubPreviousCaptureStepNames: Object.freeze(['Capture, encrypt, verify Drive copy and retain five nights']),
   }),
+  // FCUNO's production worker may collect resolved feedback notices only.
+  feedbackDelivery: Object.freeze({
+    path: '/api/admin/feedback/delivery',
+    teamSlug: 'hocheunglai-6535s-projects',
+    projectName: 'bunker-map-c2ks',
+    projectId: 'prj_8OifIFDF7Gcpd2i4VSRJOHjL3A9Q',
+  }),
   // Verified ECO-only Microsoft metadata. Unverified app/source pins keep intake closed.
   emailReceiver: Object.freeze({
     tenantId: '70011d0d-19b4-4a61-8195-ab1fd987c20f',

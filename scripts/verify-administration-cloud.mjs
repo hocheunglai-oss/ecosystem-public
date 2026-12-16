@@ -65,7 +65,7 @@ async function verify(){
   const own=await okJson(await get(trader,'/api/admin/feedback?scope=all&search='+runId));assert.deepEqual(own.items.map(x=>x.id),[item.id]);
   const all=await okJson(await get(admin,'/api/admin/feedback?search='+runId));assert.equal(all.items.length,2);
   const mine=await okJson(await get(admin,'/api/admin/feedback?scope=mine&search='+runId));assert.deepEqual(mine.items.map(x=>x.id),[other.id]);
-  const triage={requestId:randomUUID(),id:item.id,expectedRevision:1,status:'resolved',priority:'high',assigneeId:identities[0].id,resolution:'Synthetic verification only'};
+  const triage={requestId:randomUUID(),id:item.id,expectedRevision:1,status:'resolved',resolution:'Synthetic verification only'};
   assert.equal((await post(trader,'/api/admin/feedback/triage',triage)).status(),403);
   const resolved=(await okJson(await post(admin,'/api/admin/feedback/triage',triage))).item;assert.equal(resolved.revision,2);assert.equal(resolved.status,'resolved');
   assert.equal((await okJson(await post(admin,'/api/admin/feedback/triage',triage))).item.revision,2);
@@ -112,10 +112,10 @@ async function verify(){
   await adminPage.getByRole('button',{name:'Settings',exact:true}).click();await adminPage.getByRole('button',{name:'Feedback',exact:true}).click();
   await adminPage.getByLabel('Search Feedback',{exact:true}).fill(uiItem.title);await adminPage.getByRole('button',{name:new RegExp(uiItem.title)}).click();
   const details=adminPage.getByRole('complementary',{name:'Feedback details',exact:true});await expect(details).toBeVisible();
-  await details.getByLabel('Status',{exact:true}).selectOption('resolved');await details.getByLabel('Assigned to',{exact:true}).selectOption(identities[0].id);
+  await details.getByLabel('Status',{exact:true}).selectOption('resolved');await expect(details.getByLabel('Assigned to',{exact:true})).toHaveCount(0);
   await details.getByLabel('Resolution',{exact:true}).fill('Verified shared browser submission and administrator resolution.');
   const saved=adminPage.waitForResponse(r=>r.url()===base+'/api/admin/feedback/triage'&&r.request().method()==='POST');
-  await details.getByRole('button',{name:'Save changes',exact:true}).click();const uiResolved=(await okJson(await saved)).item;assert.equal(uiResolved.status,'resolved');assert.equal(uiResolved.assigneeId,identities[0].id);
+  await details.getByRole('button',{name:'Save changes',exact:true}).click();const uiResolved=(await okJson(await saved)).item;assert.equal(uiResolved.status,'resolved');assert.ok(!('assigneeId' in uiResolved) && !('priority' in uiResolved));
   await expect(adminPage.locator('.admin-notice[role=status]')).toContainText(/Feedback updated/i);const resolvedRow=adminPage.getByRole('button',{name:new RegExp(uiItem.title)});await expect(resolvedRow).toBeVisible();await expect(resolvedRow).toContainText(/resolved/i);await expect(adminPage.getByText('Loading feedback…',{exact:true})).toHaveCount(0);await adminPage.screenshot({path:output+'/browser-admin-resolved.png',fullPage:true});
   await traderPage.getByRole('region',{name:'My feedback',exact:true}).getByRole('button',{name:'Refresh',exact:true}).click();
   const ownFeedback=traderPage.getByRole('region',{name:'My feedback',exact:true});const ownRow=ownFeedback.locator('article').filter({hasText:uiItem.title});

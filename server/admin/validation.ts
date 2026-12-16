@@ -1,5 +1,5 @@
 import type { AdminListQuery, FeedbackCreate, FeedbackMutation, FeedbackTriage, ImportBegin, ImportRetry, ImportTransition } from '../../shared/admin.ts';
-import { feedbackCategories, feedbackStatuses, feedbackPriorities, importKinds, importOutcomeStatuses } from '../../shared/admin.ts';
+import { feedbackCategories, feedbackStatuses, importKinds, importOutcomeStatuses } from '../../shared/admin.ts';
 import { ApiError } from '../auth/validation.ts';
 const invalid = () => new ApiError(400, 'Invalid administration request.');
 export function uuid(v: unknown): string { if (typeof v !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) throw invalid(); return v.toLowerCase(); }
@@ -17,10 +17,10 @@ export function feedbackDelete(v: Record<string, unknown>): FeedbackMutation {
   return {requestId:uuid(v.requestId),id:uuid(v.id),expectedRevision:revision(v.expectedRevision)};
 }
 export function feedbackTriage(v: Record<string, unknown>): FeedbackTriage {
-  keys(v, ['requestId','id','expectedRevision','status','priority','assigneeId','resolution']);
+  keys(v, ['requestId','id','expectedRevision','status','resolution']);
   const status = choice(v.status,feedbackStatuses); const resolution = text(v.resolution,2000,true);
-  if (['resolved','closed'].includes(status) && !resolution) throw new ApiError(400, 'Enter a resolution before closing feedback.');
-  return {requestId:uuid(v.requestId),id:uuid(v.id),expectedRevision:revision(v.expectedRevision),status,priority:choice(v.priority,feedbackPriorities),assigneeId:v.assigneeId === null ? null : uuid(v.assigneeId),resolution};
+  if (status === 'resolved' && !resolution) throw new ApiError(400, 'Enter a resolution before resolving feedback.');
+  return {requestId:uuid(v.requestId),id:uuid(v.id),expectedRevision:revision(v.expectedRevision),status,resolution};
 }
 export function importBegin(v: Record<string, unknown>): ImportBegin {
   keys(v,['requestId','kind','sourceName','sourceType','retryOf','expectedRevision']);

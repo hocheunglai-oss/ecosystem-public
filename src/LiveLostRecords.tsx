@@ -28,9 +28,7 @@ export function LiveLostRecords({ onOpen }: { onOpen: OpenWorkspace }) {
         <tbody>
           {rows.map(item => <tr key={item.id} data-record-id={item.id}>
             <td>{date(item.updatedAt)}</td>
-            <td className="record-sheet__vessel">{item.ownerId === owner
-              ? <button className="text-button" onClick={() => onOpen('enquiry', { enquiryId: item.id })}>{item.vessel}</button>
-              : item.vessel}</td>
+            <td className="record-sheet__vessel"><button className="text-button" onClick={() => onOpen('enquiry', { enquiryId: item.id })}>{item.vessel}</button></td>
             <td>{item.ownerName}</td><td>{item.port?.portName ?? '—'}</td><td>{item.eta}</td><td>{item.imo || '—'}</td>
             {grades.map(grade => <td className="record-sheet__number" key={grade}>
               {item.products.find(product => product.grade === grade)?.quantityText ?? '—'}</td>)}

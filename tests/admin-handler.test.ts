@@ -72,3 +72,16 @@ test('invalid, oversized and unsupported requests never invoke SQL',async()=>{
  assert.equal((await handleAdministration(new Request(config.origin+'/api/admin/feedback',{method:'DELETE'}),config,fixture().gateway)).status,405);
  assert.throws(()=>feedbackCreate({...feedback,pagePath:'/settings?token=secret'}));
 });
+
+test('only the resolution and status can be changed, with delivery controlled by the server',async()=>{
+ const input={requestId:reqid,id:member.id,expectedRevision:1,status:'resolved',resolution:'Fixed'};
+ const admin={...member,isAdmin:true};
+ for(const extra of [{priority:'high'},{assigneeId:member.id},{recipient:member.email},{status:'closed'},{resolution:'   '}]){
+  const f=fixture(admin);
+  assert.equal((await handleAdministration(request('feedback/triage',{...input,...extra}),config,f.gateway)).status,400);
+  assert.equal(f.calls.length,0);
+ }
+ const f=fixture(admin);
+ assert.equal((await handleAdministration(request('feedback/triage',input),config,f.gateway)).status,200);
+ assert.deepEqual(f.calls,[{name:'eco_triage_feedback',args:{p_input:input}}]);
+});

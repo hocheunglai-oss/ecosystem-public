@@ -19,22 +19,19 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
-import type { AccessUser } from "../shared/access";
 import {
   feedbackCategories,
   feedbackStatuses,
-  feedbackPriorities,
 } from "../shared/admin";
 import type {
   AdminPage,
   AuditItem,
   FeedbackCategory,
   FeedbackItem,
-  FeedbackPriority,
   FeedbackStatus,
 } from "../shared/admin";
 import type { SystemHealth, SystemInformation } from "../shared/system";
-import { accessRequest, useAccess } from "./auth";
+import { useAccess } from "./auth";
 import {
   adminApi,
   adminQuery,
@@ -79,7 +76,7 @@ const pageName = (value: string) =>
 
 function StatusLabel({ value }: { value: string }) {
   const label = human(value);
-  const tone = ["healthy", "resolved", "closed"].includes(
+  const tone = ["healthy", "resolved"].includes(
     value,
   )
     ? "good"
@@ -561,41 +558,21 @@ function FeedbackEditor({
   const { preview } = useAccess();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [status, setStatus] = useState(item.status),
-    [priority, setPriority] = useState(item.priority),
-    [assigneeId, setAssigneeId] = useState(item.assigneeId ?? ""),
     [resolution, setResolution] = useState(item.resolution);
-  const [admins, setAdmins] = useState<AccessUser[]>([]),
-    [error, setError] = useState(""),
+  const canSave = (status !== item.status || resolution.trim() !== item.resolution)
+    && (status !== "resolved" || Boolean(resolution.trim()));
+  const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [conflict, setConflict] = useState(false);
   const requestId = useRef(crypto.randomUUID()),
     inFlight = useRef(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    void accessRequest<{ users: AccessUser[] }>(
-      "users",
-      undefined,
-      controller.signal,
-    )
-      .then((result) => {
-        if (!controller.signal.aborted)
-          setAdmins(
-            result.users.filter((user) => user.isAdmin && user.isActive),
-          );
-      })
-      .catch((failure) => {
-        if (!controller.signal.aborted)
-          setError(`Assignees unavailable: ${failureMessage(failure)}`);
-      });
-    return () => controller.abort();
-  }, []);
   function edit(action: () => void) {
     if (busy) return;
     action();
     requestId.current = crypto.randomUUID();
   }
   async function save(remove: boolean) {
-    if (inFlight.current || preview || conflict || remove !== confirmDelete) return;
+    if (inFlight.current || preview || conflict || remove !== confirmDelete || (!remove && !canSave)) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
@@ -606,7 +583,7 @@ function FeedbackEditor({
         onSaved("Feedback deleted.");
       } else {
         await adminApi.triageFeedback({
-          ...target, status, priority, assigneeId: assigneeId || null, resolution: resolution.trim(),
+          ...target, status, resolution: resolution.trim(),
         });
         onSaved("Feedback updated.");
       }
@@ -669,43 +646,6 @@ function FeedbackEditor({
               ))}
             </select>
           </Field>
-          <Field label="Priority">
-            <select
-              aria-label="Priority"
-              value={priority}
-              onChange={(event) =>
-                edit(() => setPriority(event.target.value as FeedbackPriority))
-              }
-            >
-              {feedbackPriorities.map((value) => (
-                <option value={value} key={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Assigned to">
-            <select
-              aria-label="Assigned to"
-              value={assigneeId}
-              onChange={(event) =>
-                edit(() => setAssigneeId(event.target.value))
-              }
-            >
-              <option value="">Unassigned</option>
-              {item.assigneeId &&
-                !admins.some((user) => user.id === item.assigneeId) && (
-                  <option value={item.assigneeId}>
-                    {item.assigneeName ?? "Current assignee"}
-                  </option>
-                )}
-              {admins.map((user) => (
-                <option key={user.id} value={user.id}>
-                  {user.displayName}
-                </option>
-              ))}
-            </select>
-          </Field>
           <Field label="Resolution">
             <textarea
               rows={4}
@@ -725,7 +665,7 @@ function FeedbackEditor({
               </button>
             </> : <>
               <button className="ui-button ui-button--danger" type="button" onClick={() => edit(() => setConfirmDelete(true))}>Delete</button>
-              <button className="ui-button ui-button--primary" type="submit">
+              <button className="ui-button ui-button--primary" type="submit" disabled={!canSave}>
                 {busy ? "Saving…" : "Save changes"}
               </button>
             </>}
@@ -794,8 +734,6 @@ export function FeedbackAdmin() {
                   </div>
                   <div className="admin-meta">
                     <span>{human(item.category)}</span>
-                    <span>{item.priority} priority</span>
-                    <span>{item.assigneeName ?? "Unassigned"}</span>
                   </div>
                 </button>
               ))}

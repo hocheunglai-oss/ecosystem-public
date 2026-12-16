@@ -351,13 +351,12 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     setEpoch(value => value + 1);
   }
   function sharedRow(item: CommercialEnquirySummary) {
-    const own = item.ownerId === actor.id;
-    const canManage = own && liveEnabled;
+    if (item.ownerId !== actor.id) return null;
     const singapore = item.status === 'confirmed' && item.port?.countryCode === 'SG';
     const open = !item.outcome;
     const sending = item.queue?.delivery === 'sending';
     const isDraft = item.status === 'draft';
-    const canDecide = canManage && !sending && (isDraft || singapore);
+    const canDecide = liveEnabled && !sending && (isDraft || singapore);
     const needsDeliveryReview = item.queue?.delivery === 'manual_review';
     const canAmend = canDecide && singapore && !needsDeliveryReview;
     const canRetry = canDecide && open && item.queue?.delivery === 'failed_before_send'
@@ -367,12 +366,11 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const currentDraft = drafts.current.get(key);
     const name = (isDraft && currentDraft?.savedId === item.id ? currentDraft.fields.vessel : '') || item.vessel || 'Enquiry';
     const text = isDraft ? name : sentEnquiryText({ vessel: name, imo: item.imo, portName: item.port?.portName ?? '', eta: item.eta, products: item.products });
-    const summary = <QueueSummary queueDate={queueDate} vessel={text} context={own ? (isDraft ? item.port?.portName : undefined) : item.ownerName}
-      status={!isDraft || item.outcome ? label : ''} stamp={own ? (isDraft ? item.updatedAt : item.createdAt) : undefined} />;
+    const summary = <QueueSummary queueDate={queueDate} vessel={text} context={isDraft ? item.port?.portName : undefined}
+      status={!isDraft || item.outcome ? label : ''} stamp={isDraft ? item.updatedAt : item.createdAt} />;
     return <article key={item.id} className={'center-incoming-row' + (selection.id === item.id || currentDraft?.savedId === item.id ? ' is-selected' : '')}
       data-commercial-id={item.id} data-delivery={item.queue?.delivery}>
-      {own ? <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{summary}</button>
-        : <div className="center-incoming-open">{summary}</div>}
+      <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{summary}</button>
       {canDecide && <div className="center-lifecycle" aria-label={name + ' actions'}>
         {canRetry && <button type="button" disabled={retrying} onClick={() => void retryDelivery(item)}>RETRY</button>}
         {open && needsDeliveryReview && <button type="button" onClick={() => void openDecision(item, 'confirm-not-sent')}>REVIEW DELIVERY</button>}

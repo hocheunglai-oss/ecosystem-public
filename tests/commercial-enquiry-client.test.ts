@@ -12,7 +12,7 @@ const row = { id: '20000000-0000-4000-8000-000000000001', reference: 'ECO-1', ow
   reviewed: { vessel: 'FIXTURE', imo: '', eta: '', portId: null, buyerId: null, buyerText: null,
     products: [], remarks: '', rmk: false, viscosity: [], warnings: [], formattedText: '' } };
 test('commercial list projections discard source/private fields; own detail fails closed on another owner', () => {
-  const page = commercialPage({ items: [row], nextCursor: null });
+  const page = commercialPage({ items: [row], nextCursor: null }, owner);
   assert.equal('source' in page.items[0], false); assert.equal('reviewed' in page.items[0], false);
   assert.throws(() => commercialPage({ items: [row], nextCursor: null }, 'another-owner'));
   assert.throws(() => commercialDetail(row, 'another-owner'));
@@ -36,4 +36,14 @@ test('commercial API blocks LIVE reads before fetch in TEST and VIEW AS', async 
     await assert.rejects(commercialEnquiryApi.detail(owner, row.id), /READ ONLY/);
     assert.equal(calls, 0);
   } finally { globalThis.fetch = original; setWorkspaceDataMode('live'); setPreviewReadOnly(false); }
+});
+
+test('every personal enquiry list rejects another account’s summary, even in a mixed response', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ items: [row, { ...row, ownerId: row.id }], nextCursor: null });
+  try {
+    for (const scope of ['mine', 'workbench', 'singapore', 'lost'] as const) {
+      await assert.rejects(commercialEnquiryApi.page(owner, scope), /unavailable/);
+    }
+  } finally { globalThis.fetch = original; }
 });

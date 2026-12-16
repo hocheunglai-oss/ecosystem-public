@@ -1,9 +1,11 @@
 import type { AdministrationGateway } from '../admin/handler.ts';
 import { ApiError } from '../auth/validation.ts';
-import { formatSingaporeMessage, type SingaporeEnquiryMessage } from '../whatsapp-dispatch/message.ts';
+import { formatSingaporeMessage, type SingaporeEnquiryMessage } from '../../shared/singaporeMessage.ts';
 
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 interface BoardRow {
+  batchId?: string;
+  batchPosition?: number;
   id: string;
   key: string;
   revision: number;
@@ -55,6 +57,7 @@ export async function readSupplierBoard(url: URL, account: string, gateway: Admi
     token: result.token,
     index: result.index,
     items: result.items?.map((row) => ({
+      ...(row.batchId && uuid.test(row.batchId) ? { batchId: row.batchId, batchPosition: row.batchPosition } : {}),
       id: row.id,
       key: row.key,
       revision: row.revision,

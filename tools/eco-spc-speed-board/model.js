@@ -5,6 +5,33 @@ export const key = /^[0-9a-f]{32}$/;
 export const open = (item) => item.status === 'open' && Boolean(item.text);
 export const pending = (item, ack) => item.event === 'amend' && item.eventRevision > (ack[item.id] || 0);
 export const defaultOpening = 'Good day, please quote for the following enquiries.';
+// Only an opaque email identity from ECO can group open enquiries. Closed rows
+// stay below the divider and a hidden row is never part of a drag.
+export function feedGroups(items) {
+  const groups = new Map();
+  for (const item of items) {
+    if (!item.batchId || item.status !== 'open') continue;
+    if (!groups.has(item.batchId)) groups.set(item.batchId, []);
+    groups.get(item.batchId).push(item);
+  }
+  return items.flatMap(item => {
+    const rows = item.status === 'open' && groups.get(item.batchId);
+    if (!rows || rows.length < 3) return [[item]];
+    return rows[0] === item ? [[...rows].sort((a,b) => a.batchPosition - b.batchPosition)] : [];
+  });
+}
+
+export function batchSummary(rows) {
+  const entries = rows.map(row => parts(row.text));
+  const names = entries.map(entry => entry.vessel.trim().split(/\s+/)[0]);
+  const label = names[0] && names.every(name => name === names[0]) ? names[0] : 'BATCH';
+  const dates = [...new Set(entries.map(entry => entry.date.replace(/^SG\s*/i, '')).filter(Boolean))];
+  const grades = new Map();
+  for (const entry of entries) for (const grade of entry.fuels.keys()) grades.set(grade, (grades.get(grade) || 0) + 1);
+  const detail = [dates.slice(0, 2).join(', ') + (dates.length > 2 ? ' +' + (dates.length - 2) : ''),
+    ...[...grades].map(([grade, count]) => grade + ' ' + count)].filter(Boolean).join(' · ');
+  return { title: label + ' · SG · ' + rows.length + ' ENQUIRIES', detail };
+}
 export function duplicates(items) {
   const labels = new Map();
   const vessels = new Map();
@@ -51,6 +78,8 @@ export function supportsBoard(installed, required) {
 export function validItem(i) {
   return (
     uuid.test(i?.id) &&
+    (i.batchId === undefined || (uuid.test(i.batchId) && Number.isInteger(i.batchPosition) &&
+      i.batchPosition >= 1 && i.batchPosition <= 60)) &&
     key.test(i.key) &&
     Number.isInteger(i.revision) &&
     i.revision > 0 &&

@@ -114,6 +114,77 @@ async function openEnquiry(page){
   await nav.getByRole('button',{name:'Enquiries',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Enquiries',exact:true});await expect(dialog).toBeVisible();return dialog;
 }
+async function exerciseBatch(page, shot) {
+  const batchId='70000000-0000-4000-8000-000000000003';
+  const rows=['SAMPLE RIVER','SAMPLE LAKE','SAMPLE RIVER'].map((vessel,i)=>({
+    ...receipt,channel:'email',id:'60000000-0000-4000-8000-00000000000'+i,providerMessageId:'example-'+i,
+    rawText:'Vessel: '+vessel+'\nPort: Singapore\nETA: '+(i+10)+' NOV\nVLSFO: 200 MT',
+    batchId,batchSize:3,batchPosition:i+1,
+  }));
+  const viewport=page.viewportSize();
+  const checkRetry=viewport.width===320;
+  let sent, firstAttempt, lookups=0;
+  await page.route('**/api/enquiries/inbox*',route=>route.fulfill({json:{items:sent?[]:rows,unreadCount:0,nextCursor:null}}));
+  await page.route('**/api/enquiries/records?batch=*',route=>{
+    if(route.request().method()==='GET') return route.fulfill({json:{ownerId:owner.id,batchId,
+      items:rows.map(({id,receivedAt,rawText})=>({inboxId:id,rawText,receivedAt,record:null}))}});
+    const body=route.request().postDataJSON();
+    if(checkRetry&&!firstAttempt){
+      firstAttempt=body;
+      return route.fulfill({status:503,json:{message:'Service unavailable'}});
+    }
+    sent=body;
+    return route.fulfill({json:{requestId:sent.requestId,ids:sent.items.map(row=>row.id)}});
+  });
+  await page.route('**/api/parser/fix',route=>{
+    const input=route.request().postDataJSON();lookups++;
+    return route.fulfill({json:{...input,suggestions:[{field:'imo',vessel:input.current.vessel,value:'9310226',
+      evidence:'Source',sourceUrl:'https://www.vesselfinder.com/vessels/details/9310226'}]}});
+  });
+  await page.goto(base,{waitUntil:'domcontentloaded'});
+  const dialog=await openEnquiry(page),group=dialog.locator('.email-batch-group');
+  await expect(group.locator('.center-incoming-row')).toHaveCount(0);
+  await group.locator('.email-batch-toggle').click();
+  await expect(group.locator('.center-incoming-row')).toHaveCount(3);
+  await group.getByText('BULK REVIEW').click();
+  const modal=page.getByRole('dialog',{name:'REVIEW EMAIL BATCH',exact:true});
+  const inputs=modal.locator('.email-batch-imo input');
+  await expect(inputs).toHaveCount(3);
+  await inputs.nth(1).fill('9876543');
+  await modal.getByText('BULK IMO LOOKUP').click();
+  const confirm=modal.getByRole('button',{name:'CONFIRM 9310226'});
+  await expect(confirm).toHaveCount(2);
+  assert.equal(lookups,1);
+  await expect(inputs.nth(1)).toHaveValue('9876543');
+  await expect(modal.getByText('PREVIEW (3)')).toBeDisabled();
+  await expect(modal.getByText(/Please double-check suggested/)).toBeVisible();
+  assert.ok(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && [...el.querySelectorAll('.email-batch-line,.email-batch-rows,.email-batch-foot')].every(n=>n.scrollWidth<=n.clientWidth+1)));
+  await shot('batch-review');
+  await confirm.first().click();
+  await expect(modal.getByText('PREVIEW (3)')).toBeDisabled();
+  await confirm.first().click();
+  await modal.getByText('PREVIEW (3)').click();
+  const preview=page.getByRole('dialog',{name:'SPC WHATSAPP PREVIEW',exact:true});
+  await expect(preview.locator('pre')).toContainText('SAMPLE RIVER (9310226) / SG 12 NOV');
+  assert.equal((await preview.locator('pre').textContent()).split('\n\n').length,3);
+  assert.equal(sent,undefined);
+  await shot('batch-preview');
+  if(checkRetry){
+    await page.setViewportSize({width:320,height:510});
+    await preview.getByText('SEND TO SPC (3)').click();
+    await expect(preview.getByRole('alert')).toBeInViewport({ratio:1});
+    await expect(preview.getByText('SEND TO SPC (3)')).toBeInViewport({ratio:1});
+    await shot('batch-retry');
+    await page.setViewportSize(viewport);
+  }
+  await preview.getByText('SEND TO SPC (3)').click();
+  await expect(preview).toHaveCount(0);
+  if(checkRetry)assert.deepEqual(sent,firstAttempt,'Retry the original request without creating another send.');
+  assert.equal(sent.action,'confirm-batch');
+  assert.deepEqual(sent.items.map(i=>i.source.inboxId),rows.map(i=>i.id));
+  assert.deepEqual(sent.items.map(i=>i.reviewed.imo),['9310226','9876543','9310226']);
+  await page.unrouteAll({behavior:'wait'});
+}
 async function assertCardText(card, vessel){
   await expect(card.locator('strong')).toHaveText(vessel);
   assert.ok(await card.evaluate(row=>{
@@ -137,6 +208,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
     await page.addInitScript(theme=>localStorage.setItem('ecosystem.theme.v1',theme),theme);
     const shot=async name=>{assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No horizontal page overflow');await page.screenshot({path:resolve(out,`${engine}-${width}-${theme}-${name}.png`),fullPage:true,animations:'disabled'});};
     try{
+      if ([320,390,1440].includes(width)) await exerciseBatch(page,shot);
       await page.goto(base,{waitUntil:'domcontentloaded'});let dialog=await openEnquiry(page);
       const newQueue=dialog.getByRole('region',{name:'New enquiries',exact:true});
       await newQueue.locator(`[data-incoming-id="${receipt.id}"]`).getByRole('button',{name:'Open SHARED FIXTURE',exact:true}).click();

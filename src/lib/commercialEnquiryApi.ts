@@ -1,5 +1,6 @@
 import { buyerLostReasons, deliveryStates } from '../../shared/commercialEnquiries';
 import type {
+  EmailBatchRow, EmailBatchWrite,
   CommercialDeliveryRetry, CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquiryMutationResult,
   CommercialEnquiryPage, CommercialEnquiryScope, CommercialEnquirySummary, VesselHistoryRow, EnquiryVesselQuery,
 } from '../../shared/commercialEnquiries';
@@ -31,6 +32,12 @@ function summary(value: unknown, owner: string): CommercialEnquirySummary {
   if (value.outcome) item.outcome = value.outcome as CommercialEnquirySummary['outcome'];
   if (value.outcome === 'lost') item.lostReason = value.lostReason as CommercialEnquirySummary['lostReason'];
   if (value.fixture !== undefined) item.fixture = fixtureAssignment(value.fixture);
+  if (uuid(value.batchId) && Number.isSafeInteger(value.batchSize) && Number.isSafeInteger(value.batchPosition)
+    && Number(value.batchPosition) >= 1 && Number(value.batchPosition) <= Number(value.batchSize) && Number(value.batchSize) <= 60) {
+    item.batchId = value.batchId;
+    item.batchSize = Number(value.batchSize);
+    item.batchPosition = Number(value.batchPosition);
+  }
   return item;
 }
 export function commercialDetail(value: unknown, owner: string): CommercialEnquiry {
@@ -48,7 +55,7 @@ export function commercialPage(value: unknown, owner: string): CommercialEnquiry
   if (!record(value) || !Array.isArray(value.items) || value.items.length > 100 || value.nextCursor !== null && typeof value.nextCursor !== 'string') throw unavailable();
   return { items: value.items.map(item => summary(item, owner)), nextCursor: value.nextCursor };
 }
-async function request(query: URLSearchParams, input?: EnquiryVesselQuery | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
+async function request(query: URLSearchParams, input?: EnquiryVesselQuery | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | EmailBatchWrite | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
   // Reads also stay closed in TEST and VIEW AS; neither mode may reveal LIVE records.
   assertPreviewWritable(); assertLiveDataWritable();
   const path = resource === 'fixture-history' ? '/api/access/fixture-history' : `/api/enquiries/${resource}`;
@@ -72,6 +79,23 @@ export const commercialEnquiryApi = {
     if (!Array.isArray(data) || data.some(row => !strings(row, ['label','value'])
       || (row.date !== undefined && !isFixtureDate(row.date)))) throw unavailable();
     return data;
+  },
+  batch: async (owner: string, batch: string, signal: AbortSignal): Promise<EmailBatchRow[]> => {
+    const data = await request(new URLSearchParams({ batch }), undefined, signal);
+    if (!record(data) || data.ownerId !== owner || data.batchId !== batch || !Array.isArray(data.items)
+      || !data.items.length || data.items.length > 60) throw unavailable();
+    return data.items.map(row => {
+      if (!record(row) || !uuid(row.inboxId) || typeof row.rawText !== 'string' || typeof row.receivedAt !== 'string'
+        || !Number.isFinite(Date.parse(row.receivedAt))) throw unavailable();
+      const item = row.record === null ? null : commercialDetail(row.record, owner);
+      if (item && (item.batchId !== batch || item.source.inboxId !== row.inboxId || item.status !== 'draft' || item.outcome)) throw unavailable();
+      return { inboxId: row.inboxId, rawText: row.rawText, receivedAt: row.receivedAt, record: item };
+    });
+  },
+  writeBatch: async (input: EmailBatchWrite, signal: AbortSignal) => {
+    const data = await request(new URLSearchParams({ batch: input.batchId }), input, signal);
+    if (!record(data) || data.requestId !== input.requestId || !Array.isArray(data.ids)
+      || data.ids.length !== input.items.length || data.ids.some((id, i) => id !== input.items[i].id)) throw unavailable();
   },
   page: async (owner: string, scope: CommercialEnquiryScope, cursor?: string, signal?: AbortSignal) =>
     commercialPage(await request(new URLSearchParams({ scope, limit: '25', ...(cursor ? { cursor } : {}) }), undefined, signal), owner),

@@ -187,6 +187,8 @@ export function createAuthGateway(request: Request, config: AuthConfig): AuthGat
         if (error.code === '28000') throw new ApiError(401, 'Sign in again.');
         if (error.code === '42501') throw new ApiError(403, 'Access denied.');
         if (error.code === 'PT404') throw new ApiError(404, 'Record not found.');
+        if (name === 'eco_write_email_batch' && error.code === 'PT422')
+          throw new ApiError(422, 'The SPC WhatsApp group is not connected. Save the drafts and check the connection.');
         if (error.code === 'PT409') throw new ApiError(409, 'This record or request changed. Refresh and try again.');
         if (error.code === 'PT429') throw new ApiError(429, 'Too many requests. Try again shortly.');
         if (error.code === 'PT422' && name === 'eco_prepare_profile_attachment') throw new ApiError(422, 'Shared file capacity needs review. The original remains in this browser.');

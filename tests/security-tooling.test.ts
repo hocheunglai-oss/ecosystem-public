@@ -28,6 +28,14 @@ test('build check blocks leaked files, source maps, symlinks and excessive paylo
     await mkdir(join(root, 'assets'));
     await writeFile(join(root, 'assets', 'app.js'), 'export const okay=true;');
     assert.equal((await inspectBuild(root, budgets)).findings.length, 0);
+    const startup = (await inspectBuild(root, budgets)).metrics.coreJavaScriptGzipBytes;
+    const limits = { ...budgets, maxStartupJavaScriptGzipBytes: startup };
+    await writeFile(join(root, 'assets', 'EmailBatchDialog-abc.js'), 'export const batch=true;');
+    const lazy = await inspectBuild(root, limits);
+    assert.equal(lazy.metrics.startupJavaScriptGzipBytes, startup);
+    assert.ok(lazy.metrics.coreJavaScriptGzipBytes > startup);
+    await writeFile(join(root, 'index.html'), '<script src="/assets/EmailBatchDialog-abc.js"></script>');
+    assert.ok((await inspectBuild(root, limits)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
     await writeFile(join(root, '.env.local'), 'fixture');
     await writeFile(join(root, 'assets', 'app.js.map'), '{}');
     await symlink(join(root, 'index.html'), join(root, 'linked.html'));

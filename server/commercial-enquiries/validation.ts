@@ -4,6 +4,8 @@ import { parseProductQuantity } from '../../shared/productQuantity.ts';
 import { supplierPortById } from '../../shared/supplierPorts.ts';
 import { snapshot } from '../parser/validation.ts';
 import { ApiError } from '../auth/validation.ts';
+import type { EmailBatchWrite } from '../../shared/commercialEnquiries.ts';
+import { combinedSingaporeMessage } from '../../shared/singaporeMessage.ts';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function fail(): never { throw new ApiError(400, 'Invalid enquiry request.'); }
 function object(value: unknown, keys: string[]): Record<string, unknown> {
@@ -14,6 +16,26 @@ function text(value: unknown, max: number, min = 0): string {
   return typeof value === 'string' && value.trim().length >= min && Buffer.byteLength(value, 'utf8') <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value) ? value : fail();
 }
 function uuid(value: unknown): string { return typeof value === 'string' && UUID.test(value) ? value : fail(); }
+export function batchQuery(url: URL) {
+  if (url.searchParams.size !== 1) return fail();
+  return uuid(url.searchParams.get('batch'));
+}
+export function emailBatchWrite(value: unknown, batchId: string): EmailBatchWrite {
+  const v = object(value, ['dataMode', 'requestId', 'batchId', 'action', 'items']);
+  if (v.batchId !== batchId || v.dataMode !== 'live' || (v.action !== 'confirm-batch' && v.action !== 'save-batch')
+    || !Array.isArray(v.items) || v.items.length < 2 || v.items.length > 60) return fail();
+  const items = v.items.map(commercialMutation);
+  const sending = v.action === 'confirm-batch';
+  if (items.some(item => !item.source.inboxId || item.action !== (sending ? 'confirm' : 'save')) ||
+    new Set(items.map(row => row.source.inboxId)).size !== items.length ||
+    new Set(items.map(row => row.id)).size !== items.length) return fail();
+  if (sending) {
+    if (items.some(({reviewed}) => !reviewed.portId || supplierPortById(reviewed.portId)?.countryCode !== 'SG') ||
+      !combinedSingaporeMessage(items.map(item => item.reviewed)))
+      throw new ApiError(400, 'Check all Singapore enquiries before sending.');
+  }
+  return { dataMode: 'live', requestId: uuid(v.requestId), batchId, action: v.action, items };
+}
 function warnings(value: unknown): string[] { if (!Array.isArray(value) || value.length > 100) return fail(); return value.map(item => text(item, 2000)); }
 function commercialProducts(value: unknown): CommercialProduct[] {
   if (!Array.isArray(value) || value.length > 3) return fail();

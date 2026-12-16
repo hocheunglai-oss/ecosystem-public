@@ -2,9 +2,10 @@ import type { BuyerLostReason, VesselHistoryRow } from '../../shared/commercialE
 import type { AdministrationGateway } from '../admin/handler.ts';
 import type { AuthConfig } from '../auth/config.ts';
 import { ApiError } from '../auth/validation.ts';
-import { commercialWrite, commercialQuery, vesselQuery } from './validation.ts';
+import { batchQuery, commercialWrite, commercialQuery, emailBatchWrite, vesselQuery } from './validation.ts';
+import { emailBatchBytes } from '../../shared/commercialEnquiries.ts';
 import { fixtureQuery, fixtureWrite } from './fixtures.ts';
-import { formatSingaporeMessage, type SingaporeEnquiryMessage } from '../whatsapp-dispatch/message.ts';
+import { formatSingaporeMessage, type SingaporeEnquiryMessage } from '../../shared/singaporeMessage.ts';
 
 import { readSupplierBoard } from './speedBoard.ts';
 
@@ -47,20 +48,21 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
     const fixtures = url.pathname === '/api/enquiries/fixtures';
     if (!fixtures && url.pathname !== '/api/enquiries/records') throw new ApiError(404,'Not found.');
     if (request.headers.get('x-eco-data-mode') !== 'live') throw new ApiError(403,'Switch to LIVE to use shared enquiries.');
+    const batchId = !fixtures && url.searchParams.has('batch') ? batchQuery(url) : null;
     let input;
     if (request.method === 'POST') {
-      if (url.search) throw new ApiError(400,'Invalid enquiry query.');
+      if (url.search && !batchId) throw new ApiError(400,'Invalid enquiry query.');
       const origin = request.headers.get('origin');
       if ((origin !== config.origin && origin !== config.deploymentOrigin) || request.headers.get('x-eco-request') !== '1' || request.headers.get('sec-fetch-site') === 'cross-site') throw new ApiError(403,'Access denied.');
       if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') throw new ApiError(415,'JSON required.');
       const raw = await request.text();
-      if (Buffer.byteLength(raw,'utf8') > 131072) throw new ApiError(413,'Request too large.');
+      if (Buffer.byteLength(raw,'utf8') > (batchId ? emailBatchBytes : 131072)) throw new ApiError(413,'Request too large.');
       try { input = JSON.parse(raw); } catch { throw new ApiError(400,'Invalid enquiry request.'); }
       // Keep the vessel name and offered quantities out of request URLs.
-      input = fixtures ? fixtureWrite(input) : input?.action === 'vessel-history' ? vesselQuery(input) : commercialWrite(input);
+      input = fixtures ? fixtureWrite(input) : batchId ? emailBatchWrite(input, batchId) : input?.action === 'vessel-history' ? vesselQuery(input) : commercialWrite(input);
     }
     const board = request.method === 'GET' && !fixtures && (url.search === '?board=1' || url.searchParams.get('board') === '2');
-    const query = request.method === 'GET' && !board ? fixtures ? fixtureQuery(url) : commercialQuery(url) : null;
+    const query = request.method === 'GET' && !board && !batchId ? fixtures ? fixtureQuery(url) : commercialQuery(url) : null;
     const actor = await gateway.currentUser();
     if (!actor?.isActive || !actor.activated) throw new ApiError(401,'Sign in required.');
     if (await gateway.getPreview()) throw new ApiError(403,'Shared enquiries are unavailable in preview.');
@@ -68,6 +70,14 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
       const { dataMode, imo, vessel, products } = input;
       const result = await gateway.authenticatedRpc<EnquiryVesselHistory>('eco_enquiry_vessel_history', { p_query: { dataMode, imo, vessel, products } });
       return respond(vesselHistoryRows(result));
+    }
+    if (batchId) {
+      if (input) return respond(await gateway.authenticatedRpc('eco_write_email_batch', { p_input: input }));
+      const batch = await gateway.authenticatedRpc<{ownerId:string;batchId:string;items:{record:{ownerId:string}|null}[]}>(
+        'eco_get_email_batch', { p_batch: batchId });
+      if (batch.ownerId !== actor.id || batch.batchId !== batchId || batch.items.some(row => row.record && row.record.ownerId !== actor.id))
+        throw new ApiError(404, 'Batch unavailable.');
+      return respond(batch);
     }
     if (board) {
       if (!actor.isAdmin && !actor.isSpcTrader) throw new ApiError(403,'Access denied.');

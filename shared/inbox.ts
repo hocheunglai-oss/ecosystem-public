@@ -11,6 +11,9 @@ export interface IncomingEnquiry {
   dismissed: boolean;
   subject?: string;
   enquiryId?: string;
+  batchId?: string;
+  batchSize?: number;
+  batchPosition?: number;
 }
 export interface InboxPage { items: IncomingEnquiry[]; nextCursor: string | null; unreadCount: number }
 export type InboxAction = 'read' | 'dismiss' | 'dismiss-all';

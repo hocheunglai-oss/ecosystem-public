@@ -405,6 +405,47 @@ for (const [width, colorScheme] of [
     await wa.reload();
     await expect(row(1)).toBeVisible();
     await expect(row(3)).toHaveCount(0);
+    const batchId = '50000000-0000-4000-8000-000000000007';
+    const members = ['a','b','c'].map((suffix,index) => record(suffix, 'SAMPLE ' + suffix.toUpperCase(), {
+      batchId, batchPosition: index + 1, createdAt: new Date(Date.now()+1000).toISOString(),
+    }));
+    records.push(...members);
+    token = 'c'.repeat(32);
+    const batchRow = feed.locator('[data-batch]');
+    await expect(batchRow).toHaveCount(1);
+    await expect(batchRow).toContainText('SAMPLE · SG · 3 ENQUIRIES');
+    await expect(row(10)).toHaveCount(0);
+    await expect.poll(() => worker.evaluate(async () => Object.keys(await chrome.storage.session.get(null))
+      .filter(key=>key.startsWith('notified:new:') && /00000000000[abc]:$/.test(key)).length)).toBe(1);
+    await batchRow.locator('.batch-toggle').click();
+    await row(10).locator('.pick').click();
+    await expect(batchRow.locator('.pick')).toHaveAttribute('aria-pressed','mixed');
+    await row(10).locator('.pick').click();
+    await batchRow.locator('.batch-toggle').click();
+    await row(2).locator('.pick').click();
+    await batchRow.locator('.pick').click();
+    await expect(board.locator('#send')).toContainText('4 ENQS');
+    assert.ok(await batchRow.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    if (process.env.ECO_SPEED_BOARD_UI_OUTPUT) await dock.screenshot({
+      path: join(process.env.ECO_SPEED_BOARD_UI_OUTPUT, 'batch-' + width + '-' + colorScheme + '.png'),
+    });
+    if (width === 1440) {
+      const count = await wa.evaluate(()=>window.sent.length);
+      await batchRow.dragTo(board.locator('.chat').filter({hasText:'Morning Desk'}));
+      await expect.poll(()=>wa.evaluate(()=>window.sent.length),{timeout:12000}).toBe(count+1);
+      const sent = await wa.evaluate(()=>window.sent.at(-1));
+      assert.equal(sent.name,'Test Supplier A');
+      assert.deepEqual(sent.text.split(/\n{2,}/), ['Good day, please quote for the following enquiries.',
+        ...[...members,records[1]].map(i=>i.text)]);
+      await expect(board.locator('.chat[aria-busy="true"]')).toHaveCount(0);
+      assert.equal(await wa.evaluate(()=>window.sent.length), count+1);
+    }
+    records[9] = { ...members[0], key:'d'.repeat(32), event:'amend', eventRevision:2, revision:2,
+      previousText:members[0].text.replace('9 DEC','8 DEC') };
+    token='d'.repeat(32);
+    await expect(row(10).locator('.change-heading')).toContainText('AMENDED');
+    await expect(batchRow.locator('.pick')).toBeDisabled();
+    await expect(row(11)).toHaveCount(0);
     await board.getByRole('button', { name: 'CLEAR ALL' }).click();
     await expect(feed).toHaveText('NO ENQUIRIES');
     await wa.reload();

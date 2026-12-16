@@ -17,6 +17,10 @@ function item(value: unknown, owner: string): IncomingEnquiry {
     (value.subject !== undefined && (typeof value.subject !== 'string' || value.subject.length > 1000))) throw unavailable();
   // Preserve the server-verified link and ignore unexpected fields.
   return { id: value.id, providerMessageId: value.providerMessageId, owner, channel: value.channel as IncomingEnquiry['channel'], sender: value.sender,
+    ...(value.channel === 'email' && typeof value.batchId === 'string' && uuid.test(value.batchId)
+      && count(value.batchSize) && value.batchSize >= 2 && value.batchSize <= 60 && count(value.batchPosition)
+      && value.batchPosition > 0 && value.batchPosition <= value.batchSize
+      ? { batchId: value.batchId, batchSize: value.batchSize, batchPosition: value.batchPosition } : {}),
     rawText: value.rawText, receivedAt: value.receivedAt, read: value.read,
     dismissed: value.dismissed, ...(typeof value.enquiryId === 'string' ? { enquiryId: value.enquiryId } : {}),
     ...(value.subject === undefined ? {} : { subject: value.subject as string }) };

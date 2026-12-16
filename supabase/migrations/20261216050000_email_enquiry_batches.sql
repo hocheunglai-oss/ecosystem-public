@@ -73,3 +73,5 @@ end;$$;
 
 revoke all on function public.eco_ingest_email_batch(jsonb) from public,anon,authenticated,service_role;
 grant execute on function public.eco_ingest_email_batch(jsonb) to service_role;
+
+update eco_private.platform_versions set migration_head='20261216050000' where component='enquiry-inbox';

@@ -41,6 +41,22 @@ test('column headers, range quantities and distinct delivery dates survive conve
   assert.deepEqual(emailEnquiries('Vessel\tPort\tETA\tGrade\tQty\nALPHA\tSG\t16 Oct\tVLSFO\t120').map(fields), [expected[0]]);
 });
 
+test('units in amount headers and separate columns stay attached to quantities, with row-specific terms', () => {
+  for (const [title, unit] of [['Qty (BBL)',''],['Volume (m3)',''],['Quantity','KL'],['Qty (MT)','']]) {
+    const source = 'Vessel\tPort\tETA\tGrade\t' + title + '\tUoM\tRemarks\n' +
+      'ALPHA\tSG\t16 Oct\tVLSFO\t350\t' + unit + '\tMax sulphur 0.1%; only after 18:00\n' +
+      'BRAVO\tSG\t17 Oct\tLSMGO\t210\t' + unit + '\tBy barge';
+    const [a,b] = emailEnquiries(source);
+    assert.match(a,/Remarks: Max sulphur 0\.1%; only after 18:00/);
+    assert.doesNotMatch(a,/By barge/);
+    assert.match(b,/Remarks: By barge/);
+    assert.doesNotMatch(b,/sulphur/);
+    const {vlsfo,warnings} = parseEnquiry(a,[],[{id:'sg',name:'Singapore',code:'SGSIN'}]);
+    assert.equal(vlsfo,title==='Qty (MT)'?'350':'');
+    assert.equal(warnings.some(w=>w.includes('non-MT')),title!=='Qty (MT)');
+  }
+});
+
 test('plain requests split on new vessels, not on a second fuel, and keep their own port', () => {
   for (const source of [
     a + '\n\n' + b,

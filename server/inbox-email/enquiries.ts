@@ -61,13 +61,13 @@ function unfoldRows(source: string, ports: string[]) {
 }
 
 function tableRows(lines: string[], ports: string[]) {
-  const groups = new Map<string, {header:string; fuels:Set<string>}>();
+  const groups = new Map<string, {header:string; fuels:Set<string>; details:Set<string>}>();
   const other: string[] = [];
   let layout: Columns | null = null, titles: string[] = [];
   let table = false;
   for (const line of lines) {
     const cells = line.split('\t').map(cell => cell.trim());
-    if (cells.length < 4) { other.push(line); layout = null; continue; }
+    if (cells.length < 4) { other.push(line); layout = null; titles = []; continue; }
     table = true;
     const header = columnMap(cells);
     if (header) { layout = header; titles = cells; continue; }
@@ -81,11 +81,24 @@ function tableRows(lines: string[], ports: string[]) {
     if (fuels.some(([fuel, amount]) => !fuel || !grade.test(fuel) || !parseProductQuantity(amount))) continue;
     if (!fuels.length) continue;
     const key = JSON.stringify([name.toUpperCase(), imo, port, date.toUpperCase()]);
-    const group = groups.get(key) ?? {header: ['VESSEL: ' + name, ...(imo ? ['IMO: ' + imo] : []), 'PORT: ' + port, 'ETA: ' + date].join('\n'), fuels:new Set<string>()};
-    for (const [fuel, amount] of fuels) group.fuels.add(fuel + ': ' + amount);
+    const group = groups.get(key) ?? {
+      header: ['VESSEL: ' + name, ...(imo ? ['IMO: ' + imo] : []), 'PORT: ' + port, 'ETA: ' + date].join('\n'),
+      fuels: new Set<string>(), details: new Set<string>(),
+    };
+    // The amount header or a separate unit column can be the only evidence
+    // that a bare number is NOT metric tonnes. Keep it on the fuel line.
+    const unit = titles.findIndex(title => /^(?:units?|uom|unit of measure)\b/i.test(title));
+    const descriptors = [titles[cols.amount], cells[unit]].filter(Boolean);
+    // A spaced slash starts a new quantity segment in ECO.
+    const suffix = descriptors.length ? ' [' + descriptors.join('; ').replace(/\s+\/\s+/g, '/') + ']' : '';
+    for (const [fuel, amount] of fuels) group.fuels.add(fuel + ': ' + amount + suffix);
+    const used = new Set([cols.vessel, cols.imo, cols.port, cols.date, cols.grade, cols.amount, ...cols.products]);
+    cells.forEach((value, i) => {
+      if (value && !used.has(i)) group.details.add((titles[i] ? titles[i] + ': ' : '') + value);
+    });
     groups.set(key, group);
   }
-  return { rows: Array.from(groups.values(), group => [group.header, ...group.fuels].join('\n')), other, table };
+  return { rows: Array.from(groups.values(), group => [group.header, ...group.fuels, ...group.details].join('\n')), other, table };
 }
 
 function textBlocks(lines: string[], ports: string[]) {

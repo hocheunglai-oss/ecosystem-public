@@ -101,7 +101,16 @@ function tableRows(lines: string[], ports: string[]) {
   return { rows: Array.from(groups.values(), group => [group.header, ...group.fuels, ...group.details].join('\n')), other, table };
 }
 
-function textBlocks(lines: string[], ports: string[]) {
+const datedOrder = /^[\p{L}][\p{L}\d .'-]{1,64}\s+\d{1,2}(?:\s*-\s*\d{1,2})?[. -]?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/iu;
+
+function textBlocks(source: string[], ports: string[]) {
+  // A semicolon can separate either orders or grades. Only start another
+  // order if the next fragment has its own vessel or order heading.
+  const lines = source.flatMap(line => line.split(/[;；|]\s*(?=[\p{L}\d(])/u)).map(s => s.trim()).filter(Boolean);
+  if (lines.length > 2500) throw new EmailSyncError('response_oversized');
+  const heading = lines[0]?.match(portLabel) ?? lines[0]?.match(/^please quote (?:the following )?(?:for|at|in) (.+?)[:.]?$/i);
+  const shared = heading && (vesselLabel.test(lines[1]) || listMarker.test(lines[1])) ? canonical(heading[1], ports) : '';
+  if (shared) lines.shift();
   const blocks: string[][] = [];
   let current: string[] = [], hasVessel = false, hasFuel = false;
   for (const [i, original] of lines.entries()) {
@@ -113,8 +122,8 @@ function textBlocks(lines: string[], ports: string[]) {
     const nameBeforePort = !starts && !fuel && !/^(?:thanks?|dear|please|hello|hi|good day|regards)\b/i.test(line) &&
       /^[\p{L}][\p{L}\d .'-]{1,64}$/u.test(line) &&
       (portLabel.test(next) || /^eta\b/i.test(next) || canonical(next, ports)) && !canonical(line, ports);
-    const oneLine = fuel && /^[\p{L}][\p{L}\d .'-]{1,64}(?:,|\s+eta\b)/iu.test(line) &&
-      !grade.test(line.split(/,|\beta\b/i)[0]);
+    const oneLine = fuel && (/^[\p{L}][\p{L}\d .'-]{1,64}(?:,|\s+eta\b)/iu.test(line) || datedOrder.test(line)) &&
+      !grade.test(line.split(/,|\beta\b|\d/i)[0]);
     const numbered = listMarker.test(original.trim()) && fuel && !grade.test(line.split(/\s+/)[0]);
     if ((starts && (hasVessel || hasFuel)) || (hasFuel && (compact || numbered || oneLine || nameBeforePort))) {
       blocks.push(current);
@@ -125,7 +134,16 @@ function textBlocks(lines: string[], ports: string[]) {
     current.push(nameBeforePort && !hasVessel && !current.length ? 'VESSEL: ' + line : line);
   }
   blocks.push(current);
-  return blocks.map(block => block.join('\n').trim()).filter(Boolean);
+  return blocks.map(block => {
+    const text = block.join('\n').trim();
+    // Only an explicit list heading may supply a common port. Never borrow
+    // the previous vessel's destination or override a per-vessel location.
+    if (!shared || !text || block.some(line => portLabel.test(line)) ||
+        findEnquiryPortsInText(text, {portNames:ports,includeShortAliases:true}).length) return text;
+    const simple = block.every((line,i) => i === 0 ? vesselLabel.test(line) || datedOrder.test(line) :
+      /^(?:imo|eta|delivery date)\b/i.test(line) || line.search(grade) === 0);
+    return simple ? 'PORT: ' + shared + '\n' + text : text;
+  }).filter(Boolean);
 }
 
 function deliveryPort(text: string, ports: string[]) {

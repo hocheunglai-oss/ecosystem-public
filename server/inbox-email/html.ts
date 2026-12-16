@@ -24,7 +24,9 @@ export function emailHtmlText(html: string): string {
       if (values.length < 3) return '\n' + values.join(' ') + '\n';
       return '\n' + values.map(v => v.replace(/\s+/g, ' ').trim()).join('\t') + '\n';
     }
-    const content = node.childNodes.map(c => render(c, depth + 1, pre || tag === 'pre')).join('');
+    const keepLines = pre || tag === 'pre' || ('attrs' in node && node.attrs.some(a =>
+      a.name === 'style' && /white-space\s*:\s*(?:pre\b|break-spaces)/i.test(a.value)));
+    const content = node.childNodes.map(c => render(c, depth + 1, keepLines)).join('');
     if (tag === 'blockquote') return '\n-----Original Message-----\n' + content + '\n';
     return block.has(tag) ? '\n' + content + '\n' : content;
   }

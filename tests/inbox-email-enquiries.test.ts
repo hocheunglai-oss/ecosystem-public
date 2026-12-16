@@ -62,11 +62,19 @@ test('plain requests split on new vessels, not on a second fuel, and keep their 
     a + '\n\n' + b,
     '1. MV ALPHA\nSG\nETA: 16 OCT\nVLSFO 120 MT\n2. MV BRAVO\nSingapore\nETA: 17 OCT\nLSMGO 40 MT',
     'ALPHA / sg 16 oct / vlsfo 120mts\nBRAVO / sg 17 oct / lsmgo 40mts',
+    'ALPHA / sg 16 oct / vlsfo 120mts; BRAVO / sg 17 oct / lsmgo 40mts',
+    'ALPHA 16 Oct SG VLSFO 120 MT\nBRAVO 17 Oct SG LSMGO 40 MT',
+    'Port: Singapore\nVessel: ALPHA\nETA: 16 Oct\nVLSFO 120 MT\nVessel: BRAVO\nETA: 17 Oct\nLSMGO 40 MT',
+    'Please quote the following for Singapore\n1. ALPHA 16 Oct VLSFO 120 MT\n2. BRAVO 17 Oct LSMGO 40 MT',
     'Alpha\nSingapore\nETA: 16 Oct\nVLSFO 120 MT\n\nBravo\nSingapore\nETA: 17 Oct\nLSMGO 40 MT',
     a + '\nVessel: CHARLIE\nPort: Shanghai\nHSFO 900 MT\n' + b,
   ]) assert.deepEqual(emailEnquiries(source).map(fields), expected);
   assert.deepEqual(emailEnquiries(a + '\nLSMGO 25 MT').map(fields), [['ALPHA','sg','16 oct','','120','25']]);
+  assert.deepEqual(emailEnquiries(a + '; LSMGO 25 MT').map(fields), [['ALPHA','sg','16 oct','','120','25']]);
+  assert.deepEqual(emailEnquiries(a + '\nVessel: BRAVO\nETA: 17 Oct\nLSMGO 40 MT').map(fields), [expected[0]]);
+  assert.deepEqual(emailEnquiries('Port: Singapore\n' + a + '\n' + b.replace('Singapore','Busan')).map(fields), [expected[0]]);
   assert.deepEqual(emailEnquiries(a, [a,b]).map(fields), expected);
+  assert.deepEqual(emailEnquiries(emailHtmlText('<div style="white-space: pre-wrap">' + a + '\n' + b + '</div>')).map(fields), expected);
 });
 
 test('a staff forward may have a cover but replies do not resurrect historical requests', () => {

@@ -77,6 +77,12 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         await page.evaluate(() => document.fonts.ready);
         await page.screenshot({ path: `${out}/${engine}-${width}-${theme}.png`, fullPage: true });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'No horizontal overflow');
+        const panelColor = await page.locator('.trader-hud').evaluate(panel => getComputedStyle(panel).backgroundColor);
+        for (const selector of ['.inbox-inline-close', '.inbox-clear-all', '.inbox-item-clear']) {
+          const control = inbox.locator(selector).first();
+          await control.hover();
+          await expect(control).toHaveCSS('background-color', panelColor);
+        }
         const box = await notice().boundingBox(); assert.ok(box && box.x >= -1 && box.x + box.width <= width + 1, 'Alert fits phone width');
         const button = await notice().getByRole('button', { name: 'REFRESH', exact: true }).boundingBox();
         assert.ok(button && button.height >= (width <= 760 ? 44 : 36), 'Refresh touch target');

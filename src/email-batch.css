@@ -12,12 +12,13 @@
 .email-batch-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
 .email-batch-toggle:hover { background: var(--ui-selection); }
 :root .modal.window-dialog[data-window-size="compact"]:has(.email-batch) { width: min(980px, calc(100vw - 24px)); }
+:root .modal.window-dialog[open]:has(> .email-batch) { display: flex; flex-direction: column; }
 .email-batch {
   min-height: 0; padding: 0 2px; display: flex; flex-direction: column; overflow: auto;
   color: var(--ui-ink); font-size: var(--ui-text-label);
 }
 .email-batch-rows, .email-batch-preview {
-  min-height: min(160px,36dvh); max-height: calc(100dvh - 285px); overflow: auto; border-block: 1px solid var(--ui-line);
+  min-height: min(112px,22dvh); overflow: auto; border-block: 1px solid var(--ui-line);
 }
 .email-batch-line {
   display: grid; grid-template-columns: minmax(0,1fr) minmax(168px,24%) minmax(145px,20%);

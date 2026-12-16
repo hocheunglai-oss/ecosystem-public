@@ -121,12 +121,19 @@ async function exerciseBatch(page, shot) {
     rawText:'Vessel: '+vessel+'\nPort: Singapore\nETA: '+(i+10)+' NOV\nVLSFO: 200 MT',
     batchId,batchSize:3,batchPosition:i+1,
   }));
-  let sent, lookups=0;
+  const viewport=page.viewportSize();
+  const checkRetry=viewport.width===320;
+  let sent, firstAttempt, lookups=0;
   await page.route('**/api/enquiries/inbox*',route=>route.fulfill({json:{items:sent?[]:rows,unreadCount:0,nextCursor:null}}));
   await page.route('**/api/enquiries/records?batch=*',route=>{
     if(route.request().method()==='GET') return route.fulfill({json:{ownerId:owner.id,batchId,
       items:rows.map(({id,receivedAt,rawText})=>({inboxId:id,rawText,receivedAt,record:null}))}});
-    sent=route.request().postDataJSON();
+    const body=route.request().postDataJSON();
+    if(checkRetry&&!firstAttempt){
+      firstAttempt=body;
+      return route.fulfill({status:503,json:{message:'Service unavailable'}});
+    }
+    sent=body;
     return route.fulfill({json:{requestId:sent.requestId,ids:sent.items.map(row=>row.id)}});
   });
   await page.route('**/api/parser/fix',route=>{
@@ -162,8 +169,17 @@ async function exerciseBatch(page, shot) {
   assert.equal((await preview.locator('pre').textContent()).split('\n\n').length,3);
   assert.equal(sent,undefined);
   await shot('batch-preview');
+  if(checkRetry){
+    await page.setViewportSize({width:320,height:510});
+    await preview.getByText('SEND TO SPC (3)').click();
+    await expect(preview.getByRole('alert')).toBeInViewport({ratio:1});
+    await expect(preview.getByText('SEND TO SPC (3)')).toBeInViewport({ratio:1});
+    await shot('batch-retry');
+    await page.setViewportSize(viewport);
+  }
   await preview.getByText('SEND TO SPC (3)').click();
   await expect(preview).toHaveCount(0);
+  if(checkRetry)assert.deepEqual(sent,firstAttempt,'Retry the original request without creating another send.');
   assert.equal(sent.action,'confirm-batch');
   assert.deepEqual(sent.items.map(i=>i.source.inboxId),rows.map(i=>i.id));
   assert.deepEqual(sent.items.map(i=>i.reviewed.imo),['9310226','9876543','9310226']);

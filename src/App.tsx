@@ -42,7 +42,7 @@ import { hatCount } from "./lib/hats";
 import { contributionPreviewCounts, contributionStatus, type ContributionStatusKey } from "./lib/contributionActivity";
 import { ProfileMenu } from "./ProfileMenu";
 import { FlowingWaterBackground } from "./FlowingWaterBackground";
-import { useWaterBackground } from './backgroundPreference';
+import { useWaterBackground } from './displayPreferences';
 import { useMobileInterface } from "./mobile";
 import {
   WorkspaceModule,

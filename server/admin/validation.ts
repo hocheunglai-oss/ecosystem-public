@@ -1,4 +1,4 @@
-import type { AdminListQuery, FeedbackCreate, FeedbackTriage, ImportBegin, ImportRetry, ImportTransition } from '../../shared/admin.ts';
+import type { AdminListQuery, FeedbackCreate, FeedbackMutation, FeedbackTriage, ImportBegin, ImportRetry, ImportTransition } from '../../shared/admin.ts';
 import { feedbackCategories, feedbackStatuses, feedbackPriorities, importKinds, importOutcomeStatuses } from '../../shared/admin.ts';
 import { ApiError } from '../auth/validation.ts';
 const invalid = () => new ApiError(400, 'Invalid administration request.');
@@ -11,6 +11,10 @@ export function feedbackCreate(v: Record<string, unknown>): FeedbackCreate {
   keys(v, ['requestId','title','description','category','pagePath']); const pagePath = text(v.pagePath ?? '', 200, true);
   if (pagePath && (!pagePath.startsWith('/') || pagePath.startsWith('//') || /[?#\\\s]/.test(pagePath))) throw invalid();
   return {requestId:uuid(v.requestId),title:text(v.title,160),description:text(v.description,6000),category:choice(v.category,feedbackCategories),pagePath};
+}
+export function feedbackDelete(v: Record<string, unknown>): FeedbackMutation {
+  keys(v, ['requestId','id','expectedRevision']);
+  return {requestId:uuid(v.requestId),id:uuid(v.id),expectedRevision:revision(v.expectedRevision)};
 }
 export function feedbackTriage(v: Record<string, unknown>): FeedbackTriage {
   keys(v, ['requestId','id','expectedRevision','status','priority','assigneeId','resolution']);

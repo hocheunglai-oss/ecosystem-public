@@ -11,6 +11,7 @@ import {
 } from "react";
 import {
   Activity,
+  Check,
   ChevronLeft,
   ChevronRight,
   Info,
@@ -40,6 +41,7 @@ import {
   adminRequest,
   announceFeedbackUpdate,
 } from "./lib/adminApi";
+import { useTimeZone } from "./displayPreferences";
 import FeedbackPageSelect from "./FeedbackPageSelect";
 import { Field, Modal } from "./ui";
 import { HistoryTable } from "./FixtureHistory";
@@ -62,6 +64,12 @@ const formatTime = (value: string | null | undefined) =>
         minute: "2-digit",
       }).format(new Date(value))
     : "Not available";
+function FeedbackTime({ value }: { value: string }) {
+  const { timeZone } = useTimeZone();
+  return <time dateTime={value}>{new Date(value).toLocaleString("en-GB", {
+    timeZone, day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
+  })}</time>;
+}
 const human = (value: string) =>
   value.replaceAll("-", " ").replaceAll("_", " ");
 const pageName = (value: string) =>
@@ -310,6 +318,20 @@ function Pagination({
   );
 }
 
+function FeedbackReceipt({ title }: { title: string }) {
+  const receipt = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    receipt.current?.focus({ preventScroll: true });
+    receipt.current?.scrollIntoView({ block: "nearest" });
+  }, [title]);
+  return (
+    <div ref={receipt} tabIndex={-1} className="admin-status feedback-receipt" data-tone="good" role="status">
+      <Check size={20} aria-hidden="true" />
+      <div><strong>Feedback submitted.</strong><div>{title}</div></div>
+    </div>
+  );
+}
+
 export function FeedbackComposer({
   onSubmitted,
 }: {
@@ -351,7 +373,7 @@ export function FeedbackComposer({
       setDescription("");
       setPagePath("");
       requestId.current = crypto.randomUUID();
-      setNotice("Feedback submitted.");
+      if (!onSubmitted) setNotice(item.title);
       announceFeedbackUpdate();
       onSubmitted?.(item);
     } catch (failure) {
@@ -368,11 +390,7 @@ export function FeedbackComposer({
       onSubmit={(event) => void submit(event)}
     >
       <ErrorNotice error={error} />
-      {notice && (
-        <p className="admin-notice" role="status">
-          {notice}
-        </p>
-      )}
+      {notice && <FeedbackReceipt title={notice} />}
       {preview && <p className="admin-notice">Preview is read only.</p>}
       <fieldset
         disabled={busy || Boolean(preview)}
@@ -396,7 +414,7 @@ export function FeedbackComposer({
                 edit(() => setCategory(event.target.value as FeedbackCategory))
               }
             >
-              {feedbackCategories.map((value) => (
+              {feedbackCategories.filter((value) => value !== "profile-change").map((value) => (
                 <option key={value} value={value}>
                   {value === "data" ? "Data correction" : human(value)}
                 </option>
@@ -442,7 +460,7 @@ export function FeedbackWorkspace() {
 /** Modal entry point: preserve an unsent draft while checking existing submissions. */
 export function FeedbackPortal() {
   const [section, setSection] = useState<"submit" | "mine">("submit");
-  const [historyOpened, setHistoryOpened] = useState(false);
+  const [submitted, setSubmitted] = useState<FeedbackItem | null>(null);
   return (
     <div className="eco-feedback-portal">
       <div className="tabs" aria-label="Feedback sections">
@@ -450,7 +468,10 @@ export function FeedbackPortal() {
           type="button"
           className={section === "submit" ? "active" : ""}
           aria-pressed={section === "submit"}
-          onClick={() => setSection("submit")}
+          onClick={() => {
+            setSubmitted(null);
+            setSection("submit");
+          }}
         >
           Submit feedback
         </button>
@@ -458,18 +479,21 @@ export function FeedbackPortal() {
           type="button"
           className={section === "mine" ? "active" : ""}
           aria-pressed={section === "mine"}
-          onClick={() => {
-            setSection("mine");
-            setHistoryOpened(true);
-          }}
+          onClick={() => setSection("mine")}
         >
           My feedback
         </button>
       </div>
       <div hidden={section !== "submit"}>
-        <FeedbackComposer />
+        <FeedbackComposer onSubmitted={(item) => {
+          setSubmitted(item);
+          setSection("mine");
+        }} />
       </div>
-      <div hidden={section !== "mine"}>{historyOpened && <MyFeedback />}</div>
+      {section === "mine" && <>
+        {submitted && <FeedbackReceipt title={submitted.title} />}
+        <MyFeedback key={submitted?.id} />
+      </>}
     </div>
   );
 }
@@ -503,9 +527,9 @@ function MyFeedback() {
                 <strong>{item.title}</strong>
                 <StatusLabel value={item.status} />
               </div>
-              <p className="admin-preserve">{item.description}</p>
+              <p className="admin-preserve" data-preserve-case={item.category === "profile-change" ? "" : undefined}>{item.description}</p>
               <div className="admin-meta">
-                <span>{formatTime(item.createdAt)} HKT</span>
+                <FeedbackTime value={item.createdAt} />
                 <span>{pageName(item.pagePath)}</span>
               </div>
               {item.resolution && (
@@ -532,9 +556,10 @@ function FeedbackEditor({
 }: {
   item: FeedbackItem;
   onClose(): void;
-  onSaved(item: FeedbackItem): void;
+  onSaved(message: string): void;
 }) {
   const { preview } = useAccess();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [status, setStatus] = useState(item.status),
     [priority, setPriority] = useState(item.priority),
     [assigneeId, setAssigneeId] = useState(item.assigneeId ?? ""),
@@ -569,23 +594,22 @@ function FeedbackEditor({
     action();
     requestId.current = crypto.randomUUID();
   }
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (inFlight.current || preview || conflict) return;
+  async function save(remove: boolean) {
+    if (inFlight.current || preview || conflict || remove !== confirmDelete) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
     try {
-      const result = await adminApi.triageFeedback({
-        requestId: requestId.current,
-        id: item.id,
-        expectedRevision: item.revision,
-        status,
-        priority,
-        assigneeId: assigneeId || null,
-        resolution: resolution.trim(),
-      });
-      onSaved(result.item);
+      const target = { requestId: requestId.current, id: item.id, expectedRevision: item.revision };
+      if (remove) {
+        await adminApi.deleteFeedback(target);
+        onSaved("Feedback deleted.");
+      } else {
+        await adminApi.triageFeedback({
+          ...target, status, priority, assigneeId: assigneeId || null, resolution: resolution.trim(),
+        });
+        onSaved("Feedback updated.");
+      }
     } catch (failure) {
       setError(failureMessage(failure));
       if ((failure as { status?: number }).status === 409) setConflict(true);
@@ -614,11 +638,11 @@ function FeedbackEditor({
           ["Office", item.officeName],
           ["Page", pageName(item.pagePath)],
           ["Category", human(item.category)],
-          ["Submitted", `${formatTime(item.createdAt)} HKT`],
+          ["Submitted", <FeedbackTime value={item.createdAt} />],
         ]}
       />
-      <p className="admin-description">{item.description}</p>
-      <form onSubmit={(event) => void save(event)}>
+      <p className="admin-description" data-preserve-case={item.category === "profile-change" ? "" : undefined}>{item.description}</p>
+      <form onSubmit={(event) => { event.preventDefault(); void save(false); }}>
         <ErrorNotice error={error} />
         {conflict && (
           <p className="admin-notice">
@@ -692,9 +716,20 @@ function FeedbackEditor({
               }
             />
           </Field>
-          <button className="ui-button ui-button--primary" type="submit">
-            {busy ? "Saving…" : "Save changes"}
-          </button>
+          <div className="admin-actions" key={confirmDelete ? "delete" : "edit"}>
+            {confirmDelete ? <>
+              <strong role="alert">Delete feedback?</strong>
+              <button className="ui-button" type="button" onClick={() => edit(() => setConfirmDelete(false))}>Cancel</button>
+              <button className="ui-button ui-button--danger" type="button" onClick={() => void save(true)}>
+                {busy ? "Deleting…" : "Delete feedback"}
+              </button>
+            </> : <>
+              <button className="ui-button ui-button--danger" type="button" onClick={() => edit(() => setConfirmDelete(true))}>Delete</button>
+              <button className="ui-button ui-button--primary" type="submit">
+                {busy ? "Saving…" : "Save changes"}
+              </button>
+            </>}
+          </div>
         </fieldset>
       </form>
       <p className="admin-reference">
@@ -755,7 +790,7 @@ export function FeedbackAdmin() {
                   <div className="admin-meta">
                     <span>{item.submitterName}</span>
                     <span>{item.officeName}</span>
-                    <span>{formatTime(item.createdAt)} HKT</span>
+                    <FeedbackTime value={item.createdAt} />
                   </div>
                   <div className="admin-meta">
                     <span>{human(item.category)}</span>
@@ -775,9 +810,9 @@ export function FeedbackAdmin() {
             key={`${selected.id}-${selected.revision}`}
             item={selected}
             onClose={() => setSelected(null)}
-            onSaved={() => {
+            onSaved={(message) => {
               setSelected(null);
-              setNotice("Feedback updated.");
+              setNotice(message);
               list.refresh();
               announceFeedbackUpdate();
             }}

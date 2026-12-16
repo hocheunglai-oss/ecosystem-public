@@ -4,7 +4,10 @@ import { normalizeAccessPhone } from "../shared/access";
 import { useAccess } from "./auth";
 import { usePhoneChangeRequests } from "./PhoneChangeRequests";
 import { WhatsAppRouteDetails } from "./WhatsAppRouteDetails";
-import { useWaterBackground, type WaterBackground } from './backgroundPreference';
+import { useWaterBackground, useTimeZone } from './displayPreferences';
+import { timeZones, zoneLabel } from './lib/localTime';
+import { adminApi, announceFeedbackUpdate } from './lib/adminApi';
+import { useTestWorkspace } from './TestWorkspace';
 import "./personal-details.css";
 
 export function ProfileMenu({ onSignOut }: { onSignOut: () => void }) {
@@ -15,31 +18,66 @@ export function ProfileMenu({ onSignOut }: { onSignOut: () => void }) {
   </div>;
 }
 
-/** Account identity comes from the access service, never the browser-local demo profile. */
+const phoneField = 'WhatsApp phone';
+const fields = [phoneField, 'Name', 'Office', 'Email', 'SPC WhatsApp group'] as const;
+type ChangeField = typeof fields[number];
+
 export function PersonalDetails() {
   const { realUser, preview } = useAccess();
-  const { background, chooseBackground, canChooseBackground } = useWaterBackground();
+  const { dataMode } = useTestWorkspace();
   const { requests, loading, error: loadError, busy, submitRequest, refresh } = usePhoneChangeRequests();
-  const [editing, setEditing] = useState(false);
-  const [phone, setPhone] = useState('');
+  const [field, setField] = useState<ChangeField | null>(null);
+  const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const requestId = useRef(crypto.randomUUID());
-  const ownRequests = requests.filter(request => request.userId === realUser?.id);
-  const pending = ownRequests.find(request => request.status === 'pending');
-  const latest = [...ownRequests].sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
   if (!realUser) return null;
+  const ownRequests = requests.filter(request => request.userId === realUser.id);
+  const pending = ownRequests.find(request => request.status === 'pending');
+  const latest = ownRequests.sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
+  const readOnly = Boolean(preview) || dataMode !== 'live';
+  const phoneUnavailable = Boolean(pending || loadError || loading || busy);
+  const isPhone = field === phoneField;
+
+  function edit(next: ChangeField | null) {
+    setField(next);
+    setValue('');
+    setError('');
+    setNotice('');
+    requestId.current = crypto.randomUUID();
+  }
   async function requestChange(event: FormEvent) {
     event.preventDefault();
-    if (busy || preview || pending) return;
-    const normalized = normalizeAccessPhone(phone);
-    setPhone(normalized); setError(''); setNotice('');
-    if (!/^\+[1-9][0-9]{6,14}$/.test(normalized)) { setError('Enter an international number, including + and the country code.'); return; }
-    if (normalized === realUser?.phone) { setError('Enter a different phone number.'); return; }
+    if (!field || !realUser || submitting || readOnly || (isPhone && phoneUnavailable)) return;
+    const proposed = isPhone ? normalizeAccessPhone(value) : value.trim();
+    const current = { Name: realUser.displayName, Office: realUser.officeName, Email: realUser.email,
+      [phoneField]: realUser.phone, 'SPC WhatsApp group': null }[field];
+    if (isPhone && !/^\+[1-9][0-9]{6,14}$/.test(proposed)) {
+      setError('Enter an international number, including + and the country code.');
+      return;
+    }
+    if (!proposed || proposed.toLowerCase() === current?.toLowerCase()) {
+      setError(isPhone ? 'Enter a different phone number.' : 'Enter a different value.');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
     try {
-      await submitRequest(requestId.current, normalized);
-      setEditing(false); setPhone(''); requestId.current = crypto.randomUUID(); setNotice('Change requested. Awaiting admin approval.');
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Phone change could not be requested.'); }
+      if (isPhone) {
+        await submitRequest(requestId.current, proposed);
+      } else {
+        await adminApi.createFeedback({ requestId: requestId.current, title: `Request change · ${field}`,
+          category: 'profile-change', description: proposed, pagePath: '/settings' });
+        announceFeedbackUpdate();
+      }
+      edit(null);
+      if (!isPhone) setNotice('Change requested. Awaiting admin review.');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Change could not be requested.');
+    } finally {
+      setSubmitting(false);
+    }
   }
   return <section className="personal-details" aria-label="Personal details">
     <h2>Personal details</h2>
@@ -49,31 +87,60 @@ export function PersonalDetails() {
       <div><dt>Email</dt><dd data-email-value>{realUser.email}</dd></div>
     </dl>
     <dl className="personal-routing">
-      <div className="personal-phone"><dt>WhatsApp phone</dt><dd><div className="personal-phone-value"><span>{realUser.phone || "—"}</span>
-        {!editing && !pending && <button type="button" className="ui-button" disabled={busy || loading || Boolean(preview) || Boolean(loadError)} onClick={() => {
-          setEditing(true); setPhone(''); setError(''); setNotice(''); requestId.current = crypto.randomUUID();
-        }}>Request change</button>}</div>
+      <div className="personal-phone"><dt>WhatsApp phone</dt><dd>
+        <span className="personal-phone-value">{realUser.phone || "—"}</span>
         {pending && <p className="personal-phone-status" role="status"><strong>Awaiting admin approval</strong><span>{pending.requestedPhone}</span></p>}
-        {!pending && !editing && latest && latest.status !== 'approved' && <p className="personal-phone-status"><strong>{latest.status === 'declined' ? 'Declined' : 'Request superseded'}</strong><span>{latest.requestedPhone}</span></p>}
-        {editing && !pending && <form className="personal-phone-form" onSubmit={event => void requestChange(event)}>
-          <label>New WhatsApp phone<input type="tel" autoComplete="tel" inputMode="tel" value={phone} required disabled={busy || Boolean(preview)}
-            onChange={event => { setPhone(event.target.value); requestId.current = crypto.randomUUID(); }}
-            onBlur={() => setPhone(value => normalizeAccessPhone(value))} /></label>
-          <div className="personal-phone-actions"><button type="button" className="ui-button" disabled={busy} onClick={() => { setEditing(false); setError(''); }}>Cancel</button>
-            <button type="submit" className="ui-button ui-button--primary" disabled={busy || Boolean(preview)}>{busy ? 'Submitting…' : 'Submit request'}</button></div>
-        </form>}
-        {(error || loadError) && <div className="personal-phone-error" role="alert"><p>{error || loadError}</p>{loadError && <button type="button" className="ui-button" disabled={busy} onClick={() => void refresh()}>Refresh</button>}</div>}
-        {notice && <p className="personal-phone-status" role="status">{notice}</p>}
+        {!pending && !field && latest && latest.status !== 'approved' && <p className="personal-phone-status"><strong>{latest.status === 'declined' ? 'Declined' : 'Request superseded'}</strong><span>{latest.requestedPhone}</span></p>}
+        {loadError && <div className="personal-phone-error" role="alert"><p>{loadError}</p><button type="button" className="ui-button" disabled={busy} onClick={() => void refresh()}>Refresh</button></div>}
       </dd></div>
       {!preview && <WhatsAppRouteDetails key={realUser.id} />}
     </dl>
-    <label className="background-choice">
-      <span>Background</span>
-      <select aria-label="Background" value={background} disabled={!canChooseBackground}
-        onChange={event => chooseBackground(event.target.value as WaterBackground)}>
-        <option value="watercolour">STANDING OVER WAVES</option>
-        <option value="diffuse">GRAINY TIDAL</option>
-      </select>
-    </label>
+    {notice && <p className="personal-phone-status" role="status">{notice}</p>}
+    {field ? <form className="personal-phone-form" onSubmit={requestChange}>
+      <label>Request change
+        <select value={field} disabled={submitting || readOnly} onChange={event => edit(event.target.value as ChangeField)}>
+          {fields.map(name => <option key={name} disabled={name === phoneField && phoneUnavailable}>{name}</option>)}
+        </select>
+      </label>
+      <label>New {field}
+        <input key={field} type={isPhone ? 'tel' : field === 'Email' ? 'email' : 'text'}
+          autoComplete={isPhone ? 'tel' : 'off'} required maxLength={160} value={value}
+          disabled={submitting || readOnly || (isPhone && phoneUnavailable)}
+          onChange={event => { setValue(event.target.value); setError(''); requestId.current = crypto.randomUUID(); }}
+          onBlur={() => { if (isPhone) setValue(normalizeAccessPhone); }} />
+      </label>
+      {error && <p className="personal-phone-error" role="alert">{error}</p>}
+      <div className="personal-phone-actions">
+        <button type="button" className="ui-button" disabled={submitting} onClick={() => edit(null)}>Cancel</button>
+        <button type="submit" className="ui-button ui-button--primary" disabled={submitting || readOnly || (isPhone && phoneUnavailable)}>{submitting ? 'Submitting…' : 'Submit request'}</button>
+      </div>
+    </form> : <button type="button" className="ui-button" disabled={readOnly || loading}
+      onClick={() => edit(phoneUnavailable ? 'Name' : phoneField)}>Request change</button>}
+  </section>;
+}
+
+export function Preferences() {
+  const { background, chooseBackground, canChooseBackground } = useWaterBackground();
+  const { office, override, chooseTimeZone, editable } = useTimeZone();
+  return <section className="personal-preferences" aria-label="Preferences">
+    <h2>Preferences</h2>
+    <div>
+      <label className="background-choice">
+        <span>Background</span>
+        <select aria-label="Background" value={background} disabled={!canChooseBackground}
+          onChange={event => chooseBackground(event.target.value)}>
+          <option value="watercolour">STANDING OVER WAVES</option>
+          <option value="diffuse">GRAINY TIDAL</option>
+        </select>
+      </label>
+      <label className="background-choice">
+        <span>Time zone</span>
+        <select aria-label="Time zone" value={override} disabled={!editable}
+          onChange={event => chooseTimeZone(event.target.value)}>
+          <option value="">Office · {zoneLabel(office.split('/').at(-1)!)}</option>
+          {timeZones.map(zone => <option key={zone} value={zone}>{zoneLabel(zone)}</option>)}
+        </select>
+      </label>
+    </div>
   </section>;
 }

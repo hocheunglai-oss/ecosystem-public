@@ -5,6 +5,7 @@ import type {
   AuditItem,
   FeedbackCreate,
   FeedbackItem,
+  FeedbackMutation,
   FeedbackTriage,
   FeedbackContributionSummary,
 } from "../../shared/admin";
@@ -58,6 +59,8 @@ export const adminApi = {
     adminRequest<{ item: FeedbackItem }>("feedback", input),
   triageFeedback: (input: FeedbackTriage) =>
     adminRequest<{ item: FeedbackItem }>("feedback/triage", input),
+  deleteFeedback: (input: FeedbackMutation) =>
+    adminRequest<{ id: string }>("feedback/delete", input),
   feedbackContributions: (signal?: AbortSignal) =>
     adminRequest<FeedbackContributionSummary>(
       "feedback/contributions",

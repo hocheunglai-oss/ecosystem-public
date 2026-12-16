@@ -7,6 +7,8 @@ import { canTrade } from "./lib/model";
 import { incomingScenarios } from "./lib/incomingScenarios";
 import { enquiryVesselName } from './lib/parser';
 import { PhoneChangeRequestQueue, usePhoneChangeRequests } from './PhoneChangeRequests';
+import { useTimeZone } from './displayPreferences';
+import { notificationTime } from './lib/localTime';
 import BackupAlert from './BackupAlert';
 import "./demo-scenarios.css";
 import './inbox-notifications.css';
@@ -17,11 +19,6 @@ function preview(item: IncomingEnquiry) {
 }
 const source = (item: IncomingEnquiry, test: boolean) =>
   `${item.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}${test ? ' (demo)' : ''}`;
-const arrivalTime = (value: string) =>
-  new Date(value).toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 
 export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
   onOpen: () => void;
@@ -32,6 +29,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
   const { actor } = useDemo();
   const { notifications, select, receiveDemo, dismiss, clearNotifications, testAvailable, unreadCount, loading, busy, error, retry, hasMore, loadMore } =
     useInbox();
+  const { timeZone } = useTimeZone();
   const { pendingCount } = usePhoneChangeRequests();
   const [scenarioChannel, setScenarioChannel] = useState<InboxChannel | null>(null);
   const panelId = useId();
@@ -49,7 +47,8 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, [expanded, setExpanded]);
-  const contents = expanded && (
+  const arrivalTime = expanded ? notificationTime(timeZone) : null;
+  const contents = arrivalTime && (
     <section id={panelId} className="inbox-dropdown account-inline-panel" aria-label="Notifications">
       <div className="inbox-heading">
         <h2>Notifications</h2>
@@ -63,71 +62,73 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
           }}><X size={16} /></button>
         </div>
       </div>
-      <PhoneChangeRequestQueue compact />
-      <BackupAlert enabled={!testAvailable} />
-      {testAvailable && canTrade(actor) && <div className="inbox-arrivals">
-        <button type="button" aria-expanded={scenarioChannel === "whatsapp"} onClick={() => setScenarioChannel(value => value === "whatsapp" ? null : "whatsapp")}>
-          <MessageCircle size={15} />
-          WhatsApp (demo)
-        </button>
-        <button type="button" aria-expanded={scenarioChannel === "email"} onClick={() => setScenarioChannel(value => value === "email" ? null : "email")}>
-          <Mail size={15} />
-          Email (demo)
-        </button>
-      </div>}
-      {testAvailable && scenarioChannel && canTrade(actor) && <section className="inbox-scenarios" aria-label="Enquiry scenarios">
-        <header><strong>{scenarioChannel === "whatsapp" ? "WhatsApp" : "Email"} · Demo scenarios</strong><button type="button" aria-label="Close scenarios" onClick={() => setScenarioChannel(null)}><X size={14} /></button></header>
-        {incomingScenarios.map(scenario => <button key={scenario.id} type="button" onClick={() => {
-          receiveDemo(scenarioChannel, scenario.id);
-          setScenarioChannel(null);
-          setExpanded(false);
-          toggle.current?.focus({ preventScroll: true });
-        }}>{scenario.label}<ArrowUpRight size={13} /></button>)}
-      </section>}
-      <div className="inbox-list" aria-busy={loading || busy}>
-        {error && <div className="inbox-message" role="alert"><span>{error}</span><button type="button" className="ui-button ui-button--secondary" disabled={loading || busy} onClick={retry}>Retry</button></div>}
-        {loading && !notifications.length && <p role="status">Loading enquiries…</p>}
-        {!loading && !error && !notifications.length && !hasMore && <p className="inbox-empty" role="status">No enquiry notifications.</p>}
-        {notifications.length > 0 && <ul className="inbox-notifications">{notifications.map((item) => {
-          const title = preview(item);
-          return <li className={`inbox-notification-row${item.read ? '' : ' is-unread'}`} key={item.id}>
-            <button
-              type="button"
-              className={`inbox-item${item.read ? "" : " is-unread"}`}
-              onClick={() => {
-                select(item.id);
-                setExpanded(false);
-                onOpen();
-              }}
-            >
-              <span className="inbox-source">
-                <span>{item.channel === "whatsapp" ? <MessageCircle size={13} aria-hidden="true" /> : <Mail size={13} aria-hidden="true" />}{source(item, testAvailable)}</span>
-                <time dateTime={item.receivedAt}>
-                  {arrivalTime(item.receivedAt)}
-                </time>
-              </span>
-              <strong className="inbox-preview">{title}</strong>
-              <span className="inbox-sender" data-preserve-case={item.channel === "email" ? "" : undefined}>{item.sender}</span>
-              <ArrowUpRight size={15} aria-hidden="true" />
-            </button>
-            <button
-              className="ui-button ui-button--icon inbox-item-clear"
-              type="button"
-              disabled={busy}
-              aria-label={`Clear notification for ${title}`}
-              onClick={() => {
-                dismiss(item.id);
-                requestAnimationFrame(() => {
-                  const next = target?.querySelector<HTMLButtonElement>(".inbox-item-clear");
-                  (next ?? toggle.current)?.focus();
-                });
-              }}
-            >
-              <X size={15} />
-            </button>
-          </li>;
-        })}</ul>}
-        {hasMore && <button type="button" className="ui-button ui-button--secondary" disabled={loading || busy} onClick={loadMore}>Load more</button>}
+      <div className="inbox-scroll">
+        <PhoneChangeRequestQueue compact />
+        <BackupAlert enabled={!testAvailable} />
+        {testAvailable && canTrade(actor) && <div className="inbox-arrivals">
+          <button type="button" aria-expanded={scenarioChannel === "whatsapp"} onClick={() => setScenarioChannel(value => value === "whatsapp" ? null : "whatsapp")}>
+            <MessageCircle size={15} />
+            WhatsApp (demo)
+          </button>
+          <button type="button" aria-expanded={scenarioChannel === "email"} onClick={() => setScenarioChannel(value => value === "email" ? null : "email")}>
+            <Mail size={15} />
+            Email (demo)
+          </button>
+        </div>}
+        {testAvailable && scenarioChannel && canTrade(actor) && <section className="inbox-scenarios" aria-label="Enquiry scenarios">
+          <header><strong>{scenarioChannel === "whatsapp" ? "WhatsApp" : "Email"} · Demo scenarios</strong><button type="button" aria-label="Close scenarios" onClick={() => setScenarioChannel(null)}><X size={14} /></button></header>
+          {incomingScenarios.map(scenario => <button key={scenario.id} type="button" onClick={() => {
+            receiveDemo(scenarioChannel, scenario.id);
+            setScenarioChannel(null);
+            setExpanded(false);
+            toggle.current?.focus({ preventScroll: true });
+          }}>{scenario.label}<ArrowUpRight size={13} /></button>)}
+        </section>}
+        <div className="inbox-list" aria-busy={loading || busy}>
+          {error && <div className="inbox-message" role="alert"><span>{error}</span><button type="button" className="ui-button ui-button--secondary" disabled={loading || busy} onClick={retry}>Retry</button></div>}
+          {loading && !notifications.length && <p role="status">Loading enquiries…</p>}
+          {!loading && !error && !notifications.length && !hasMore && <p className="inbox-empty" role="status">No enquiry notifications.</p>}
+          {notifications.length > 0 && <ul className="inbox-notifications">{notifications.map((item) => {
+            const title = preview(item);
+            return <li className={`inbox-notification-row${item.read ? '' : ' is-unread'}`} key={item.id}>
+              <button
+                type="button"
+                className={`inbox-item${item.read ? "" : " is-unread"}`}
+                onClick={() => {
+                  select(item.id);
+                  setExpanded(false);
+                  onOpen();
+                }}
+              >
+                <span className="inbox-source">
+                  <span>{item.channel === "whatsapp" ? <MessageCircle size={13} aria-hidden="true" /> : <Mail size={13} aria-hidden="true" />}{source(item, testAvailable)}</span>
+                  <time dateTime={item.receivedAt}>
+                    {arrivalTime(item.receivedAt)}
+                  </time>
+                </span>
+                <strong className="inbox-preview">{title}</strong>
+                <span className="inbox-sender" data-preserve-case={item.channel === "email" ? "" : undefined}>{item.sender}</span>
+                <ArrowUpRight size={15} aria-hidden="true" />
+              </button>
+              <button
+                className="ui-button ui-button--icon inbox-item-clear"
+                type="button"
+                disabled={busy}
+                aria-label={`Clear notification for ${title}`}
+                onClick={() => {
+                  dismiss(item.id);
+                  requestAnimationFrame(() => {
+                    const next = target?.querySelector<HTMLButtonElement>(".inbox-item-clear");
+                    (next ?? toggle.current)?.focus();
+                  });
+                }}
+              >
+                <X size={15} />
+              </button>
+            </li>;
+          })}</ul>}
+          {hasMore && <button type="button" className="ui-button ui-button--secondary" disabled={loading || busy} onClick={loadMore}>Load more</button>}
+        </div>
       </div>
     </section>
   );

@@ -1,6 +1,6 @@
 /** Versioned, shared browser/server contract. Actor identity and timestamps always come from ECO. */
 export const adminContractVersion = 1 as const;
-export const feedbackCategories = ['issue', 'idea', 'data'] as const;
+export const feedbackCategories = ['issue', 'idea', 'data', 'profile-change'] as const;
 export const feedbackStatuses = ['new', 'in-progress', 'resolved', 'closed'] as const;
 export const feedbackPriorities = ['low', 'normal', 'high'] as const;
 export type FeedbackCategory = typeof feedbackCategories[number];
@@ -14,7 +14,8 @@ export interface FeedbackItem {
   createdAt: string; updatedAt: string; revision: number;
 }
 export interface FeedbackCreate { requestId: string; title: string; description: string; category: FeedbackCategory; pagePath?: string }
-export interface FeedbackTriage { requestId: string; id: string; expectedRevision: number; status: FeedbackStatus; priority: FeedbackPriority; assigneeId: string | null; resolution: string }
+export interface FeedbackMutation { requestId: string; id: string; expectedRevision: number }
+export interface FeedbackTriage extends FeedbackMutation { status: FeedbackStatus; priority: FeedbackPriority; assigneeId: string | null; resolution: string }
 export interface AdminPage<T> { items: T[]; nextCursor: string | null }
 export interface AdminListQuery { scope?: 'mine' | 'all'; search?: string; status?: string; cursor?: string; limit?: number }
 export interface AuditItem {

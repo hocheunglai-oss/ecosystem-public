@@ -2,7 +2,7 @@ import { projectPreviewUser } from '../../shared/rolePreview.ts';
 import type { AuthConfig } from '../auth/config.ts';
 import type { AuthGateway } from '../auth/gateway.ts';
 import { ApiError } from '../auth/validation.ts';
-import { feedbackCreate, feedbackTriage, importBegin, importTransition, importRetry, listQuery } from './validation.ts';
+import { feedbackCreate, feedbackDelete, feedbackTriage, importBegin, importTransition, importRetry, listQuery } from './validation.ts';
 export interface AdministrationGateway extends Pick<AuthGateway, 'cookies' | 'currentUser' | 'getPreview'> {
   authenticatedRpc<T>(name: string, args?: Record<string, unknown>): Promise<T>;
 }
@@ -38,6 +38,7 @@ export async function handleAdministration(request: Request, config: AuthConfig,
     if(path === '/api/admin/imports/transition' && request.method === 'POST') return respond({item:await call('eco_transition_import',{p_input:importTransition(body)})});
     if(path === '/api/admin/imports/retry' && request.method === 'POST') return respond({item:await call('eco_retry_import',{p_input:importRetry(body)})});
     if(!isAdmin) throw new ApiError(403,'Access denied.');
+    if(path === '/api/admin/feedback/delete' && request.method === 'POST') return respond(await call('eco_delete_feedback',{p_input:feedbackDelete(body)}));
     if(path === '/api/admin/feedback/triage' && request.method === 'POST') return respond({item:await call('eco_triage_feedback',{p_input:feedbackTriage(body)})});
     if(path === '/api/admin/audit' && request.method === 'GET') return respond(await call('eco_list_audit',{p_query:listQuery(url)}));
     if(['/api/admin/health','/api/admin/system-health'].includes(path) && request.method === 'GET' && services) return respond(await services.health(gateway));

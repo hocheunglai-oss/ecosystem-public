@@ -61,7 +61,10 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         await page.getByRole('button', { name: 'Submit request', exact: true }).click();
         await expect(page.locator('.personal-phone')).toContainText(/awaiting admin approval/i);
         await expect(page.locator('.personal-phone-value')).toContainText(original.phone);
-        await expect(page.getByRole('button', { name: 'Request change', exact: true })).toHaveCount(0);
+        await page.getByRole('button', { name: 'Request change', exact: true }).click();
+        await expect(page.getByRole('combobox', { name: 'Request change' }).locator('option', { hasText: 'WhatsApp phone' })).toHaveJSProperty('disabled', true);
+        await expect(page.getByLabel('New Name', { exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
         assert.equal(sent[0].phone, '+6581234567'); assert.match(sent[0].requestId, /^[a-f0-9-]{36}$/);
         await shot('pending');
         await page.getByRole('button', { name: 'Close workspace', exact: true }).click();

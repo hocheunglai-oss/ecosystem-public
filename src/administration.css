@@ -228,6 +228,7 @@
 }
 .admin-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 16px;
@@ -433,6 +434,19 @@
   }
 }
 
+.admin-status.feedback-receipt {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border-radius: var(--ui-radius-control);
+  font-size: var(--ui-text-body);
+  font-weight: var(--ui-weight-body);
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.feedback-receipt svg { flex: none; }
 .eco-feedback-portal {
   width: 100%;
   min-width: 0;

@@ -1,4 +1,5 @@
 .inbox-heading {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -11,12 +12,21 @@
 .inbox-heading h2 { margin: 0; font-size: var(--ui-text-action); }
 .inbox-heading-actions { display: flex; align-items: center; gap: 4px; }
 .inbox-heading-actions .inbox-clear-all { font-size: var(--ui-text-label); }
-.inbox-list {
-  max-height: min(350px, 52svh);
-  overflow-y: auto;
-  padding: 3px;
-  overscroll-behavior: contain;
+.trader-hud .account-inline-panel.inbox-dropdown {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
 }
+.inbox-scroll { min-width: 0; padding: 2px; }
+:root[data-interface="desktop"] .inbox-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--flow-edge) transparent;
+}
+.inbox-scroll > :first-child { margin-block-start: 0; }
+.home-hud-stack:has(.inbox-dropdown) .inbox-banner { display: none; }
+.inbox-source time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .inbox-notifications { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .inbox-notification-row {
   display: grid;

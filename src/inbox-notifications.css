@@ -70,6 +70,7 @@
 .trader-hud .inbox-dropdown .inbox-notification-row.is-unread { border-inline-start-color: var(--ui-recognition); }
 .trader-hud .inbox-dropdown .inbox-notification-row:is(:hover, :focus-within) { background: color-mix(in srgb, var(--flow-panel-ink) 16%, transparent); }
 #root .trader-hud .inbox-dropdown :is(.inbox-clear-all, .inbox-inline-close, .inbox-item-clear, .inbox-list > .ui-button) {
+  --ui-control-hover: var(--flow-account);
   color: var(--flow-panel-ink); border-color: var(--flow-edge); background: var(--flow-panel-hover);
 }
 #root .trader-hud .inbox-dropdown :is(button, a):focus-visible { outline-color: var(--flow-panel-ink); }

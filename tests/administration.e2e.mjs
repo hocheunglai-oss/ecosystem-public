@@ -243,10 +243,14 @@ async function mock(context, options = {}) {
             .toLowerCase()
             .includes(url.searchParams.get("search").toLowerCase()),
         );
-      return reply({
-        items,
-        nextCursor: url.searchParams.has("cursor") ? null : "fixture-page-2",
-      });
+      if (url.searchParams.has("cursor")) {
+        assert.equal(url.searchParams.get("cursor"), "fixture-page-2");
+        return reply({
+          items: [{ ...item, id: "20000000-0000-4000-8000-000000000002", title: "Earlier feedback" }],
+          nextCursor: null,
+        });
+      }
+      return reply({ items, nextCursor: "fixture-page-2" });
     }
     if (path === "audit")
       return reply({
@@ -460,6 +464,7 @@ for (const [engine, type] of [
           ).toBeVisible();
           await page.getByRole("button", { name: "Next", exact: true }).click();
           await expect(page.getByText(/Page 2 ·/)).toBeVisible();
+          await expect(page.getByRole("button", { name: /Earlier feedback/ })).toBeVisible();
           // A cleared search must not leave a debounce timer that silently resets
           // pagination. Deliberately cross that timer boundary before returning.
           await page.waitForTimeout(350);

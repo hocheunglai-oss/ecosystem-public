@@ -64,6 +64,11 @@
 .inbox-sender { grid-row: 3; overflow-wrap: anywhere; }
 .inbox-item > svg { grid-column: 2; grid-row: 2; align-self: start; }
 .inbox-message { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: var(--ui-danger); }
+.inbox-dropdown :is(.inbox-message, .phone-request-message.is-error) {
+  padding: 8px;
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-danger-surface);
+}
 .inbox-list > p { margin: 8px 4px; color: var(--ui-muted); font-size: var(--ui-text-body); }
 .inbox-list > .ui-button { margin-block-start: 8px; }
 

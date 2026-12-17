@@ -30,7 +30,8 @@ export function parseInboxPage(value: unknown, owner: string): InboxPage {
     !(value.nextCursor === null || text(value.nextCursor, 1024))) throw unavailable();
   const items = value.items.map(value => item(value, owner));
   if (new Set(items.map(value => value.id)).size !== items.length) throw unavailable();
-  return { items, unreadCount: value.unreadCount, nextCursor: value.nextCursor as string | null };
+  return { items, unreadCount: value.unreadCount, nextCursor: value.nextCursor as string | null,
+    ...(value.dispatcherStalled === true ? { dispatcherStalled: true } : {}) };
 }
 export function parseInboxMutation(value: unknown, owner: string, input: InboxMutation): InboxMutationResult {
   if (!object(value) || value.requestId !== input.requestId || value.action !== input.action || !count(value.changedCount) || !count(value.unreadCount)) throw unavailable();

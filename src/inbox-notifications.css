@@ -25,7 +25,10 @@
   scrollbar-color: var(--flow-edge) transparent;
 }
 .inbox-scroll > :first-child { margin-block-start: 0; }
-.home-hud-stack:has(.inbox-dropdown) .inbox-banner { display: none; }
+.home-hud-stack:has(.inbox-dropdown) .inbox-banner,
+.home-hud-stack:has(.inbox-dropdown) > .backup-alert { display: none; }
+.home-hud-stack > .backup-alert { width: 100%; margin: 0; }
+.backup-alert[role="alert"] { display: block; border-inline-start: 3px solid var(--ui-ink); }
 .inbox-source time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .inbox-notifications { display: grid; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .inbox-notification-row {

@@ -21,7 +21,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       await installStagingCookies(context, base);
       const page = await context.newPage();
       const state = { user: { ...admin }, preview: null, status: 'unavailable', detail: 'THE LATEST BACKUP RUN DID NOT COMPLETE SUCCESSFULLY.', expired: false,
-        http: 200, requests: 0, writes: [], clock: Date.parse('2026-12-16T08:00:00Z'), hold: false, held: null };
+        stalled: true, http: 200, requests: 0, writes: [], clock: Date.parse('2026-12-16T08:00:00Z'), hold: false, held: null };
       const arrivals = Array.from({ length: 8 }, (_, i) => ({
         id: `20000000-0000-4000-8000-${String(i).padStart(12, '0')}`, owner: admin.id,
         providerMessageId: `sample-${i}`, channel: i % 2 ? 'email' : 'whatsapp',
@@ -38,7 +38,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         if (path === '/api/access/session') return route.fulfill(state.user ? { json: { user: state.user, preview: state.preview } } : { status: 401, json: { message: 'Sign in required.' } });
         if (path === '/api/access/phone-requests') return route.fulfill({ json: { requests: [] } });
         if (path === '/api/enquiries/test-policy') return route.fulfill({ json: { enabled: false, generation: '' } });
-        if (path === '/api/enquiries/inbox') return route.fulfill({ json: { items: state.user?.id === admin.id ? arrivals : [], nextCursor: null, unreadCount: 0 } });
+        if (path === '/api/enquiries/inbox') return route.fulfill({ json: { items: state.user?.id === admin.id ? arrivals : [], nextCursor: null, unreadCount: 0, dispatcherStalled: state.stalled } });
         if (path === '/api/enquiries/records') return route.fulfill({ json: { items: [], nextCursor: null } });
         if (path === '/api/intelligence/snapshot') return route.fulfill({ json: { available: false, snapshot: null } });
         if (path === '/api/admin/system-health') {
@@ -60,7 +60,19 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         await page.clock.install({ time: new Date(state.clock) });
         await page.goto(base); await page.getByRole('main', { name: 'ECOSYSTEM workspace' }).waitFor();
         assert.equal(state.requests, 0, 'Closed notification panel does not start health polling');
+        const stalled = page.getByRole('alert').filter({ hasText: 'SPC WHATSAPP DISPATCHER' });
+        await expect(stalled).toHaveCount(1);
+        await expect(stalled).toBeVisible();
+        await expect(bell().locator('.inbox-count')).toHaveText('1');
+        await page.screenshot({ path: `${out}/${engine}-${width}-${theme}-dispatcher.png`, fullPage: true });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         await bell().click();
+        await expect(stalled).toHaveCount(1);
+        await expect(page.locator('.inbox-dropdown')).toContainText('CHECK WHATSAPP WEB');
+        state.stalled = false;
+        await page.clock.fastForward(6000);
+        await expect(stalled).toHaveCount(0);
+        await expect(bell().locator('.inbox-count')).toHaveCount(0);
         await expect(notice()).toContainText('BACKUP REQUIRES ATTENTION');
         assert.equal((await notice().innerText()).match(/THE LATEST BACKUP RUN/g)?.length, 1, 'Database and document alerts are one incident');
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);

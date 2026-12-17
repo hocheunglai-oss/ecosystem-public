@@ -23,7 +23,7 @@ export default defineConfig(({ mode }) => {
   const accessEnvironment = { ...process.env, ...loadEnv(mode, process.cwd(), 'ECO_'), ...loadEnv(mode, process.cwd(), 'OPENAI_') };
   return {
   // The entry has no modulepreload links. Keep Vite's dynamic import preloading and native fallback.
-  build: { modulePreload: { polyfill: false } },
+  build: { modulePreload: { polyfill: false }, rolldownOptions: { optimization: { inlineConst: true } } },
   plugins: [react(), pdfPreviewAssets(), {
     name: 'eco-access-api',
     configureServer(server) {

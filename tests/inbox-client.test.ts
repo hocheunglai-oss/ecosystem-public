@@ -6,6 +6,10 @@ import { setWorkspaceDataMode } from '../src/lib/testWorkspaceGuard';
 const owner = '10000000-0000-4000-8000-000000000001';
 const item = { id: '20000000-0000-4000-8000-000000000001', providerMessageId: 'fixture-email-1', owner, channel: 'email', sender: 'trader@example.test', rawText: 'Vessel: FIXTURE ONE', receivedAt: '2026-10-15T01:02:03.000Z', read: false, dismissed: false };
 const page = { items: [item], unreadCount: 80, nextCursor: 'opaque-token' };
+test('only an explicit boolean from ECO can trigger a dispatcher warning', () => {
+  assert.equal(parseInboxPage({ ...page, dispatcherStalled: true }, owner).dispatcherStalled, true);
+  for (const value of [1, false, 'true', {}, null]) assert.equal(parseInboxPage({ ...page, dispatcherStalled: value }, owner).dispatcherStalled, undefined);
+});
 test('LIVE inbox validates owner, fields, bounds and count and accepts only a valid server enquiry link', () => {
   assert.equal(parseInboxPage(page, owner).unreadCount, 80);
   const enquiryId = '30000000-0000-4000-8000-000000000001';

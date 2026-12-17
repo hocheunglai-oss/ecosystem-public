@@ -45,6 +45,34 @@ function fakeWhatsApp({ duplicate, draft, pending, prior, plain }) {
   </script>`;
 }
 
+// Content polling accelerates only an unequivocal send acknowledged by ECO.
+{
+  const content = await readFile(new URL('content.js', directory), 'utf8');
+  const timers = [], replies = [{ ok: true, sent: true }, { ok: true }, { ok: false, sent: true }, null];
+  let ready = true, polls = 0;
+  const scope = {
+    whatsappPage: () => ({ ready: () => ready }),
+    chrome: { runtime: { sendMessage: async () => {
+      polls++;
+      const reply = replies.shift();
+      if (!reply) throw new Error('Connection lost');
+      return reply;
+    } } },
+    setTimeout: (fn, delay) => timers.push({ fn, delay }),
+  };
+  runInNewContext(content, scope);
+  await new Promise(resolve => setImmediate(resolve));
+  for (const expected of [0, 5000, 5000, 5000]) {
+    assert.equal(timers.length, 1);
+    const { fn, delay } = timers.shift();
+    assert.equal(delay, expected);
+    if (polls === 4) ready = false;
+    await fn();
+  }
+  assert.equal(polls, 4);
+  assert.equal(timers.shift().delay, 5000);
+}
+
 const browser = await chromium.launch({ headless: true });
 try {
   for (const [label, options, expected, extra] of [
@@ -63,13 +91,16 @@ try {
       const page = await context.newPage(); await page.goto(waUrl);
       const cdp = await context.newCDPSession(page);
       const state = {}, actions = [];
-      let listener;
+      let listener, removeTab, loadTab, expireWake, awake = false;
       const scope = {
         importScripts: () => {},
         chrome: { storage: { local: { setAccessLevel: async ({accessLevel}) => assert.equal(accessLevel, 'TRUSTED_CONTEXTS'),
           get: async () => state, set: async values => Object.assign(state, values) } },
           debugger: { attach: async () => {}, detach: async () => {}, sendCommand: (_, method, input) => cdp.send(method, input) },
-          tabs: { get: async () => ({ url: page.url() }) },
+          power: { requestKeepAwake(level) { assert.equal(level, 'system'); awake = true; }, releaseKeepAwake() { awake = false; } },
+          tabs: { get: async () => ({ url: page.url() }),
+            onRemoved: { addListener(fn) { removeTab = fn; } },
+            onUpdated: { addListener(fn) { loadTab = fn; } } },
           runtime: { getURL: () => chromeUrl, onMessage: { addListener(callback) { listener = callback; } } } },
         fetch: async (url, request) => {
           assert.equal(url, 'https://eco.fcuno.com/api/enquiries/dispatcher');
@@ -80,7 +111,8 @@ try {
           return { ok: true, json: async () => input.action === 'claim' ? { job: { ...job, message: options.bundle || (options.prior ? shorter : text) } } :
             input.action === 'reserve' ? { accepted: true, sendWindowMs: 10000 } : { accepted: true } };
         },
-        setTimeout: (fn, ms) => setTimeout(fn, Math.max(35,ms/12)), AbortSignal, JSON, URL, performance,
+        setTimeout: (fn, ms) => { if (ms === 25000) { expireWake = fn; return; } return setTimeout(fn, Math.max(35,ms/12)); },
+        clearTimeout, AbortSignal, JSON, URL, performance,
       };
       runInNewContext(whatsappPage + '\n' + background, scope);
       const invoke = (input, sender) => new Promise(resolve => listener(input, sender, resolve));
@@ -91,9 +123,19 @@ try {
       assert.equal((await invoke({ type: 'pause', paused: true }, popup)).ok, true);
       await invoke({ type: 'poll' }, whatsapp);
       assert.deepEqual(actions, ['heartbeat']);
+      assert.equal(awake, false);
       await invoke({ type: 'pause', paused: false }, popup);
       const result = await invoke({ type: 'poll' }, whatsapp);
       assert.deepEqual(actions, expected, JSON.stringify(result));
+      assert.equal(result.sent === true, expected.at(-1) === 'sent');
+      assert.equal(awake, true);
+      removeTab(11); loadTab(10, { status: 'complete' });
+      assert.equal(awake, true);
+      if (options.duplicate) removeTab(10);
+      else if (options.draft) loadTab(10, { status: 'loading' });
+      else if (options.pending) expireWake();
+      else await invoke({ type: 'pause', paused: true }, popup);
+      assert.equal(awake, false);
       assert.equal(await page.evaluate(() => window.sends), extra.sends);
       if (options.bundle) assert.deepEqual((await page.locator('#messages .message-out').textContent()).split(/\n+/), bundle.split(/\n+/));
       assert.equal((await page.locator('#search').innerText()).trim(), '');

@@ -683,6 +683,75 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     const next=(await op('claim')).job;
     assert.equal(next.event,'amend');assert.equal(next.id,items[1].id);assert.equal(next.items,undefined);
   });
+  await t.test('operator checks are single-use, time-limited and isolated from real trades',async()=>{
+    await seed();
+    const key='e'.repeat(64),run=randomUUID();
+    const op=(action,job)=>query(`set role service_role;select public.eco_whatsapp_dispatch(${lit(key)},${lit(action)},${job?lit(job.id):'null'},${job?lit(job.claimToken):'null'})`).then(JSON.parse);
+    for(const role of ['anon','authenticated','service_role']) {
+      await assert.rejects(query(`set role ${role};select * from eco_private.whatsapp_dispatch_checks`),/permission denied/);
+      await assert.rejects(query(`set role ${role};select eco_private.dispatch_check(null,'claim',null,null,now())`),/permission denied/);
+    }
+    await query(`insert into eco_private.whatsapp_routes(centre,owner_id,group_name,may_connect,enabled_at) values
+      ('singapore',${lit(users[0])},'Synthetic operator',true,now()),('singapore',${lit(users[1])},'Synthetic TEST Group',false,now())`);
+    await as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(key)})`);
+    const stage=(ordinal,expired=false,owner=1)=>query(`insert into eco_private.whatsapp_dispatch_checks(run_id,ordinal,centre,owner_id,group_name,route_enabled_at,device_issued_at,queued_at)
+      select ${lit(run)},${ordinal},r.centre,r.owner_id,r.group_name,r.enabled_at,d.issued_at,now()-interval '${expired?181:0} seconds'
+      from eco_private.whatsapp_routes r join eco_private.whatsapp_dispatchers d using(centre) where r.owner_id=${lit(users[owner])}`);
+    await assert.rejects(stage(1,false,0),/check constraint/);
+    await stage(1,true);assert.equal((await op('claim')).job,null);
+    await stage(2);
+    const trade=await mutate(1,payload({action:'confirm'}));
+    const real=(await op('claim')).job;assert.equal(real.id,trade.item.id);
+    assert.equal((await op('reserve',real)).accepted,true);await op('sent',real);
+    const race=await Promise.all([op('claim'),op('claim')]);
+    const checks=race.map(r=>r.job).filter(Boolean);assert.equal(checks.length,1);
+    const check=checks[0];assert.equal(check.event,'diagnostic');assert.equal(check.ordinal,2);
+    assert.equal(check.groupName,'Synthetic TEST Group');
+    assert.equal((await op('reserve',{...check,claimToken:randomUUID()})).accepted,false);
+    assert.equal((await op('sent',check)).accepted,false);
+    assert.equal((await op('reserve',check)).accepted,true);
+    assert.equal((await op('reserve',check)).accepted,false);
+    assert.equal((await op('claim')).job,null);
+    assert.equal((await op('sent',check)).accepted,true);
+    assert.equal((await op('sent',check)).accepted,true);
+    assert.equal((await op('claim')).job,null);
+    await stage(3);const changed=(await op('claim')).job;
+    await query(`update eco_private.whatsapp_routes set group_name='Updated TEST destination' where owner_id=${lit(users[1])}`);
+    assert.equal((await op('reserve',changed)).accepted,false);
+    await stage(4);const interrupted=(await op('claim')).job;
+    await op('reserve',interrupted);
+    await query("update eco_private.whatsapp_dispatch_checks set reserved_at=now()-interval '46 seconds' where ordinal=4");
+    assert.equal((await op('claim')).job,null);
+    assert.equal(await query("select outcome from eco_private.whatsapp_dispatch_checks where ordinal=4"),'review');
+    assert.equal((await op('sent',interrupted)).accepted,false);
+    assert.equal(await query('select count(*) from eco_private.commercial_enquiries'),'1');
+    assert.equal(await query('select count(*) from eco_private.whatsapp_deliveries'),'1');
+  });
+  await t.test('only a live admin sees a stalled dispatcher, independent of new arrivals and heartbeats',async()=>{
+    await seed();
+    const alerts=i=>call(i,'eco_list_enquiry_inbox',{dataMode:'live'});
+    const key='d'.repeat(64);
+    await query(`insert into eco_private.whatsapp_routes(centre,owner_id,group_name,may_connect,enabled_at) values
+      ('singapore',${lit(users[0])},'Synthetic operator',true,now()),('singapore',${lit(users[1])},'Synthetic group',false,now())`);
+    await as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(key)})`);
+    const first=await mutate(1,payload({action:'confirm'}));
+    assert.equal((await alerts(0)).dispatcherStalled,undefined);
+    await query("update eco_private.whatsapp_deliveries set updated_at=now()-interval '61 seconds'");
+    await mutate(1,payload({action:'confirm'}));
+    await query(`set role service_role;select public.eco_whatsapp_dispatch(${lit(key)},'heartbeat')`);
+    assert.equal((await alerts(0)).dispatcherStalled,true);
+    for(const i of [1,2,3])assert.equal((await alerts(i)).dispatcherStalled,undefined);
+    await as(0,"select public.eco_set_preview('spc-trader','sg')");
+    assert.equal((await alerts(0)).dispatcherStalled,undefined);
+    await as(0,'select public.eco_set_preview(null,null)');
+    await query("update eco_private.whatsapp_deliveries set updated_at=now()-interval '90 seconds'");
+    await query(`update eco_private.whatsapp_deliveries set status='sent',updated_at=now() where enquiry_id=${lit(first.item.id)}`);
+    assert.equal((await alerts(0)).dispatcherStalled,undefined);
+    await query("update eco_private.whatsapp_deliveries set updated_at=now()-interval '61 seconds' where status='sent'");
+    assert.equal((await alerts(0)).dispatcherStalled,true);
+    await query("update eco_private.whatsapp_deliveries set status='manual_review' where status='queued'");
+    assert.equal((await alerts(0)).dispatcherStalled,undefined);
+  });
   await t.test('local ECO dispatcher sees only new jobs for enabled routes and holds ambiguous attempts', async () => {
     await seed();
     const credential = 'a'.repeat(64), replacement = 'b'.repeat(64);

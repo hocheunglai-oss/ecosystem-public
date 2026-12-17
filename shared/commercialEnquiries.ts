@@ -8,7 +8,10 @@ export const buyerLostReasons = [
   'MINIMUM MARGIN', 'CREDIT OR PAYMENT TERMS', 'COVERAGE (SUPPLIER NOT COVERED)',
   'COVERAGE (LIMITED BY CUSTOMER)', 'NOT TIMELY OFFERED', 'DOUBLE TRADING', 'T&C', 'UNKNOWN',
 ] as const;
-export type BuyerLostReason = typeof buyerLostReasons[number];
+export type BuyerLostReason = string;
+export function isBuyerReason(value: unknown): value is BuyerLostReason {
+  return typeof value === 'string' && value.length > 0 && value.length <= 160 && value.trim() === value && !/\p{Cc}/u.test(value);
+}
 export interface CommercialProduct { grade: 'HSFO' | 'VLSFO' | 'LSMGO'; quantityText: string }
 export interface EnquiryVesselQuery {
   dataMode: 'live'; action: 'vessel-history'; imo: string; vessel: string; products: CommercialProduct[];

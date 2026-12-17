@@ -45,6 +45,15 @@ test('build check blocks leaked files, source maps, symlinks and excessive paylo
     await writeFile(join(root, 'index.html'), '<link rel="modulepreload" href="/assets/SpeedBoardSetup-abc.js">');
     assert.ok((await inspectBuild(root, scoped)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
     await rm(setup);
+    const management = join(root, 'assets', 'UsersAccess-abc.js');
+    await writeFile(management, 'export const management=true;');
+    const admin = await inspectBuild(root, limits);
+    assert.ok(admin.findings.some(f => f.rule === 'budget:optionalUserAdminGzipBytes'));
+    const cap = { ...limits, maxOptionalUserAdminGzipBytes: admin.metrics.optionalUserAdminGzipBytes };
+    assert.deepEqual((await inspectBuild(root, cap)).findings, []);
+    await writeFile(join(root, 'index.html'), '<link rel="modulepreload" href="/assets/UsersAccess-abc.js">');
+    assert.ok((await inspectBuild(root, cap)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
+    await rm(management);
     await writeFile(join(root, 'index.html'), '<script src="/assets/EmailBatchDialog-abc.js"></script>');
     assert.ok((await inspectBuild(root, limits)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
     await writeFile(join(root, '.env.local'), 'fixture');

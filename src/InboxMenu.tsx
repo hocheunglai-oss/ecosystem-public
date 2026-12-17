@@ -145,7 +145,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
         ref={toggle}
         className="inbox-toggle"
         type="button"
-        aria-label={pendingCount ? `Notifications, ${pendingCount} phone change ${pendingCount === 1 ? 'request' : 'requests'} awaiting approval` : 'Notifications'}
+        aria-label={pendingCount ? `Notifications, ${pendingCount} personal detail ${pendingCount === 1 ? 'request' : 'requests'} awaiting approval` : 'Notifications'}
         aria-expanded={expanded}
         aria-controls={expanded ? panelId : undefined}
         onClick={() => setExpanded(!expanded)}

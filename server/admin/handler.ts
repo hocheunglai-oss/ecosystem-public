@@ -37,9 +37,11 @@ export async function handleAdministration(request: Request, config: AuthConfig,
     if(path === '/api/admin/imports/begin' && request.method === 'POST') return respond({item:await call('eco_begin_import',{p_input:importBegin(body)})});
     if(path === '/api/admin/imports/transition' && request.method === 'POST') return respond({item:await call('eco_transition_import',{p_input:importTransition(body)})});
     if(path === '/api/admin/imports/retry' && request.method === 'POST') return respond({item:await call('eco_retry_import',{p_input:importRetry(body)})});
+    if(path === '/api/admin/lost-reasons' && request.method === 'GET') return respond(await call('eco_buyer_loss_reasons'));
     if(!isAdmin) throw new ApiError(403,'Access denied.');
     if(path === '/api/admin/feedback/delete' && request.method === 'POST') return respond(await call('eco_delete_feedback',{p_input:feedbackDelete(body)}));
     if(path === '/api/admin/feedback/triage' && request.method === 'POST') return respond({item:await call('eco_triage_feedback',{p_input:feedbackTriage(body)})});
+    if(path === '/api/admin/lost-reasons' && request.method === 'POST') return respond(await call('eco_save_buyer_loss_reasons',{p_input:body}));
     if(path === '/api/admin/audit' && request.method === 'GET') return respond(await call('eco_list_audit',{p_query:listQuery(url)}));
     if(['/api/admin/health','/api/admin/system-health'].includes(path) && request.method === 'GET' && services) return respond(await services.health(gateway));
     if(['/api/admin/system','/api/admin/system-information'].includes(path) && request.method === 'GET' && services) return respond(await services.system(gateway));

@@ -38,6 +38,7 @@ export const feedbackPages: readonly FeedbackPage[] = [
 
 /** Select an existing intelligence record without replacing the enquiry draft. */
 export interface WorkspaceNavigationContext {
+  reviewId?: string;
   enquiryId?: string;
   emailBatchId?: string;
   unreadOnly?: boolean;

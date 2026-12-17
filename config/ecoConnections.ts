@@ -21,7 +21,7 @@ export const ecoConnections = Object.freeze({
     // Retain exact historical names while public run history spans releases.
     githubPreviousCaptureStepNames: Object.freeze(['Capture, encrypt, verify Drive copy and retain five nights']),
   }),
-  // FCUNO's production worker may collect resolved feedback notices only.
+  // FCUNO's production worker collects feedback and profile notices and reports its watchdog checks.
   feedbackDelivery: Object.freeze({
     path: '/api/admin/feedback/delivery',
     teamSlug: 'hocheunglai-6535s-projects',

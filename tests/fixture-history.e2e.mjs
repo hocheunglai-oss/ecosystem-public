@@ -463,7 +463,7 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         await expect(supply.getByRole('button', { name: 'REINSTATE', exact: true })).toBeVisible();
         await expect(supply.getByLabel('Buy price 2')).toHaveValue('490');
         await supply.getByRole('button', { name: 'DELETE FIXTURE', exact: true }).click();
-        await expect(supply).toContainText('ONLY AN ADMINISTRATOR CAN RESTORE IT FROM THE AUDIT LOG.');
+        await expect(supply).toContainText('ONLY AN ADMINISTRATOR CAN RECOVER IT.');
         await shot('fixture-delete');
         await supply.getByRole('button', { name: 'CONFIRM DELETE', exact: true }).click();
         // Rows also disappear during a refresh. Wait for the post-delete register before switching actors.
@@ -473,20 +473,15 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         actor = administrator;
         await page.reload();
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
-        await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Administration' }).click();
+        await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Audit Log' }).click();
         const audit = page.getByRole('region', { name: 'Audit Log', exact: true });
-        await audit.getByRole('button', { name: 'DELETED FIXTURES' }).click();
-        const removed = page.getByRole('dialog', { name: 'DELETED FIXTURES', exact: true });
-        await expect(removed.getByRole('status')).toHaveText('1–1 OF 1');
-        await expect(removed.getByRole('button', { name: 'MISSING RECORD' })).toHaveCount(0);
+        await expect(audit).toBeVisible();
+        await expect(audit.getByRole('button', { name: /DELETED FIXTURES|RESTORE/ })).toHaveCount(0);
         await shot('fixture-audit');
-        await removed.getByRole('button', { name: /SYNTHETIC SPLIT/ }).click();
-        const recovery = page.getByRole('dialog', { name: 'DELETED FIXTURE', exact: true });
-        await expect(recovery.getByLabel('Buy price 2')).toBeDisabled();
-        await expect(recovery.getByRole('button', { name: 'SAVE' })).toHaveCount(0);
-        await recovery.getByRole('button', { name: 'RESTORE', exact: true }).click();
-        await expect(recovery).toBeHidden();
-        await expect(removed.getByRole('status')).toHaveText('0 FIXTURES');
+        // Recovery is restricted to the audited operator API. There is no restore UI.
+        assert.equal(await page.evaluate(async body => (await fetch('/api/enquiries/fixtures', {
+          method:'POST', headers:{'content-type':'application/json','x-eco-data-mode':'live'}, body:JSON.stringify(body)
+        })).ok, {id:bookingId, action:'restore', requestId:crypto.randomUUID(), version:bookingVersion()}), true);
         actor = seller;
         await page.reload();
         await openTrading('Fixtures');

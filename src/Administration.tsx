@@ -10,12 +10,9 @@ import {
   type ReactNode,
 } from "react";
 import {
-  Activity,
   Check,
   ChevronLeft,
   ChevronRight,
-  Info,
-  ListChecks,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -40,9 +37,7 @@ import {
 } from "./lib/adminApi";
 import { useTimeZone } from "./displayPreferences";
 import FeedbackPageSelect from "./FeedbackPageSelect";
-import { Field, Modal } from "./ui";
-import { HistoryTable } from "./FixtureHistory";
-import { useTestWorkspace } from "./TestWorkspace";
+import { Field } from "./ui";
 import { feedbackPages } from "./workspaceNavigation";
 import "./administration.css";
 
@@ -411,7 +406,7 @@ export function FeedbackComposer({
                 edit(() => setCategory(event.target.value as FeedbackCategory))
               }
             >
-              {feedbackCategories.filter((value) => value !== "profile-change").map((value) => (
+              {feedbackCategories.map((value) => (
                 <option key={value} value={value}>
                   {value === "data" ? "Data correction" : human(value)}
                 </option>
@@ -524,7 +519,7 @@ function MyFeedback() {
                 <strong>{item.title}</strong>
                 <StatusLabel value={item.status} />
               </div>
-              <p className="admin-preserve" data-preserve-case={item.category === "profile-change" ? "" : undefined}>{item.description}</p>
+              <p className="admin-preserve">{item.description}</p>
               <div className="admin-meta">
                 <FeedbackTime value={item.createdAt} />
                 <span>{pageName(item.pagePath)}</span>
@@ -618,7 +613,7 @@ function FeedbackEditor({
           ["Submitted", <FeedbackTime value={item.createdAt} />],
         ]}
       />
-      <p className="admin-description" data-preserve-case={item.category === "profile-change" ? "" : undefined}>{item.description}</p>
+      <p className="admin-description">{item.description}</p>
       <form onSubmit={(event) => { event.preventDefault(); void save(false); }}>
         <ErrorNotice error={error} />
         {conflict && (
@@ -761,17 +756,33 @@ export function FeedbackAdmin() {
   );
 }
 
+function auditChanges(item: AuditItem): [string, string][] {
+  const d = item.details;
+  const fields: [string, string][] = [];
+  const display = (v: unknown) => typeof v === 'boolean' ? v ? 'Yes' : 'No'
+    : typeof v === 'string' || typeof v === 'number' ? human(String(v)) : '—';
+  const change = (key: string, value: unknown, old?: unknown) => {
+    if (value !== old) fields.push([key, old === undefined ? display(value) : display(old) + ' → ' + display(value)]);
+  };
+  if (d.status !== undefined) change("Status", d.status, d.previousStatus);
+  for (const key of ['field','outcome','shortName','targetKind','count','queued','revision']) {
+    if (d[key] != null) change(human(key), d[key]);
+  }
+  const before = d.before as Record<string, unknown> | undefined;
+  const after = d.after as Record<string, unknown> | undefined;
+  for (const [key, label] of Object.entries({officeId:'Office',role:'Role',isAdmin:'Admin',isManager:'Manager',isSpcTrader:'SPC Trader',isActive:'Active'})) {
+    if (after?.[key] !== undefined || before?.[key] !== undefined) change(label, after?.[key], before?.[key]);
+  }
+  return fields;
+}
+
 export function AuditLog() {
-  const { dataMode } = useTestWorkspace();
-  const [deleted, setDeleted] = useState(false);
   const list = useList<AuditItem>("audit");
   const [selected, setSelected] = useState<AuditItem | null>(null);
   return (
     <>
       <div className="admin-heading">
         <h2>Audit Log</h2>
-        {dataMode === "live" && <button type="button" className="ui-button ui-button--secondary"
-          onClick={() => setDeleted(true)}>DELETED FIXTURES</button>}
         <Refresh
           busy={list.loading}
           onClick={() => {
@@ -780,15 +791,7 @@ export function AuditLog() {
           }}
         />
       </div>
-      {deleted && dataMode === "live" && <Modal title="DELETED FIXTURES" onClose={() => setDeleted(false)} wide>
-        <div className="fixture-history-layout fixture-audit">
-          <HistoryTable visible deleted />
-        </div>
-      </Modal>}
       <ListToolbar list={list} label="Audit" />
-      <p className="admin-meta">
-        Server-recorded access and administration events · Hong Kong time
-      </p>
       <ErrorNotice error={list.error} />
       <div className={`admin-results ${selected ? "has-selection" : ""}`}>
         <div>
@@ -808,7 +811,7 @@ export function AuditLog() {
                 >
                   <div className="admin-record-top">
                     <strong>{human(item.action)}</strong>
-                    <span className="admin-status">{item.source}</span>
+                    {item.targetName && <span>{item.targetName}</span>}
                   </div>
                   <div className="admin-meta">
                     <span>{item.actorName || "System"}</span>
@@ -839,15 +842,14 @@ export function AuditLog() {
               values={[
                 ["Actor", selected.actorName || "System"],
                 ["Time", `${formatTime(selected.occurredAt)} HKT`],
-                ["Source", selected.source],
-                ["Target", selected.targetId ?? "Not applicable"],
-                ["Event", selected.id],
+                ...(selected.targetName ? [["Target", selected.targetName] as [string, string]] : []),
+                ...auditChanges(selected),
               ]}
             />
-            <h4>Details</h4>
-            <pre className="admin-code" data-preserve-case>
-              {JSON.stringify(selected.details, null, 2)}
-            </pre>
+            <details className="audit-reference">
+              <summary>Reference</summary>
+              <Facts values={[["Event", selected.id], ["Target", selected.targetId ?? "—"]]} />
+            </details>
           </aside>
         )}
       </div>
@@ -1039,45 +1041,11 @@ function SystemInformationPanel() {
   );
 }
 
-const sections = [
-  { id: "audit", label: "Audit Log", icon: ListChecks },
-  { id: "health", label: "System Health", icon: Activity },
-  { id: "system", label: "System Information", icon: Info },
-] as const;
-type Section = (typeof sections)[number]["id"];
-export default function Administration() {
+const sections = {audit: "Audit Log", health: "System Health", system: "System Information"};
+export default function Administration({section}: {section: keyof typeof sections}) {
   const { user, preview } = useAccess();
-  const [section, setSection] = useState<Section>("audit");
   if (!user?.isAdmin || preview) return null;
-  return (
-    <div className="eco-administration">
-      <nav className="admin-navigation" aria-label="Administration">
-        {sections.map(({ id, label, icon: Icon }) => (
-          <button
-            type="button"
-            className="ui-button"
-            aria-current={section === id ? "page" : undefined}
-            onClick={() => setSection(id)}
-            key={id}
-          >
-            <Icon size={16} />
-            {label}
-          </button>
-        ))}
-      </nav>
-      <section
-        className="admin-content"
-        aria-label={sections.find((item) => item.id === section)!.label}
-        key={section}
-      >
-        {section === "audit" ? (
-          <AuditLog />
-        ) : section === "health" ? (
-          <SystemHealthPanel />
-        ) : (
-          <SystemInformationPanel />
-        )}
-      </section>
-    </div>
-  );
+  return <section className="eco-administration admin-content" aria-label={sections[section]} key={section}>
+    {section === "audit" ? <AuditLog /> : section === "health" ? <SystemHealthPanel /> : <SystemInformationPanel />}
+  </section>;
 }

@@ -37,7 +37,7 @@ export function credentialFindings(content, environment = {}) {
 }
 
 export async function inspectBuild(directory, budgets, environment = {}) {
-  const metrics = { fileCount: 0, totalBuildBytes: 0, javaScriptGzipBytes: 0, coreJavaScriptGzipBytes: 0, startupJavaScriptGzipBytes: 0, optionalSpeedBoardGzipBytes: 0, optionalPdfJavaScriptGzipBytes: 0, optionalPdfAssetBytes: 0, cssGzipBytes: 0 };
+  const metrics = { fileCount: 0, totalBuildBytes: 0, javaScriptGzipBytes: 0, coreJavaScriptGzipBytes: 0, startupJavaScriptGzipBytes: 0, optionalSpeedBoardGzipBytes: 0, optionalUserAdminGzipBytes: 0, optionalPdfJavaScriptGzipBytes: 0, optionalPdfAssetBytes: 0, cssGzipBytes: 0 };
   const entryHtml = await readFile(join(directory, 'index.html'), 'utf8');
   const findings = [];
   async function walk(current) {
@@ -68,6 +68,8 @@ export async function inspectBuild(directory, budgets, environment = {}) {
         // Only the separately loaded SPC trader setup qualifies. Preloading it incurs the full startup cost.
         else if (/^assets\/SpeedBoardSetup-[\w-]+\.js$/.test(name) && !entryHtml.includes(entry.name))
           metrics.optionalSpeedBoardGzipBytes += size;
+        else if (/^assets\/UsersAccess-[\w-]+\.js$/.test(name) && !entryHtml.includes(entry.name))
+          metrics.optionalUserAdminGzipBytes += size;
         else {
           metrics.coreJavaScriptGzipBytes += size;
           // Count unknown chunks and preloaded views against startup as well as the overall ceiling.
@@ -98,6 +100,9 @@ export async function inspectBuild(directory, budgets, environment = {}) {
   const boardLimit = budgets.maxOptionalSpeedBoardGzipBytes ?? 0;
   if (!Number.isSafeInteger(boardLimit) || boardLimit < 0) throw new Error('Invalid Speed Board budget');
   if (metrics.optionalSpeedBoardGzipBytes > boardLimit) findings.push({ file: 'dist', rule: 'budget:optionalSpeedBoardGzipBytes' });
+  const adminLimit = budgets.maxOptionalUserAdminGzipBytes ?? 0;
+  if (!Number.isSafeInteger(adminLimit) || adminLimit < 0) throw new Error('Invalid user management budget');
+  if (metrics.optionalUserAdminGzipBytes > adminLimit) findings.push({ file: 'dist', rule: 'budget:optionalUserAdminGzipBytes' });
   const optionalAssetsLimit = budgets.maxOptionalPdfAssetBytes ?? 0;
   if (!Number.isSafeInteger(optionalAssetsLimit) || optionalAssetsLimit < 0) throw new Error('Invalid optional PDF assets budget');
   if (metrics.optionalPdfAssetBytes > optionalAssetsLimit) findings.push({ file: 'dist', rule: 'budget:optionalPdfAssetBytes' });

@@ -10,7 +10,7 @@ import { useFixtureData, useFixtureWrite } from './FixtureDialogs';
 import { Field, Modal } from './ui';
 
 type EditorLine = FixtureRegisterLine & { key: string };
-type EditorAction = FixtureRegisterChange['action'] | 'cancel' | 'reinstate';
+type EditorAction = Exclude<FixtureRegisterChange['action'], 'restore'> | 'cancel' | 'reinstate';
 const hongKongTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Hong_Kong', dateStyle: 'medium', timeStyle: 'short' });
 const lineColumns = ['GRADE', 'QUANTITY (MT)', 'SUPPLIER', 'ACCOUNT', 'BUY PRICE', 'BARGING'] as const;
 const newLine = (): EditorLine => ({ key: crypto.randomUUID(), grade: 'VLSFO',
@@ -28,8 +28,7 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
   const { busy, error, save, clearError } = useFixtureWrite();
   const early = Boolean(fields.eta && fields.eta < fields.date);
   const range = fixtureEtaRange(fields.eta, etaTo);
-  const locked = Boolean(item.deleted);
-  const status = locked ? 'DELETED' : item.cancelled ? 'CANCELLED' : item.status?.toUpperCase();
+  const status = item.cancelled ? 'CANCELLED' : item.status?.toUpperCase();
   const scheduleInvalid = !range || (early && !fields.etaReviewed);
   const publishing = editor.canConfirm || item.status === 'confirmed';
   const quantities = publishing ? lines.map(line => parseProductQuantity(line.quantity)) : [];
@@ -63,13 +62,13 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
   }
 
   const confirmation = action === 'delete' || action === 'cancel';
-  return <Modal title={item.deleted ? "DELETED FIXTURE" : "EDIT FIXTURE"} onClose={() => { if (!busy) onClose(); }} wide>
+  return <Modal title="EDIT FIXTURE" onClose={() => { if (!busy) onClose(); }} wide>
     <form className="fixture-dialog fixture-editor" onSubmit={event => {
       event.preventDefault();
-      if (confirmation || locked) return;
+      if (confirmation) return;
       submit(editor.canConfirm ? 'complete' : 'update');
     }}>
-      <fieldset hidden={confirmation} disabled={busy || locked || confirmation}>
+      <fieldset hidden={confirmation} disabled={busy || confirmation}>
         <dl className="fixture-editor__metadata">
           <div><dt>SUPPLIER TRADER</dt><dd>{item.supplierTrader}{item.supplierOfficeCode && ` (${item.supplierOfficeCode})`}</dd></div>
           <div><dt>BUYER TRADER</dt><dd>{item.buyerTrader}{item.buyerOfficeCode && ` (${item.buyerOfficeCode})`}</dd></div>
@@ -128,12 +127,11 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
           onChange={event => setReviewed(event.target.checked)} /> CONFIRM UNUSUAL QUANTITIES</label>}
       </fieldset>
       {confirmation && <p>{action === 'delete'
-        ? `DELETE ${item.vessel} FROM FIXTURES? ONLY AN ADMINISTRATOR CAN RESTORE IT FROM THE AUDIT LOG.`
+        ? `DELETE ${item.vessel} FROM FIXTURES? ONLY AN ADMINISTRATOR CAN RECOVER IT.`
         : `MARK ${item.vessel} AS CANCELLED? THE RECORD WILL STAY IN FIXTURES.`}</p>}
       {error && <p role="alert" className="record-sheet__error">{error}</p>}
       <footer className="modal-actions">
-        {locked ? <button type="button" className="ui-button ui-button--primary" disabled={busy} onClick={() => submit('restore')}>RESTORE</button> :
-          confirmation ? <>
+        {confirmation ? <>
             <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={() => stage('update')}>BACK</button>
             <button type="button" className="ui-button ui-button--danger" disabled={busy} onClick={() => submit(action)}>
               {action === 'delete' ? 'CONFIRM DELETE' : 'CONFIRM CANCELLATION'}
@@ -157,11 +155,11 @@ export default function FixtureEditor({ item, onClose, onChanged }: {
 }) {
   const { data: editor, error, retry } = useFixtureData(useCallback(async signal => {
     const value = await fixtureApi.editor(item.id, signal);
-    if (Boolean(value.item.deleted) !== Boolean(item.deleted)) throw new Error('FIXTURE CHANGED. REFRESH AND TRY AGAIN.');
+    if (value.item.deleted || item.deleted) throw new Error('FIXTURE CHANGED. REFRESH AND TRY AGAIN.');
     return value;
   }, [item.id, item.deleted]));
   if (editor) return <FixtureEditorForm editor={editor} onClose={onClose} onChanged={onChanged} />;
-  return <Modal title={item.deleted ? "DELETED FIXTURE" : "EDIT FIXTURE"} onClose={onClose} wide><div className="fixture-dialog">
+  return <Modal title="EDIT FIXTURE" onClose={onClose} wide><div className="fixture-dialog">
     {error ? <p role="alert">{error} <button type="button" className="ui-button ui-button--secondary" onClick={retry}>RETRY</button></p> : <p role="status">LOADING…</p>}
   </div></Modal>;
 }

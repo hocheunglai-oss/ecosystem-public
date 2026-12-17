@@ -52,6 +52,6 @@ export function useWaterBackground() {
 export function useTimeZone() {
   const { value, editable, save, realUser } = usePreference('ecosystem.timezone.v1');
   const office = officeTimeZone(realUser?.officeName);
-  const override = timeZones.includes(value) ? value : '';
+  const override = timeZones.includes(value) || value === 'UTC' || (value && Intl.supportedValuesOf?.('timeZone').includes(value)) ? value : '';
   return { office, override, timeZone: override || office, editable, chooseTimeZone: save };
 }

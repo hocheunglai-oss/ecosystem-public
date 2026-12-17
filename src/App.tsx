@@ -390,6 +390,19 @@ function Workspace() {
     if (active === 'development-brief' && !briefAvailable) setActive(null);
   }, [active, briefAvailable]);
   const [workspaceContexts, setWorkspaceContexts] = useState<Partial<Record<WorkspaceId, WorkspaceNavigationContext | undefined>>>({});
+  useEffect(() => {
+    if (!session?.isAdmin || preview) return;
+    function openReview() {
+      const reviewId = /^#\/settings\/requests\/([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.exec(location.hash)?.[1];
+      if (!reviewId) return;
+      setWorkspaceContexts(previous => ({ ...previous, settings: { reviewId } }));
+      setActive("settings");
+      history.replaceState(history.state, "", location.pathname + location.search);
+    }
+    openReview();
+    window.addEventListener("hashchange", openReview);
+    return () => window.removeEventListener("hashchange", openReview);
+  }, [session?.isAdmin, preview]);
   const [modal, setModal] = useState<ModalSpec | null>(null);
   const [pendingAdminRequest, setPendingAdminRequest] = useState<string | null>(null);
   const [motionEnabled, setMotionEnabled] = useState(

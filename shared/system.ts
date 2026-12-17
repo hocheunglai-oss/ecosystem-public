@@ -29,7 +29,7 @@ export interface SystemHealth {
 }
 export type MonitorEvidenceRecord = {
   observedAt: string; status: Exclude<HealthStatus, 'unknown'>; latencyMs: number | null; checkRun: string;
-} & ({ kind: 'external-availability'; source: 'github-actions' | 'supabase-cron' } | { kind: 'restore-test'; source: 'local-restore' });
+} & ({ kind: 'external-availability'; source: 'github-actions' | 'supabase-cron' } | { kind: 'error-alerting'; source: 'watchdog-ready' | 'watchdog-accepted' | 'watchdog-unavailable' } | { kind: 'external-availability'; source: 'fcuno-watchdog' } | { kind: 'restore-test'; source: 'local-restore' });
 export type OperationalEvidenceId = 'external-availability' | 'error-alerting' | 'database-backup' | 'document-backup' | 'restore-test';
 /** Trusted server adapter output only. Never accept this shape from ordinary browser requests. */
 export interface OperationalEvidence {

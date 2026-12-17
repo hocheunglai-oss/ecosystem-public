@@ -1,12 +1,19 @@
-.settings-nav { flex-wrap: wrap; gap: 8px 16px; }
-.settings-nav-group { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.settings-nav-group + .settings-nav-group { padding-inline-start: 16px; border-inline-start: 1px solid var(--ui-line); }
+.tabs.settings-nav { flex-wrap: wrap; gap: 3px; padding: 5px 5px 0; border-radius: 14px 14px 0 0; background: var(--ui-raised); }
+.settings-nav-group { display: contents; }
+#root .workspace-window .module-settings-toolbar .settings-nav.tabs .settings-nav-group > button {
+  position: relative; min-width: 0; border-radius: 12px 12px 0 0; background: var(--ui-raised); border-color: transparent; box-shadow: none;
+}
+#root .workspace-window .module-settings-toolbar .settings-nav.tabs .settings-nav-group > button.active {
+  color: var(--ink); background: var(--ui-tab-active); border-color: var(--ui-line); border-bottom-color: var(--ui-tab-active);
+}
+#root .workspace-window .module-settings-toolbar .settings-nav.tabs button:not(.active):hover { background: var(--ui-control-surface); }
+.phone-request[aria-current] { border-color: var(--ui-focus); box-shadow: inset 3px 0 var(--ui-focus); }
 .personal-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 440px)); gap: 16px; max-width: 920px; }
 .personal-settings > section { min-width: 0; padding: clamp(14px, 2vw, 22px); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-control); background: var(--ui-surface); }
-.personal-preferences { grid-column: 1 / -1; }
-.personal-preferences > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.personal-preferences:last-child { grid-column: 1 / -1; }
+.personal-preferences > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 16px; }
 .personal-preferences .background-choice { max-width: 100%; min-width: 0; }
-.personal-password h2, .personal-preferences h2 { font-size: var(--ui-text-section); margin: 0 0 16px; }
+.personal-spc h2, .personal-password h2, .personal-preferences h2 { font-size: var(--ui-text-section); margin: 0 0 16px; }
 .personal-password .password-settings { padding: 0; max-width: none; }
 .personal-details {
   min-width: 0;
@@ -20,18 +27,17 @@
   font-weight: var(--ui-weight-heading);
 }
 .personal-details dl { display: grid; gap: 12px 16px; margin: 0 0 16px; padding-block-end: 16px; border-bottom: 1px solid var(--ui-line); }
-.personal-details dl > div { min-width: 0; }
-.personal-identity { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.personal-identity > :last-child { grid-column: 1 / -1; }
+.personal-details dl > div { display: grid; grid-template-columns: min(39%, 140px) minmax(0, 1fr); column-gap: 12px; align-items: baseline; min-width: 0; }
+.personal-details dl dd { grid-column: 2; margin: 0; }
 .personal-details dt { color: var(--muted); font-size: var(--ui-text-label); font-weight: var(--ui-weight-label); }
-.personal-details dd { margin: 5px 0 0; color: var(--ink); font-size: var(--ui-text-body); overflow-wrap: anywhere; }
+.personal-details dd { color: var(--ink); font-size: var(--ui-text-body); overflow-wrap: anywhere; }
 .personal-phone-value { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .personal-phone-status { display: grid; gap: 3px; margin: 10px 0 0; color: var(--muted); font-size: var(--ui-text-label); }
 .personal-phone-status strong { font-weight: var(--ui-weight-label); }
 .personal-phone-form { display: grid; gap: 10px; margin-top: 12px; }
 .personal-phone-form label { display: grid; gap: 6px; color: var(--ink); font-size: var(--ui-text-label); font-weight: var(--ui-weight-label); }
 .personal-phone-form :is(input,select) { width: 100%; min-width: 0; min-height: var(--ui-field-height); padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--ui-radius-control); background: var(--ui-control-surface); color: var(--ink); font-family: var(--ui-font); font-size: var(--ui-text-body); }
-.personal-board { display: grid; justify-items: start; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--ui-line); font-size: var(--ui-text-body); }
+.personal-board { display: grid; justify-items: start; gap: 10px; font-size: var(--ui-text-body); }
 .personal-board [role="status"] { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ui-muted); font-size: var(--ui-text-label); line-height: 1.45; overflow-wrap: anywhere; }
 .personal-board-warning { color: var(--ui-danger); }
 .personal-board .ui-button { max-width: 100%; white-space: normal; }
@@ -39,8 +45,8 @@
 .personal-phone-error { margin-top: 10px; color: var(--ui-danger); font-size: var(--ui-text-body); }
 .personal-phone-error p { margin: 0 0 6px; }
 @media (max-width: 760px) {
-  .settings-nav-group + .settings-nav-group { padding-inline-start: 0; border-inline-start: 0; }
   .personal-settings, .personal-preferences > div { grid-template-columns: minmax(0, 1fr); }
+  .personal-details dl > div { grid-template-columns: 34% minmax(0, 1fr); column-gap: 8px; }
   .personal-phone-actions > button { flex: 1; }
   .personal-phone-form :is(input,select) { font-size: 16px; }
 }

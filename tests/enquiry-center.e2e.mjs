@@ -264,7 +264,7 @@ await scenario('Lost requires a reason but no STEM checks and changes no financi
   await rowFor(dialog, saved.id).getByRole('button', { name: /^lost$/i }).click();
   const loss = page.getByRole('dialog', { name: 'LOST', exact: true });
   await expect(loss.getByRole('checkbox')).toHaveCount(0);
-  await loss.getByRole('combobox', { name: 'Reason', exact: true }).selectOption({ label: 'SUPPLIER LATE RESPONSE' });
+  await loss.getByRole('combobox', { name: 'Reason', exact: true }).selectOption({ label: 'CREDIT OR PAYMENT TERMS' });
   await loss.getByLabel('Group note', { exact: true }).fill('The vessel changed its port call; confirm the revised window earlier next time.');
   await loss.getByRole('button', { name: 'Save', exact: true }).click();
   const after = await state(page);

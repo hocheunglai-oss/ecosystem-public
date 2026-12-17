@@ -1,24 +1,14 @@
-/** Supplier-side defaults from SPC; IDs and saved outcome labels remain stable when edited. */
+import { buyerLostReasons } from '../../shared/commercialEnquiries.ts';
+
 export interface LostReason { id: string; label: string; active: boolean }
+export interface BuyerDirectory { revision: number; reasons: LostReason[] }
 
-export const DEFAULT_SUPPLIER_LOST_REASONS = [
-  "SUPPLIER NO AVAILS",
-  "SUPPLIER LATE RESPONSE",
-  "LIMITED SUPPLIER POOL - SIZE",
-  "LIMITED SUPPLIER POOL - SPECS",
-  "LIMITED SUPPLIER POOL - SPECIAL REQUIREMENTS",
-  "UNABLE TO MEET REQUIRED OFFER TIMING",
-  "SUPPLIER WITHDREW",
-  "CREDIT OR COMPLIANCE",
-  "OTHER",
-] as const;
-
-export const defaultLostReasons: LostReason[] = DEFAULT_SUPPLIER_LOST_REASONS.map((label, index) => ({
-  id: `spc-supplier-lost-${index + 1}`,
-  label,
-  active: true,
+// Offline/test workspaces do not publish settings to the shared LIVE directory.
+export const defaultLostReasons: LostReason[] = buyerLostReasons.map((label, index) => ({
+  id: 'buyer-' + (index + 1), label, active: true,
 }));
 
 export function lostReasonsFor(state: { lostReasons?: LostReason[] }): LostReason[] {
-  return state.lostReasons ?? defaultLostReasons;
+  return state.lostReasons?.some(reason => reason.id.startsWith('spc-supplier-lost-'))
+    ? defaultLostReasons : state.lostReasons ?? defaultLostReasons;
 }

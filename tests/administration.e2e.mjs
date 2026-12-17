@@ -159,8 +159,13 @@ async function mock(context, options = {}) {
           offices: [{ id: "HONG KONG", name: "HONG KONG" }],
         },
       });
+    if (path === "profile-requests") {
+      state.profile = route.request().postDataJSON();
+      return route.fulfill({ json: {request: { id:state.profile.requestId, field:state.profile.field,
+        userId:user.id, status:'pending', currentValue:user.email, requestedValue:state.profile.value, requestedAt:now }} });
+    }
     if (path === "phone-requests")
-      return route.fulfill({ json: { requests: [] } });
+      return route.fulfill({ json: { requests: [], offices:['HONG KONG','SINGAPORE'] } });
     return route.fulfill({
       status: 403,
       json: { message: "Unexpected access request" },
@@ -268,7 +273,7 @@ async function mock(context, options = {}) {
                   source: "administration",
                   details: {
                     before: { status: "new" },
-                    after: { status: "resolved" },
+                    previousStatus: "in-progress", status: "resolved",
                   },
                 },
               ],
@@ -387,6 +392,7 @@ for (const [engine, type] of [
           await expect(page.getByText("SPC WhatsApp group", { exact: true })).toBeVisible();
           const zone = preferences.getByLabel("Time zone");
           await expect(zone.locator("option:checked")).toHaveText(/Office · Hong Kong/i);
+          assert.ok((await zone.locator("option").count()) <= 14);
           await shot("personal-details");
           await zone.selectOption("America/New_York");
           await preferences.scrollIntoViewIfNeeded();
@@ -513,17 +519,18 @@ for (const [engine, type] of [
           await page.getByLabel("New Email", { exact: true }).fill("CaseSensitive@example.test");
           await page.getByRole("button", { name: "Submit request", exact: true }).click();
           await expect(page.getByRole("status").filter({ hasText: "Change requested." })).toBeVisible();
-          assert.equal(state.items[0].description, "CaseSensitive@example.test");
-          assert.equal(state.items[0].category, "profile-change");
-          assert.equal(state.items[0].title, "Request change · Email");
+          assert.equal(state.profile.value, "CaseSensitive@example.test");
+          assert.equal(state.profile.field, "Email");
+          assert.equal(state.items.length, 0);
           await expect(page.locator(".personal-identity")).toContainText(user.email);
-          await settings.getByRole("button", { name: "Administration", exact: true }).click();
-          const nav = page.getByRole("navigation", { name: "Administration", exact: true });
+          const nav = settings;
+          await expect(nav.getByRole("button", { name: "Administration", exact: true })).toHaveCount(0);
+          await nav.getByRole("button", { name: "Audit Log", exact: true }).click();
           await expect(nav.getByRole("button", { name: "Audit Log", exact: true })).toHaveAttribute("aria-current", "page");
           await selectRecord(page.getByRole("button", { name: /feedback.triaged/ }));
           await shot("audit");
-          await expect(page.locator(".admin-code")).toContainText("resolved");
-          await expect(nav.getByRole("button", { name: /Import Activity|Feedback/ })).toHaveCount(0);
+          await expect(page.locator(".admin-facts").first()).toContainText(/resolved/i);
+          await expect(nav.getByRole("button", { name: /Import Activity|Deleted Fixtures/ })).toHaveCount(0);
           assert.equal(state.requests.some(request => request.path.startsWith("imports")), false);
           assert.equal(state.parserRequests.length, 0);
           await nav
@@ -605,7 +612,7 @@ for (const [engine, type] of [
             .click();
           await expect(
             page.getByRole("region", { name: "My feedback", exact: true }),
-          ).toContainText("Request change · Email");
+          ).toContainText("No feedback yet");
           await expect(page.getByRole("region", { name: "My feedback", exact: true })).not.toContainText("Delivery window needs clarification");
           await feedbackTabs
             .getByRole("button", { name: "Submit feedback", exact: true })
@@ -617,7 +624,7 @@ for (const [engine, type] of [
           await composer
             .getByRole("button", { name: "Submit feedback", exact: true })
             .click();
-          await expect.poll(() => state.items.length).toBe(2);
+          await expect.poll(() => state.items.length).toBe(1);
           await expect(page.locator(".feedback-receipt[role=status]")).toContainText("Feedback submitted.");
           await expect(page.locator(".feedback-receipt[role=status]")).toContainText("A");
           await expect(feedbackTabs.getByRole("button", { name: "My feedback", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -640,7 +647,7 @@ for (const [engine, type] of [
             state.requests.filter(
               (x) => x.method === "POST" && x.path === "feedback",
             ).length,
-            2,
+            1,
           );
           assert.deepEqual(errors, []);
           reports.push({ engine, width, theme, passed: true });
@@ -688,14 +695,14 @@ for (const [engine, type] of [
               page.getByLabel("Email", { exact: true }),
             ).toBeVisible();
             await expect(
-              page.getByRole("button", { name: "Administration", exact: true }),
+              page.getByRole("button", { name: /Audit Log|Administration|System Health|System Information/i }),
             ).toHaveCount(0);
           } else {
             await page
               .getByRole("button", { name: "Settings", exact: true })
               .click();
             await expect(
-              page.getByRole("button", { name: "Administration", exact: true }),
+              page.getByRole("button", { name: /Audit Log|Administration|System Health|System Information/i }),
             ).toHaveCount(0);
             await page
               .getByRole("button", { name: "Close workspace", exact: true })

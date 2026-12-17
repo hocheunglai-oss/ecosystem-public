@@ -1,4 +1,4 @@
-const offices = new Map(Object.entries({
+export const offices = new Map(Object.entries({
   'HONG KONG': 'Asia/Hong_Kong', FRANCE: 'Europe/Paris', GREECE: 'Europe/Athens',
   ITALY: 'Europe/Rome', JAPAN: 'Asia/Tokyo', KOREA: 'Asia/Seoul', MONACO: 'Europe/Monaco',
   SINGAPORE: 'Asia/Singapore', UAE: 'Asia/Dubai', USA: 'America/New_York', VIETNAM: 'Asia/Ho_Chi_Minh',
@@ -6,8 +6,8 @@ const offices = new Map(Object.entries({
 
 // CREDIT and legacy office groups have no geographic office. Keep ECO's reporting zone.
 export const officeTimeZone = (office?: string) => offices.get(office?.trim().toUpperCase() ?? '') ?? 'Asia/Hong_Kong';
-export const timeZones = [...new Set([...offices.values(), 'UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])])].sort();
-export const zoneLabel = (zone: string) => zone.replaceAll('_', ' ').replaceAll('/', ' / ');
+export const timeZones = [...offices.values()];
+export const zoneLabel = (zone: string) => zone.split('/').at(-1)!.replaceAll('_', ' ');
 
 export function notificationTime(timeZone: string, now = new Date()) {
   const calendar = new Intl.DateTimeFormat('en-GB', { timeZone, day: 'numeric', month: 'short', year: 'numeric' });

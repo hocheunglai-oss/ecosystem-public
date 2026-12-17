@@ -108,11 +108,7 @@ for (const [engine, type] of [
     await page.goto(base);
     await page.getByRole("main", { name: "ECOSYSTEM workspace" }).waitFor();
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page
-      .getByRole("button", { name: "Administration", exact: true })
-      .click();
-    await page
-      .getByRole("navigation", { name: "Administration" })
+    await page.getByRole("navigation", { name: "Settings" })
       .getByRole("button", { name: "System Health", exact: true })
       .click();
     await expect(page.locator(".admin-panel").filter({ has: page.getByRole("heading", { name: "DATABASE CONNECTION", exact: true }) }).locator(".admin-status")).toHaveText(

@@ -23,6 +23,7 @@ async function fixture(context, records=new Map(), operations=new Map()) {
   const state={user:owner,preview:null,records,operations,calls:[],writes:[],failNext:false,conflictNext:false,hold:null,holdDetail:null};
   await context.route('**/api/**',async route=>{
     const req=route.request(),url=new URL(req.url()),body=req.method()==='POST'?req.postDataJSON():null;
+    if(url.pathname==='/api/admin/lost-reasons')return route.fulfill({json:{revision:1,reasons:[{id:'buyer-5',label:'NOT TIMELY OFFERED',active:true}]}});
     if(url.pathname==='/api/access/session')return route.fulfill(state.user?{json:{user:state.user,preview:state.preview}}:{status:401,json:{message:'Sign in required.'}});
     if(url.pathname==='/api/enquiries/test-policy')return route.fulfill({json:{enabled:true,generation}});
     if(url.pathname==='/api/parser/fix') {

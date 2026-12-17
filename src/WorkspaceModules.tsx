@@ -3,10 +3,9 @@ import { isBuyerCreditWorkspace } from '../shared/ecoRelease';
 import LocationWorkspace from "./LocationWorkspace";
 import { CreditWorkspace } from "./CreditRecords";
 import SupplierWorkspace from "./SupplierWorkspace";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
-  History,
 } from "lucide-react";
 import EnquiryPage from "./EnquiryPage";
 import RecordsPage from "./RecordsPage";
@@ -15,12 +14,11 @@ import { useTestWorkspace } from "./TestWorkspace";
 import FixtureHistory from "./FixtureHistory";
 import { BuyerProfileDirectory } from "./BuyerProfile";
 import LostReasonSettings from "./LostReasonSettings";
-import UsersAccess from './UsersAccess';
 import Administration, { FeedbackAdmin, FeedbackWorkspace } from './Administration';
 import ParserReports from './ParserReports';
 import { PasswordSettings } from './PasswordSettings';
 import PrivacyDetails from './PrivacyDetails';
-import { PersonalDetails, Preferences } from './ProfileMenu';
+import { PersonalDetails, Preferences, SpcTools } from './ProfileMenu';
 import { useAccess } from './auth';
 import { ContributionPage } from "./OperationsPages";
 import type { OpenModal } from "./types";
@@ -76,7 +74,7 @@ export function WorkspaceModule({ id, visible, open, onOpen, onClose, context, o
       content = <CreditWorkspace open={open} onOpen={onOpen} initialAttentionOnly={context?.attentionOnly} navigationContext={context} />;
       break;
     case "settings":
-      content = <SettingsWorkspace open={open} onAdminOperationPending={onAdminOperationPending} />;
+      content = <SettingsWorkspace reviewId={context?.reviewId} open={open} onAdminOperationPending={onAdminOperationPending} />;
       break;
     case "development-brief":
       content = <DevelopmentBrief visible={visible} onClose={onClose} />;
@@ -120,25 +118,28 @@ function DevelopmentBrief({ visible, onClose }: { visible: boolean; onClose: () 
   return allowed ? <iframe ref={frame} className="development-brief-frame" title="DEVELOPMENT BRIEF" src="/api/admin/platform-brief?embed=1" loading="lazy" tabIndex={0} /> : null;
 }
 
-function SettingsWorkspace({ open, onAdminOperationPending }: { open: OpenModal; onAdminOperationPending?: (reference: string | null) => void }) {
+const UsersAccess = lazy(() => import('./UsersAccess'));
+
+function SettingsWorkspace({ open, reviewId, onAdminOperationPending }: { reviewId?: string; open: OpenModal; onAdminOperationPending?: (reference: string | null) => void }) {
   const { user, preview } = useAccess();
   const { developerMode } = useTestWorkspace();
   const [tab, setTab] = useState<
-    'personal' | 'privacy' | 'users' | 'feedback' | 'parser-reports' | 'lost-reasons' | 'administration' | 'contribution'
-  >('personal');
+    'personal' | 'privacy' | 'users' | 'feedback' | 'parser-reports' | 'lost-reasons' | 'audit' | 'health' | 'system' | 'contribution'
+  >(reviewId ? 'users' : 'personal');
+  useLayoutEffect(() => { if (reviewId) setTab('users'); }, [reviewId]);
   const [pendingReference, setPendingReference] = useState<string | null>(null);
   const onPendingChange = useCallback((reference: string | null) => {
     setPendingReference(reference); onAdminOperationPending?.(reference);
   }, [onAdminOperationPending]);
   if (!user) return null;
   const accountTabs = [['personal', 'Personal details'], ['privacy', 'Privacy']] as const;
-  const adminTabs = [['users', 'User Management'], ['feedback', 'Feedback'], ['parser-reports', 'Parser Reports'], ['lost-reasons', 'Lost reasons'], ['administration', 'Administration'], ['contribution', 'Contribution']] as const;
+  const adminTabs = [['users', 'User Management'], ['feedback', 'Feedback'], ['parser-reports', 'Parser Reports'], ['lost-reasons', 'Lost reasons'], ['audit', 'Audit Log'], ['health', 'System Health'], ['system', 'System Information'], ['contribution', 'Contribution']] as const;
   const visibleAdminTabs = user.isAdmin && !preview ? adminTabs.filter(([id]) => id !== 'contribution' || developerMode) : [];
   const selectedTab = [...accountTabs, ...visibleAdminTabs].some(([id]) => id === tab) ? tab : 'personal';
   function tabButton([id, label]: (typeof accountTabs | typeof adminTabs)[number]) {
     return <button key={id} type="button" disabled={Boolean(pendingReference)} className={selectedTab === id ? 'active' : ''}
       aria-current={selectedTab === id ? 'page' : undefined} onClick={() => setTab(id)}>
-      {id === 'administration' && <History size={15} aria-hidden="true" />}{label}
+      {label}
     </button>;
   }
   return (
@@ -153,13 +154,14 @@ function SettingsWorkspace({ open, onAdminOperationPending }: { open: OpenModal;
         <PersonalDetails />
         <section className="personal-password" aria-labelledby="password-heading"><h2 id="password-heading">Change password</h2><PasswordSettings /></section>
         <Preferences />
+        <SpcTools />
       </div>}
       {selectedTab === 'privacy' && <PrivacyDetails />}
-      {selectedTab === 'users' && <UsersAccess onPendingChange={onPendingChange} />}
+      {selectedTab === 'users' && <Suspense fallback={null}><UsersAccess reviewId={reviewId} onPendingChange={onPendingChange} /></Suspense>}
       {selectedTab === 'feedback' && <FeedbackAdmin />}
       {selectedTab === 'parser-reports' && <ParserReports />}
       {selectedTab === 'lost-reasons' && <LostReasonSettings />}
-      {selectedTab === 'administration' && <Administration />}
+      {(selectedTab === 'audit' || selectedTab === 'health' || selectedTab === 'system') && <Administration section={selectedTab} />}
       {selectedTab === 'contribution' && <ContributionPage open={open} />}
     </>
   );

@@ -118,9 +118,8 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         await page.screenshot({ path: `${out}/${engine}-${width}-${theme}-quiet.png`, fullPage: true });
         await close();
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
-        await page.getByRole('button', { name: 'Administration', exact: true }).click();
         state.status = 'degraded'; state.detail = 'ENCRYPTED BACKUP COPIES VERIFIED. CAPACITY OR RETENTION NEEDS ATTENTION.';
-        await page.getByRole('navigation', { name: 'Administration' }).getByRole('button', { name: 'System Health', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'System Health', exact: true }).click();
         const database = page.locator('.admin-panel').filter({ has: page.getByRole('heading', { name: 'database-backup', exact: true }) });
         await expect(database.locator('.admin-status')).toHaveText('degraded');
         await expect(database).toContainText(state.detail);

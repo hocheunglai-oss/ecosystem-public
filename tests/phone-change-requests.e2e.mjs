@@ -34,7 +34,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         }
         return reply({ message: 'Unexpected request.' }, 403);
       });
-      await context.addInitScript(theme => localStorage.setItem('ecosystem.theme.v1', theme), theme);
+      await context.addInitScript(theme => { if (location.protocol.startsWith('http')) localStorage.setItem('ecosystem.theme.v1', theme); }, theme);
       const page = await context.newPage(), errors = [];
       page.on('pageerror', error => errors.push(error.message));
       const shot = async name => {
@@ -68,12 +68,12 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         assert.equal(sent[0].phone, '+6581234567'); assert.match(sent[0].requestId, /^[a-f0-9-]{36}$/);
         await shot('pending');
         await page.getByRole('button', { name: 'Close workspace', exact: true }).click();
-        const bell = page.getByRole('button', { name: /Notifications, 1 phone change request awaiting approval/i });
+        const bell = page.getByRole('button', { name: /Notifications, 1 personal detail request awaiting approval/i });
         await expect(bell).toBeVisible(); await bell.click();
-        const queue = page.getByRole('region', { name: 'Phone change requests', exact: true });
+        const queue = page.getByRole('region', { name: 'Personal detail requests', exact: true });
         await expect(queue).toContainText('+6581234567'); await shot('notification');
         await queue.getByRole('button', { name: 'Approve', exact: true }).click();
-        await expect(queue).toContainText(/phone number updated/i);
+        await expect(queue).toContainText(/change approved/i);
         await page.getByRole('button', { name: 'Close notifications', exact: true }).click();
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
         await page.getByRole('button', { name: 'Personal details', exact: true }).click();
@@ -82,12 +82,15 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         await page.getByLabel('New WhatsApp phone', { exact: true }).fill('+6587654321');
         await page.getByRole('button', { name: 'Submit request', exact: true }).click();
         await expect(page.locator('.personal-phone')).toContainText(/awaiting admin approval/i);
-        await page.getByRole('button', { name: 'User Management', exact: true }).click();
+        await page.goto('about:blank');
+        await page.goto(new URL('/#/settings/requests/' + sent[1].requestId, base).href);
         await expect(page.locator('.users-access-list > button')).toHaveCount(1);
-        const directoryQueue = page.getByRole('region', { name: 'Phone change requests', exact: true });
+        await expect(page.locator('.phone-request[aria-current="true"]')).toContainText('+6587654321');
+        assert.equal(requests.find(request=>request.id===sent[1].requestId).status,'pending');
+        const directoryQueue = page.getByRole('region', { name: 'Personal detail requests', exact: true });
         await expect(directoryQueue).toContainText('+6587654321'); await shot('directory-queue');
         await directoryQueue.getByRole('button', { name: 'Decline', exact: true }).click();
-        await expect(directoryQueue).toContainText(/phone change declined/i);
+        await expect(directoryQueue).toContainText(/change declined/i);
         await page.getByRole('button', { name: 'Personal details', exact: true }).click();
         await expect(page.locator('.personal-phone')).toContainText(/declined/i);
         await expect(page.locator('.personal-phone-value')).toContainText('+6581234567');
@@ -98,7 +101,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         await page.getByRole('button', { name: 'User Management', exact: true }).click();
         await page.locator('.users-access-list > button').click();
         await page.getByLabel('Name', { exact: true }).fill('UNSAVED EDIT');
-        await page.getByRole('region', { name: 'Phone change requests', exact: true }).getByRole('button', { name: 'Approve', exact: true }).click();
+        await page.getByRole('region', { name: 'Personal detail requests', exact: true }).getByRole('button', { name: 'Approve', exact: true }).click();
         await expect(page.getByLabel('Name', { exact: true })).toHaveValue('UNSAVED EDIT');
         await expect(page.getByRole('button', { name: 'Reload user', exact: true })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();

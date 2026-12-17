@@ -37,7 +37,7 @@ export function contactPhone(value: unknown): string {
   if (normalized !== '' && !/^\+[1-9][0-9]{6,14}$/.test(normalized)) throw new ApiError(400, 'Enter an international phone number beginning with +.');
   return normalized;
 }
-function uuid(value: unknown): string {
+export function uuid(value: unknown): string {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) throw new ApiError(400, 'Invalid request.');
   return value.toLowerCase();
 }

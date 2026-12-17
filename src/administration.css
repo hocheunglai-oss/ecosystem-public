@@ -7,32 +7,6 @@
   margin: 0 auto;
   color: var(--ink);
 }
-.eco-administration {
-  display: grid;
-  grid-template-columns: 196px minmax(0, 1fr);
-  gap: 22px;
-  align-items: start;
-}
-.admin-navigation {
-  display: grid;
-  gap: 6px;
-  position: sticky;
-  top: 0;
-}
-#root .admin-navigation .ui-button {
-  justify-content: flex-start;
-  min-height: 40px;
-  text-align: left;
-}
-#root .admin-navigation .ui-button[aria-current="page"] {
-  background: color-mix(
-    in srgb,
-    var(--ui-focus) 12%,
-    var(--ui-control-surface)
-  );
-  border-color: var(--ui-focus);
-  box-shadow: inset 3px 0 var(--ui-focus);
-}
 .admin-content,
 .admin-content > *,
 .admin-records,
@@ -318,20 +292,9 @@
 .admin-table td:first-child {
   padding-left: 0;
 }
-.admin-code {
-  display: block;
-  margin: 8px 0 0;
-  padding: 12px;
-  max-height: 280px;
-  overflow: auto;
-  font-size: 11px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: var(--ui-control-surface);
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  text-transform: none;
-}
+.audit-reference { border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); font-size: var(--ui-text-label); }
+.audit-reference summary { cursor: pointer; }
+.admin-record-top > span { overflow-wrap: anywhere; }
 .admin-feedback-form {
   max-width: 740px;
 }
@@ -386,18 +349,6 @@
   }
 }
 @media (max-width: 760px) {
-  .eco-administration {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
-  }
-  .admin-navigation {
-    position: static;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-  }
-  #root .admin-navigation .ui-button {
-    min-height: 44px;
-  }
   .eco-feedback-workspace {
     grid-template-columns: minmax(0, 1fr);
   }

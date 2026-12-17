@@ -34,6 +34,7 @@ function fixture(current: AccessUser | null = user) {
     resetUserPassword: async () => { calls.push('reset-password'); return { ...user, revision: 2 }; },
     deleteUser: async (_actor, input) => { calls.push('delete-user'); return {deletedUserId: input.id}; },
     listPhoneRequests: async () => { calls.push('list-phone'); return {requests:[]}; },
+    requestProfileChange: async input => { calls.push('request-profile'); return {id:input.requestId,userId:user.id,displayName:user.displayName,email:user.email,officeName:user.officeName,field:input.field,currentValue:user.displayName,requestedValue:input.value,currentPhone:'',requestedPhone:'',status:'pending',requestedAt:'2026-10-14T08:00:00Z',reviewedAt:null,reviewedBy:null}; },
     requestPhoneChange: async input => { calls.push('request-phone'); return {id:input.requestId,userId:user.id,displayName:user.displayName,email:user.email,officeName:user.officeName,currentPhone:'',requestedPhone:input.phone,status:'pending',requestedAt:'2026-10-14T08:00:00Z',reviewedAt:null,reviewedBy:null}; },
     reviewPhoneChange: async input => { calls.push('review-phone'); return {id:input.id,userId:user.id,displayName:user.displayName,email:user.email,officeName:user.officeName,currentPhone:'',requestedPhone:'+6591815902',status:input.decision==='approve'?'approved':'declined',requestedAt:'2026-10-14T08:00:00Z',reviewedAt:'2026-10-14T09:00:00Z',reviewedBy:user.id}; },
     dismissPasswordPrompt: async () => { calls.push('dismiss'); current = { ...user, passwordChangeSuggested: false }; return current; },
@@ -445,6 +446,22 @@ test('delete rejects self, invalid identity, stale-shaped revision and missing p
 });
 
 const phoneRequestId='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+test('personal changes bind to the signed-in account and never accept a target, recipient, or permission',async()=>{
+  const f=fixture(),input={requestId:phoneRequestId,field:'Name',value:'Reviewed Member'};
+  const response=await handleAuth(request('profile-requests',input),config,f.gateway);
+  assert.equal(response.status,200);
+  assert.deepEqual(f.calls,['request-profile']);
+  assert.match(response.headers.get('cache-control')!,/no-store/);
+  for(const extra of [{userId:user.id},{field:'isAdmin'},{recipient:user.email},{value:' '},{field:'Email',value:'bad'}]){
+    const invalid=fixture();
+    assert.equal((await handleAuth(request('profile-requests',{...input,...extra}),config,invalid.gateway)).status,400);
+    assert.deepEqual(invalid.calls,[]);
+  }
+  const view=fixture({...user,isAdmin:true});
+  view.gateway.getPreview=async()=>({role:'admin',officeId:'hk',officeName:'Hong Kong',readOnly:true});
+  assert.equal((await handleAuth(request('profile-requests',input),config,view.gateway)).status,403);
+  assert.deepEqual(view.calls,[]);
+});
 test('active members can read and request a normalized phone change without editing access or needing an admin password',async()=>{
   for(const isAdmin of [false,true]){
     const f=fixture({...user,isAdmin});

@@ -1,12 +1,11 @@
 import { LogOut } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type FormEvent } from "react";
-import { normalizeAccessPhone } from "../shared/access";
+import { normalizeAccessPhone, profileFields } from "../shared/access";
 import { useAccess } from "./auth";
 import { usePhoneChangeRequests } from "./PhoneChangeRequests";
 import { WhatsAppRouteDetails } from "./WhatsAppRouteDetails";
 import { useWaterBackground, useTimeZone } from './displayPreferences';
-import { timeZones, zoneLabel } from './lib/localTime';
-import { adminApi, announceFeedbackUpdate } from './lib/adminApi';
+import { offices as zoneOffices, zoneLabel } from './lib/localTime';
 import { useTestWorkspace } from './TestWorkspace';
 import "./personal-details.css";
 
@@ -19,7 +18,7 @@ export function ProfileMenu({ onSignOut }: { onSignOut: () => void }) {
 }
 
 const phoneField = 'WhatsApp phone';
-const fields = [phoneField, 'Name', 'Office', 'Email', 'SPC WhatsApp group'] as const;
+const fields = [phoneField, ...profileFields] as const;
 type ChangeField = typeof fields[number];
 
 const SpeedBoardSetup = lazy<React.ComponentType>(() => import('./SpeedBoardSetup')
@@ -28,7 +27,7 @@ const SpeedBoardSetup = lazy<React.ComponentType>(() => import('./SpeedBoardSetu
 export function PersonalDetails() {
   const { realUser, preview } = useAccess();
   const { dataMode } = useTestWorkspace();
-  const { requests, loading, error: loadError, busy, submitRequest, refresh } = usePhoneChangeRequests();
+  const { requests, loading, error: loadError, busy, submitRequest, submitDetail, offices, refresh } = usePhoneChangeRequests();
   const [field, setField] = useState<ChangeField | null>(null);
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
@@ -37,8 +36,9 @@ export function PersonalDetails() {
   const requestId = useRef(crypto.randomUUID());
   if (!realUser) return null;
   const ownRequests = requests.filter(request => request.userId === realUser.id);
-  const pending = ownRequests.find(request => request.status === 'pending');
-  const latest = ownRequests.sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
+  const outstanding = ownRequests.filter(request => request.status === 'pending');
+  const pending = outstanding.find(request => !request.field || request.field === phoneField);
+  const latest = ownRequests.filter(request => !request.field || request.field === phoneField).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
   const readOnly = Boolean(preview) || dataMode !== 'live';
   const phoneUnavailable = Boolean(pending || loadError || loading || busy);
   const isPhone = field === phoneField;
@@ -70,9 +70,7 @@ export function PersonalDetails() {
       if (isPhone) {
         await submitRequest(requestId.current, proposed);
       } else {
-        await adminApi.createFeedback({ requestId: requestId.current, title: `Request change · ${field}`,
-          category: 'profile-change', description: proposed, pagePath: '/settings' });
-        announceFeedbackUpdate();
+        await submitDetail(requestId.current, field, proposed);
       }
       edit(null);
       if (!isPhone) setNotice('Change requested. Awaiting admin review.');
@@ -88,8 +86,7 @@ export function PersonalDetails() {
       <div><dt>Name</dt><dd>{realUser.displayName}</dd></div>
       <div><dt>Office</dt><dd>{realUser.officeName}</dd></div>
       <div><dt>Email</dt><dd data-email-value>{realUser.email}</dd></div>
-    </dl>
-    <dl className="personal-routing">
+
       <div className="personal-phone"><dt>WhatsApp phone</dt><dd>
         <span className="personal-phone-value">{realUser.phone || "—"}</span>
         {pending && <p className="personal-phone-status" role="status"><strong>Awaiting admin approval</strong><span>{pending.requestedPhone}</span></p>}
@@ -98,19 +95,27 @@ export function PersonalDetails() {
       </dd></div>
       {!preview && <WhatsAppRouteDetails key={realUser.id} />}
     </dl>
+    {outstanding.filter(request => request.field && request.field !== phoneField).map(request =>
+      <p className="personal-phone-status" key={request.id}><strong>{request.field} · Pending</strong>
+        <span data-preserve-case>{request.currentValue} → {request.requestedValue}</span></p>)}
     {notice && <p className="personal-phone-status" role="status">{notice}</p>}
     {field ? <form className="personal-phone-form" onSubmit={requestChange}>
       <label>Request change
         <select value={field} disabled={submitting || readOnly} onChange={event => edit(event.target.value as ChangeField)}>
-          {fields.map(name => <option key={name} disabled={name === phoneField && phoneUnavailable}>{name}</option>)}
+          {fields.map(name => <option key={name} disabled={name === phoneField ? phoneUnavailable : outstanding.some(r => r.field === name)}>{name}</option>)}
         </select>
       </label>
       <label>New {field}
-        <input key={field} type={isPhone ? 'tel' : field === 'Email' ? 'email' : 'text'}
-          autoComplete={isPhone ? 'tel' : 'off'} required maxLength={160} value={value}
+        {field === 'Office' ? <select aria-label="New Office" required value={value} onChange={event => {
+          setValue(event.target.value); requestId.current = crypto.randomUUID(); setError('');
+        }} disabled={submitting || readOnly}>
+          <option value="">—</option>
+          {offices.filter(name => name !== realUser.officeName).map(name => <option key={name}>{name}</option>)}
+        </select> : <input key={field} type={isPhone ? 'tel' : field === 'Email' ? 'email' : 'text'}
+          autoComplete={isPhone ? 'tel' : 'off'} required maxLength={field === 'Name' ? 120 : 254} value={value}
           disabled={submitting || readOnly || (isPhone && phoneUnavailable)}
           onChange={event => { setValue(event.target.value); setError(''); requestId.current = crypto.randomUUID(); }}
-          onBlur={() => { if (isPhone) setValue(normalizeAccessPhone); }} />
+          onBlur={() => { if (isPhone) setValue(normalizeAccessPhone); }} />}
       </label>
       {error && <p className="personal-phone-error" role="alert">{error}</p>}
       <div className="personal-phone-actions">
@@ -119,10 +124,18 @@ export function PersonalDetails() {
       </div>
     </form> : <>
       <button type="button" className="ui-button" disabled={readOnly || loading}
-        onClick={() => edit(phoneUnavailable ? 'Name' : phoneField)}>Request change</button>
-      {!readOnly && realUser.isActive && realUser.isSpcTrader &&
-        <Suspense fallback={null}><SpeedBoardSetup /></Suspense>}
+        onClick={() => edit(fields.find(name => name === phoneField ? !phoneUnavailable : !outstanding.some(r => r.field === name)) ?? null)}>Request change</button>
     </>}
+  </section>;
+}
+
+export function SpcTools() {
+  const { realUser, preview } = useAccess();
+  const { dataMode } = useTestWorkspace();
+  if (preview || dataMode !== 'live' || !realUser?.isActive || !realUser.isSpcTrader) return null;
+  return <section className="personal-spc" aria-label="SPC Trader">
+    <h2>SPC Trader</h2>
+    <Suspense fallback={null}><SpeedBoardSetup /></Suspense>
   </section>;
 }
 
@@ -144,8 +157,9 @@ export function Preferences() {
         <span>Time zone</span>
         <select aria-label="Time zone" value={override} disabled={!editable}
           onChange={event => chooseTimeZone(event.target.value)}>
-          <option value="">Office · {zoneLabel(office.split('/').at(-1)!)}</option>
-          {timeZones.map(zone => <option key={zone} value={zone}>{zoneLabel(zone)}</option>)}
+          <option value="">Office · {zoneLabel(office)}</option>
+          {[...zoneOffices].map(([name, zone]) => <option key={zone} value={zone}>{name} · {zoneLabel(zone)}</option>)}
+          {override && ![...zoneOffices.values()].includes(override) && <option value={override}>{zoneLabel(override)}</option>}
         </select>
       </label>
     </div>

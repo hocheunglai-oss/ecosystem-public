@@ -11,7 +11,7 @@ const newDraft = (officeId: string): UserDraft => ({ displayName: '', email: '',
 const userDraft = (user: AccessUser): UserDraft => ({ displayName: user.displayName, email: user.email, phone: user.phone ?? '', officeId: user.officeId, isAdmin: user.isAdmin, isSpcTrader: user.isSpcTrader, isManager: user.isManager, isActive: user.isActive });
 const failureMessage = (failure: unknown) => failure instanceof Error ? failure.message : 'Changes could not be saved.';
 
-export default function UsersAccess({ onPendingChange }: { onPendingChange?: (reference: string | null) => void }) {
+export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: string; onPendingChange?: (reference: string | null) => void }) {
   const { user: administrator, preview, refresh, signOut } = useAccess();
   const { refresh: refreshPhoneRequests } = usePhoneChangeRequests();
   const passwordRulesId = useId();
@@ -179,7 +179,7 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
   function phoneRequestReviewed(request: PhoneChangeRequest) {
     if (request.status === 'declined') return;
     // Refresh directory data, while retaining any unsaved editor draft for explicit review.
-    if (selectedRef.current?.id === request.userId) { setConflict(true); setError('Phone details changed. Reload this user before saving.'); }
+    if (selectedRef.current?.id === request.userId) { setConflict(true); setError('Personal details changed. Reload this user before saving.'); }
     void accessRequest<{ users: AccessUser[]; offices: AccessOffice[] }>('users').then(result => {
       setUsers(result.users); setOffices(result.offices);
     }).catch(failure => setError(failureMessage(failure)));
@@ -215,7 +215,7 @@ export default function UsersAccess({ onPendingChange }: { onPendingChange?: (re
     </aside> : null;
 
   return <section className="users-access" aria-label="User Management" aria-busy={busy || loading}>
-    <PhoneChangeRequestQueue disabled={mutationLocked || loading} onReviewed={phoneRequestReviewed} />
+    <PhoneChangeRequestQueue reviewId={reviewId} disabled={mutationLocked || loading} onReviewed={phoneRequestReviewed} />
     <div className="users-access-toolbar">
       <label className="sr-only" htmlFor="access-user-search">Search users</label>
       <input id="access-user-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search users" disabled={locked} />

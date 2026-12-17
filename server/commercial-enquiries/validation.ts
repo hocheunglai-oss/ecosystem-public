@@ -1,4 +1,4 @@
-import { buyerLostReasons, hasEnquiryImo, type BuyerLostReason, type CommercialDeliveryRetry, type CommercialEnquiryDecision, type CommercialEnquiryMutation, type CommercialEnquiryQuery, type EnquiryVesselQuery, type CommercialProduct } from '../../shared/commercialEnquiries.ts';
+import { isBuyerReason, hasEnquiryImo, type CommercialDeliveryRetry, type CommercialEnquiryDecision, type CommercialEnquiryMutation, type CommercialEnquiryQuery, type EnquiryVesselQuery, type CommercialProduct } from '../../shared/commercialEnquiries.ts';
 import { enquiryViscosities, reviewEnquiryEta } from '../../src/lib/parser.ts';
 import { parseProductQuantity } from '../../shared/productQuantity.ts';
 import { supplierPortById } from '../../shared/supplierPorts.ts';
@@ -98,8 +98,8 @@ export function commercialWrite(value: unknown): CommercialEnquiryMutation | Com
   if (!Number.isSafeInteger(v.expectedRevision) || Number(v.expectedRevision) < 1 || Number(v.expectedRevision) > 2147483646) return fail();
   const operation = { dataMode: 'live' as const, requestId: uuid(v.requestId), id: uuid(v.id), expectedRevision: Number(v.expectedRevision) };
   if (action !== 'lost') return { ...operation, action };
-  const lostReason = v.lostReason as BuyerLostReason;
-  if (!buyerLostReasons.includes(lostReason)) return fail();
+  const lostReason = v.lostReason;
+  if (!isBuyerReason(lostReason)) return fail();
   return { ...operation, action, lostReason };
 }
 

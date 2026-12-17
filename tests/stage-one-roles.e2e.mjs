@@ -210,6 +210,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           if (role==='spc-trader') {
             await expect(speedBoard(privateDetails)).toBeVisible();
             await expect(speedBoard(privateDetails)).toHaveAttribute('href','/api/access/spc-speed-board');
+            await expect(speedBoard(privateDetails)).toHaveAttribute('target','_blank');
             await shot('spc-speed-board');
           } else {
             await expect(speedBoard(privateDetails)).toHaveCount(0);

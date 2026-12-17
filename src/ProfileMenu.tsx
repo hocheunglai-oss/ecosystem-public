@@ -118,7 +118,7 @@ export function PersonalDetails() {
       <button type="button" className="ui-button" disabled={readOnly || loading}
         onClick={() => edit(phoneUnavailable ? 'Name' : phoneField)}>Request change</button>
       {!readOnly && realUser.isActive && realUser.isSpcTrader &&
-        <a className="ui-button" href={spcSpeedBoardInstallPath}>Speed Board for Chrome</a>}
+        <a className="ui-button" href={spcSpeedBoardInstallPath} target="_blank" rel="noopener noreferrer">Speed Board for Chrome</a>}
     </div>}
   </section>;
 }

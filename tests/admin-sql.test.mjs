@@ -121,6 +121,30 @@ test('administration SQL against isolated native PostgreSQL',async t=>{
   assert.equal(JSON.parse(await decide(0,phone,'decline')).status,'declined');
   assert.equal((await call(0,'eco_list_profile_requests')).requests.length,0);
  });
+ await t.test('Auth may write review metadata and confirmed email in either order within one transaction',async()=>{
+  for(const metadataFirst of [true,false]){
+   await seed();
+   const id=randomUUID(),member=lit(ids[1]);
+   const r=JSON.parse(await as(1,`select public.eco_request_profile_change('${id}','Email','changed@example.test')`));
+   const approve=()=>as(0,`select public.eco_review_profile_change('${id}','approve')`);
+   const metadata=`update auth.users set raw_app_meta_data=jsonb_build_object('eco_email_review','${id}') where id=${member}`;
+   const address=`update auth.users set email='changed@example.test' where id=${member}`;
+   const split=(update)=>`begin;${metadataFirst?metadata:update};${metadataFirst?update:metadata};commit;`;
+   await assert.rejects(query(split(address)),/no rows/);
+   await query(`update auth.users set email='other@example.test' where id=${member}`);
+   await assert.rejects(approve(),/Stale request/);
+   await query(`update auth.users set email=${lit(r.currentValue)} where id=${member}`);
+   assert.equal(JSON.parse(await approve()).emailApproval,true);
+   await assert.rejects(query(split(address.replace('changed@','wrong@'))),/no rows/);
+   await assert.rejects(query(metadata),/no rows/);
+   assert.equal(await query(`select email from auth.users where id=${member}`),r.currentValue);
+   assert.equal(await query(`select status from eco_private.profile_requests where id='${id}'`),'pending');
+   await query(split(address));
+   assert.equal(JSON.parse(await approve()).status,'approved');
+   assert.equal(await query(`select email from eco_private.users where id=${member}`),r.requestedValue);
+   assert.equal(await query(`select count(*) from eco_private.administration_events where action='profile-change-approved' and target_id='${id}'`),'1');
+  }
+ });
  await t.test('one active buyer list for traders, guarded revision control for admins',async()=>{
   await seed();
   const list=await call(0,'eco_buyer_loss_reasons');

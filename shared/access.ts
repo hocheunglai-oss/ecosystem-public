@@ -70,6 +70,9 @@ export interface RolePreview { role: PreviewRole; officeId: string; officeName: 
 export interface PreviewInput { role: PreviewRole; officeId: string }
 export interface AccessSession { user: AccessUser; effectiveUser: AccessUser; preview: RolePreview | null }
 
+export const profileFields = ['Name', 'Office', 'Email', 'SPC WhatsApp group'] as const;
+export type ProfileField = typeof profileFields[number];
+export type ProfileChangeInput = {requestId: string; field: ProfileField; value: string};
 export type PhoneChangeStatus = 'pending' | 'approved' | 'declined' | 'superseded';
 export interface PhoneChangeRequest {
   id: string;
@@ -77,8 +80,11 @@ export interface PhoneChangeRequest {
   displayName: string;
   email: string;
   officeName: string;
-  currentPhone: string;
-  requestedPhone: string;
+  field?: ProfileField | 'WhatsApp phone';
+  currentValue?: string;
+  requestedValue?: string;
+  currentPhone?: string;
+  requestedPhone?: string;
   status: PhoneChangeStatus;
   requestedAt: string;
   reviewedAt: string | null;

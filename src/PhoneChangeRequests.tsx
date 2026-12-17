@@ -1,11 +1,13 @@
 import { useTimeZone } from './displayPreferences';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { PhoneChangeRequest } from '../shared/access';
+import type { PhoneChangeRequest, ProfileField } from '../shared/access';
 import { accessRequest, useAccess } from './auth';
 import './phone-change-requests.css';
 
 type PhoneRequestsContext = {
   requests: PhoneChangeRequest[];
+  offices: string[];
+  submitDetail(requestId: string, field: ProfileField, value: string): Promise<PhoneChangeRequest>;
   pendingRequests: PhoneChangeRequest[];
   pendingCount: number;
   loading: boolean;
@@ -16,12 +18,13 @@ type PhoneRequestsContext = {
   reviewRequest(id: string, decision: 'approve' | 'decline'): Promise<PhoneChangeRequest>;
 };
 const Context = createContext<PhoneRequestsContext | null>(null);
-const message = (error: unknown) => error instanceof Error ? error.message : 'Phone requests could not be loaded.';
+const message = (error: unknown) => error instanceof Error ? error.message : 'Requests could not be loaded.';
 
 /** A single authenticated feed serves Personal Details, Users & Access and the notification bell. */
 export function PhoneChangeRequestsProvider({ children }: { children: ReactNode }) {
   const access = useAccess();
   const userId = access.realUser?.id;
+  const [offices, setOffices] = useState<string[]>([]);
   const [requests, setRequests] = useState<PhoneChangeRequest[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -35,9 +38,9 @@ export function PhoneChangeRequestsProvider({ children }: { children: ReactNode 
     if (!userId || inFlight.current) return;
     const current = ++generation.current;
     try {
-      const result = await accessRequest<{ requests: PhoneChangeRequest[] }>('phone-requests');
+      const result = await accessRequest<{ requests: PhoneChangeRequest[]; offices?: string[] }>('phone-requests');
       if (current !== generation.current || currentUserId.current !== userId) return;
-      setRequests(result.requests); setError('');
+      setOffices(result.offices ?? []); setRequests(result.requests); setError('');
     } catch (failure) {
       if (current === generation.current && currentUserId.current === userId) setError(message(failure));
     } finally {
@@ -46,7 +49,7 @@ export function PhoneChangeRequestsProvider({ children }: { children: ReactNode 
   }, [userId]);
 
   useEffect(() => {
-    ++generation.current; setRequests([]); setError(''); setLoading(Boolean(userId));
+    ++generation.current; setRequests([]); setOffices([]); setError(''); setLoading(Boolean(userId));
     if (!userId) return;
     void refresh();
     const check = () => { if (!document.hidden) void refresh(); };
@@ -85,6 +88,7 @@ export function PhoneChangeRequestsProvider({ children }: { children: ReactNode 
   const pendingRequests = access.user?.isAdmin && !access.preview
     ? requests.filter(request => request.status === 'pending').sort((a, b) => a.requestedAt.localeCompare(b.requestedAt)) : [];
   return <Context.Provider value={{ requests, pendingRequests, pendingCount: pendingRequests.length, loading, error, busy, refresh,
+    offices, submitDetail: (requestId, field, value) => mutate('profile-requests', { requestId, field, value }),
     submitRequest: (requestId, phone) => mutate('phone-requests', { requestId, phone }),
     reviewRequest: (id, decision) => mutate('phone-requests/review', { id, decision }),
   }}>{children}</Context.Provider>;
@@ -100,7 +104,8 @@ function requestedTime(date: string, timeZone: string) {
   return new Date(date).toLocaleString('en-GB', { timeZone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
-export function PhoneChangeRequestQueue({ compact = false, disabled = false, onReviewed }: {
+export function PhoneChangeRequestQueue({ compact = false, disabled = false, onReviewed, reviewId }: {
+  reviewId?: string;
   compact?: boolean; disabled?: boolean; onReviewed?: (request: PhoneChangeRequest) => void;
 }) {
   const access = useAccess();
@@ -109,25 +114,30 @@ export function PhoneChangeRequestQueue({ compact = false, disabled = false, onR
   const [reviewError, setReviewError] = useState('');
   const [notice, setNotice] = useState('');
   if (!access.user?.isAdmin || access.preview) return null;
-  if (!pendingRequests.length && !error && !reviewError && !notice && !loading) return null;
+  const target = pendingRequests.find(request => request.id === reviewId);
+  const list = target ? [target, ...pendingRequests.filter(request => request !== target)] : pendingRequests;
+  if (!reviewId && !pendingRequests.length && !error && !reviewError && !notice && !loading) return null;
   async function review(request: PhoneChangeRequest, decision: 'approve' | 'decline') {
     setReviewError(''); setNotice('');
     try {
       const result = await reviewRequest(request.id, decision);
-      setNotice(result.status === 'approved' ? 'Phone number updated.' : result.status === 'declined' ? 'Phone change declined.' : 'Request no longer pending.');
+      setNotice(result.status === 'approved' ? 'Change approved.' : result.status === 'declined' ? 'Change declined.' : 'Request no longer pending.');
       onReviewed?.(result);
     } catch (failure) { setReviewError(message(failure)); }
   }
-  return <section className={`phone-requests${compact ? ' phone-requests--compact' : ''}`} aria-label="Phone change requests" aria-busy={busy || loading}>
-    <header><h3>Phone change requests{pendingRequests.length > 0 ? ` (${pendingRequests.length})` : ''}</h3></header>
+  return <section className={`phone-requests${compact ? ' phone-requests--compact' : ''}`} aria-label="Personal detail requests" aria-busy={busy || loading}>
+    <header><h3>Personal detail requests{pendingRequests.length > 0 ? ` (${pendingRequests.length})` : ''}</h3></header>
     {(reviewError || error) && <div className="phone-request-message is-error" role="alert"><p>{reviewError || error}</p>
       <button type="button" className="ui-button" disabled={busy} onClick={() => { setReviewError(''); void refresh(); }}>Refresh</button></div>}
     {notice && <p className="phone-request-message" role="status">{notice}</p>}
     {loading && !pendingRequests.length && <p className="phone-request-message" role="status">Loading requests…</p>}
-    <div className="phone-request-list">{pendingRequests.map(request => <article key={request.id} className="phone-request" aria-label={`Phone change for ${request.displayName}`}>
+    {reviewId && !target && !loading && !notice && !error && <p role="status">Request no longer pending.</p>}
+    <div className="phone-request-list">{list.map(request => <article key={request.id} className="phone-request" aria-current={request === target || undefined} aria-label={`${request.field ?? "WhatsApp phone"} change for ${request.displayName}`}>
       <div className="phone-request-person"><strong>{request.displayName}</strong><span>{request.officeName}</span></div>
       {!compact && <span className="phone-request-email" data-email-value>{request.email}</span>}
-      <dl><div><dt>Current number</dt><dd>{request.currentPhone || '—'}</dd></div><div><dt>Requested number</dt><dd>{request.requestedPhone}</dd></div></dl>
+      <strong>{request.field ?? 'WhatsApp phone'}</strong>
+      <dl><div><dt>From</dt><dd data-preserve-case>{request.currentValue || request.currentPhone || '—'}</dd></div>
+        <div><dt>To</dt><dd data-preserve-case><strong>{request.requestedValue || request.requestedPhone}</strong></dd></div></dl>
       <div className="phone-request-footer"><time dateTime={request.requestedAt}>{requestedTime(request.requestedAt, timeZone)}</time>
         <div className="phone-request-actions"><button type="button" className="ui-button" disabled={busy || disabled} onClick={() => void review(request, 'decline')}>Decline</button>
           <button type="button" className="ui-button ui-button--primary" disabled={busy || disabled} onClick={() => void review(request, 'approve')}>Approve</button></div>

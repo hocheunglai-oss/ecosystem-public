@@ -102,3 +102,19 @@ test('monitor never leaks the secret or database errors and rejects large bodies
   assert.ok(!(await result.text()).includes(secret));
   assert.equal((await handleMonitorEvidence(request({ data: 'a'.repeat(2100) }), secret, async () => {}, now)).status, 413);
 });
+
+test('worker readiness, actual mail acceptance and downtime are distinct and expire', () => {
+  const entries: MonitorEvidenceRecord[] = [
+    monitor({source:'fcuno-watchdog'}),
+    monitor({kind:'error-alerting',source:'watchdog-ready'}),
+  ];
+  const check = (time:number) => operationalChecks(monitoringEvidence(entries, time), time).find(x=>x.id==='error-alerting')!;
+  assert.equal(check(now).status,'healthy');
+  assert.match(check(now).detail,/NO ALERT SENT/);
+  entries[1]=monitor({kind:'error-alerting',source:'watchdog-accepted'});
+  assert.match(check(now).detail,/ACCEPTED/);
+  entries[1]=monitor({kind:'error-alerting',source:'watchdog-unavailable',status:'unavailable'});
+  assert.equal(check(now).status,'unavailable');
+  assert.equal(check(now+70*60_000).status,'unknown');
+  assert.equal(monitoringEvidence(entries,now).find(x=>x.id==='external-availability')?.source,'FCUNO WATCHDOG');
+});

@@ -1,4 +1,4 @@
-import { buyerLostReasons, deliveryStates } from '../../shared/commercialEnquiries';
+import { isBuyerReason, deliveryStates } from '../../shared/commercialEnquiries';
 import type {
   EmailBatchRow, EmailBatchWrite,
   CommercialDeliveryRetry, CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquiryMutationResult,
@@ -20,7 +20,7 @@ function summary(value: unknown, owner: string): CommercialEnquirySummary {
     || !Number.isSafeInteger(value.revision) || Number(value.revision) < 1
     || !['draft', 'confirmed'].includes(String(value.status))
     || value.outcome !== undefined && !['postponed', 'lost', 'cancelled'].includes(String(value.outcome))
-    || value.outcome === 'lost' && !buyerLostReasons.some(reason => reason === value.lostReason)
+    || value.outcome === 'lost' && !isBuyerReason(value.lostReason)
     || !strings(value, ['reference', 'ownerName', 'vessel', 'imo', 'eta', 'createdAt', 'updatedAt'])
     || !Array.isArray(value.products) || value.products.some(item => !record(item) || !['HSFO', 'VLSFO', 'LSMGO'].includes(String(item.grade)) || typeof item.quantityText !== 'string')
     || value.port !== null && !strings(value.port, ['id', 'countryCode', 'countryName', 'portName'])

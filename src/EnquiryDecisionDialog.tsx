@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { buyerLostReasons, type BuyerLostReason, type CommercialEnquiry, type CommercialEnquiryDecision, type CommercialEnquirySummary } from '../shared/commercialEnquiries';
+import { useEffect, useState } from 'react';
+import { adminRequest } from './lib/adminApi';
+import type { BuyerDirectory } from './lib/lostReasons';
+import { type BuyerLostReason, type CommercialEnquiry, type CommercialEnquiryDecision, type CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { useSubmission } from './FixtureDialogs';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 import { Field, Modal } from './ui';
@@ -13,6 +15,15 @@ export function EnquiryDecisionDialog({ enquiry, action, onClose, onSaved }: {
   const [reason, setReason] = useState<BuyerLostReason | ''>('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [reasons, setReasons] = useState<string[]>([]);
+  useEffect(() => {
+    if (action !== 'lost') return;
+    const controller = new AbortController();
+    adminRequest<BuyerDirectory>('lost-reasons', undefined, controller.signal)
+      .then(data => setReasons(data.reasons.filter(r => r.active).map(r => r.label)))
+      .catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
+  }, [action]);
   const submission = useSubmission();
   const reviewDelivery = action === 'confirm-not-sent';
   const label = reviewDelivery ? 'REVIEW DELIVERY' : action === 'cancel' ? 'CANCEL ENQUIRY' : action === 'postpone' ? 'POSTPONE ENQUIRY' : 'LOST ENQUIRY';
@@ -36,9 +47,9 @@ export function EnquiryDecisionDialog({ enquiry, action, onClose, onSaved }: {
       <h3>{enquiry.vessel || 'ENQUIRY'}</h3>
       {reviewDelivery && <p>CHECK THE ORIGINAL WHATSAPP GROUP FOR THE MESSAGE AND ANY UNSENT DRAFT BEFORE CONFIRMING.</p>}
       {action === 'lost' && <Field label="LOST REASON">
-        <select required value={reason} disabled={busy} onChange={event => setReason(event.target.value as BuyerLostReason)}>
+        <select required value={reason} disabled={busy || !reasons.length} onChange={event => setReason(event.target.value as BuyerLostReason)}>
           <option value="">SELECT LOST REASON</option>
-          {buyerLostReasons.map(value => <option key={value} value={value}>{value}</option>)}
+          {reasons.map(value => <option key={value} value={value}>{value}</option>)}
         </select>
       </Field>}
       {error && <p role="alert">{error}</p>}

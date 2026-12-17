@@ -47,6 +47,7 @@ function fixture() {
     await serveFeedbackDelivery(req, res, settings, () => async (name, params) => {
       calls.push([name, params]);
       if (name === 'eco_claim_feedback_mail') return job;
+      if (name === 'eco_claim_profile_mail') return {...job,kind:'profile'};
       return job.claim === params.p_claim;
     }, async token => { if (token !== 'worker') throw Error(); });
     return { status: res.statusCode, result: JSON.parse(output) };
@@ -79,4 +80,17 @@ test('only the current claim can be acknowledged, and receipts contain no feedba
   assert.deepEqual(calls, [['eco_claim_feedback_mail', {}],
     ['eco_finish_feedback_mail', {p_id:job.id,p_claim:job.claim,p_outcome:'accepted'}]]);
   assert.deepEqual(await post({...finish,claim:randomUUID()}), {status:409,result:{}});
+});
+
+test('only the upgraded worker receives profile requests and can report bounded observations', async () => {
+  const {post,calls}=fixture();
+  const headers={'x-eco-notice-version':'2'};
+  assert.equal((await post({action:'claim'}, {}, headers)).result.job.kind,'profile');
+  const probe={action:'monitor',home:true,session:false,status:'ready'};
+  assert.equal((await post(probe)).status,200);
+  assert.deepEqual(calls,[['eco_claim_profile_mail',{}],['eco_report_watchdog',{p_availability:'degraded',p_mail:'ready'}]]);
+  assert.equal((await post({...probe,status:'healthy'})).status,400);
+  assert.equal((await post({...probe,home:'true'})).status,400);
+  assert.equal((await post(probe,{}, {authorization:'Bearer other'})).status,401);
+  assert.equal(calls.length,2);
 });

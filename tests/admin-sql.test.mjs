@@ -39,7 +39,7 @@ test('administration SQL against isolated native PostgreSQL',async t=>{
  await query("insert into eco_private.offices values('hk','Hong Kong'),('sg','Singapore')");
  await t.test('tables and helper functions are denied to browser roles; anonymous RPC denied',async()=>{
   await seed();
-  for(const table of ['feedback','import_jobs','administration_events','administration_requests','feedback_contributions','operational_evidence']){
+  for(const table of ['feedback','import_jobs','administration_events','administration_requests','feedback_contributions','operational_evidence','watchdog_status','profile_requests','buyer_loss_settings']){
    await assert.rejects(as(1,`select * from eco_private.${table}`),/permission denied/);
    assert.equal(await query(`select relrowsecurity::text from pg_class where oid='eco_private.${table}'::regclass`),'true');
   }
@@ -48,7 +48,7 @@ test('administration SQL against isolated native PostgreSQL',async t=>{
   await assert.rejects(as(0,`select public.eco_record_monitor_evidence('{}')`),/permission denied/);
  });
  await t.test('shared UI/API options match the applied database contract on every upgrade',async()=>{
-  for(const [table,field,values] of [['feedback','category',feedbackCategories],['feedback','status',[...feedbackStatuses,'closed']],['feedback','priority',['low','normal','high']],['import_jobs','kind',importKinds],['import_jobs','status',importStatuses]]){
+  for(const [table,field,values] of [['feedback','category',[...feedbackCategories,'profile-change']],['feedback','status',[...feedbackStatuses,'closed']],['feedback','priority',['low','normal','high']],['import_jobs','kind',importKinds],['import_jobs','status',importStatuses]]){
    const definition=await query(`select pg_get_constraintdef(oid) from pg_constraint where conrelid='eco_private.${table}'::regclass and conname='${table}_${field}_check'`);
    const stored=[...definition.matchAll(/'([a-z-]+)'::text/g)].map(match=>match[1]);assert.deepEqual(stored.sort(),[...values].sort(),`${table}.${field} differs from shared contract`);
   }
@@ -79,15 +79,68 @@ test('administration SQL against isolated native PostgreSQL',async t=>{
   assert.equal((await call(0,'eco_list_feedback',queryPage())).items.length,2);assert.equal((await call(0,'eco_list_feedback',queryPage({scope:'mine'}))).items.length,0);
   assert.equal((await call(1,'eco_list_feedback',queryPage({search:'not found'}))).items.length,0);
  });
- await t.test('profile requests are private, visible to administrators and never credit or change the account',async()=>{
+ await t.test('profile reviews are separate, permission checked, idempotent and bound to the current value',async()=>{
   await seed();
-  const input=feedback({title:'Request change · Name',description:'Requested name',category:'profile-change'});
-  const item=await call(1,'eco_create_feedback',input);
+  await assert.rejects(call(1,'eco_create_feedback',feedback({title:'Request change · Name',category:'profile-change'})),/Invalid input/);
+  const id=randomUUID(),create=(field,value,key=id)=>as(1,`select public.eco_request_profile_change(${lit(key)},${lit(field)},${lit(value)})`);
+  const decide=(actor,id,decision='approve')=>as(actor,`select public.eco_review_profile_change(${lit(id)},${lit(decision)})`);
+  await assert.rejects(create('is_admin','yes'),/Invalid input/);
+  await assert.rejects(create('Office','Missing'),/Invalid office/);
+  const item=JSON.parse(await create('Name','Requested name'));
+  assert.equal(item.currentValue,'Person');assert.equal(item.requestedValue,'Requested name');
+  assert.deepEqual(JSON.parse(await create('Name','Requested name')),item);
+  await assert.rejects(create('Name','Other',randomUUID()),/Request pending/);
+  for(const i of [0,1,2])assert.equal((await call(i,'eco_list_profile_requests')).requests.length,i===2?0:1);
+  assert.equal((await call(0,'eco_list_feedback',queryPage())).items.length,0);
   assert.equal((await call(1,'eco_feedback_contributions')).count,0);
-  assert.equal((await call(2,'eco_list_feedback',queryPage())).items.length,0);
-  assert.equal((await call(0,'eco_list_feedback',queryPage())).items[0].id,item.id);
+  await assert.rejects(decide(1,id),/Forbidden/);
   assert.equal(await query('select distinct display_name from eco_private.users'),'Person');
-  await assert.rejects(call(1,'eco_create_feedback',{...input,title:'Grant access'}),/Invalid input/);
+  await assert.rejects(as(0,'select public.eco_claim_profile_mail()'),/permission denied/);
+  await query(`insert into eco_private.owner_capabilities(owner_id) values(${lit(ids[0])})`);
+  const claim=()=>query('set role service_role;select public.eco_claim_profile_mail()');
+  const job=JSON.parse(await claim());assert.equal(job.recipient,'person0@example.test'); assert.equal(job.before,'Person');assert.equal(job.after,item.requestedValue);
+  assert.equal(await claim(),'');
+  assert.equal(await query(`set role service_role;select public.eco_finish_profile_mail('${id}','${job.claim}','accepted')`),'t');
+  assert.equal(JSON.parse(await decide(0,id)).status,'approved');
+  assert.equal(JSON.parse(await decide(0,id)).status,'approved');
+  assert.equal(await query(`select display_name from eco_private.users where id='${ids[1]}'`),'Requested name');
+  const audit=await call(0,'eco_list_audit',queryPage({search:'Requested name'}));
+  assert.ok(audit.items.some(x=>x.action==='profile-change-approved'&&x.targetName==='Requested name'));
+  const next=JSON.parse(await create('Office','Singapore',randomUUID()));
+  await query(`update eco_private.users set office_id='sg' where id='${ids[1]}'`);
+  assert.equal(JSON.parse(await decide(0,next.id)).status,'superseded');
+  const email=JSON.parse(await create('Email','new@example.test',randomUUID()));
+  const update=`update auth.users set email='new@example.test',raw_app_meta_data=jsonb_build_object('eco_email_review','${email.id}') where id='${ids[1]}'`;
+  await assert.rejects(query(update),/no rows/);
+  assert.equal(JSON.parse(await decide(0,email.id)).emailApproval,true);
+  await query(update);
+  assert.equal(JSON.parse(await decide(0,email.id)).status,'approved');
+  assert.equal(await query(`select email from eco_private.users where id='${ids[1]}'`),'new@example.test');
+  const phone=randomUUID();await as(1,`select public.eco_request_phone_change('${phone}','+6591815902')`);
+  assert.equal((await call(0,'eco_list_profile_requests')).requests[0].requestedValue,'+6591815902');
+  assert.equal(JSON.parse(await decide(0,phone,'decline')).status,'declined');
+  assert.equal((await call(0,'eco_list_profile_requests')).requests.length,0);
+ });
+ await t.test('one active buyer list for traders, guarded revision control for admins',async()=>{
+  await seed();
+  const list=await call(0,'eco_buyer_loss_reasons');
+  assert.equal(list.reasons[0].label,'MINIMUM MARGIN');assert.equal(list.reasons.length,8);
+  list.reasons[0].active=false;
+  await assert.rejects(call(1,'eco_save_buyer_loss_reasons',list),/Forbidden/);
+  await call(0,'eco_save_buyer_loss_reasons',list);
+  assert.equal((await call(1,'eco_buyer_loss_reasons')).reasons.length,7);
+  assert.equal((await call(0,'eco_buyer_loss_reasons')).reasons.length,8);
+  await assert.rejects(call(0,'eco_save_buyer_loss_reasons',list),/Reasons changed/);
+ });
+ await t.test('only the service can report probe and mail readiness, both expire independently of the database check',async()=>{
+  await seed();
+  const sql="select public.eco_report_watchdog('degraded','ready')";
+  await assert.rejects(as(0,sql),/permission denied/);
+  await query('set role service_role;'+sql);
+  const {items}=await call(0,'eco_admin_evidence');
+  assert.equal(items.find(x=>x.source==='fcuno-watchdog').status,'degraded');
+  assert.equal(items.find(x=>x.source==='watchdog-ready').status,'healthy');
+  await query('truncate eco_private.watchdog_status');
  });
  await t.test('only admins can retire feedback, once, with audit and contribution history intact',async()=>{
   await seed();

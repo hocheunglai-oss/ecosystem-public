@@ -475,14 +475,14 @@ await scenario('Lost Record preserve the reason without increasing monthly perfo
   await closeWorkspace(page);
   dialog = await openWorkspace(page, 'Trading', 'Lost Records');
   await dialog.getByRole('row').filter({ hasText: 'DELTA EXPLORER' }).getByRole('button', { name: 'LOST', exact: true }).click();
-  await workspace(page, 'LOST').getByRole('combobox', { name: 'Reason', exact: true }).selectOption({ label: 'SUPPLIER LATE RESPONSE' });
+  await workspace(page, 'LOST').getByRole('combobox', { name: 'Reason', exact: true }).selectOption({ label: 'CREDIT OR PAYMENT TERMS' });
   await workspace(page, 'LOST').getByLabel('Group note', { exact: true }).fill('Vessel changed delivery timing; keep the window in the shared handover.');
   await workspace(page, 'LOST').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Close dialog', exact: true })).toHaveCount(0);
   const after = await snapshot(page);
   assert.deepEqual(stats(after), stats(before));
   assert.equal(after.companies.find(item => item.id === 'company-delta-horizon').exposure, before.companies.find(item => item.id === 'company-delta-horizon').exposure);
-  assert.equal(after.outcomes.find(item => item.enquiryId === enquiryId).reason, 'SUPPLIER LATE RESPONSE');
+  assert.equal(after.outcomes.find(item => item.enquiryId === enquiryId).reason, 'CREDIT OR PAYMENT TERMS');
   assert.match(after.outcomes.find(item => item.enquiryId === enquiryId).groupNote, /^Vessel changed/);
   await expect(dialog.getByRole('row').filter({ hasText: 'DELTA EXPLORER' })).toContainText('Vessel changed delivery timing');
 });

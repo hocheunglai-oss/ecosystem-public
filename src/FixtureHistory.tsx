@@ -36,7 +36,7 @@ function FixtureRow({ item, supplier, buyer, onEdit, onStem }: {
   item: FixtureHistoryItem | FixtureImportHold; supplier?: FixtureTraderFilter; buyer?: FixtureTraderFilter; onEdit?: () => void;
 }) {
   const number = (value?: string | null) => <td className="record-sheet__number">{value ?? '—'}</td>;
-  const status = item.deleted ? 'DELETED' : item.cancelled ? 'CANCELLED' : item.status === 'pending' ? 'PENDING' : '';
+  const status = item.cancelled ? 'CANCELLED' : item.status === 'pending' ? 'PENDING' : '';
   const hold = 'reviewHold' in item ? item.reviewHold : undefined;
   const missingPrice = 'missingBuyPrice' in item && item.missingBuyPrice;
   const vesselClass = hold || missingPrice ? 'fixture-vessel fixture-review-vessel' : 'fixture-vessel';
@@ -91,7 +91,7 @@ function TraderFilters({ column, options, value, onChange, onClose }: {
   </div>;
 }
 
-export function HistoryTable({ visible, deleted = false }: { visible: boolean; deleted?: boolean }) {
+export function HistoryTable({ visible }: { visible: boolean }) {
   const { user } = useAccess();
   const [stem, setStem] = useState<FixtureHistoryItem>();
   const grid = useRef<HTMLDivElement>(null);
@@ -109,7 +109,6 @@ export function HistoryTable({ visible, deleted = false }: { visible: boolean; d
     ...(filter.supplier.trader && { supplierTrader: filter.supplier.trader }),
     ...(filter.buyer.office && { buyerOffice: filter.buyer.office }),
     ...(filter.buyer.trader && { buyerTrader: filter.buyer.trader }),
-    ...(deleted && { deleted: '1' }),
     ...(filter.missing && { missing: '1' }),
   }).toString();
   const requestKey = query + '#' + attempt;
@@ -164,7 +163,7 @@ export function HistoryTable({ visible, deleted = false }: { visible: boolean; d
   const first = filter.page * fixtureHistoryPageSize + 1;
   const last = first + (data?.items.length ?? 0) - 1;
   function changed(action: string) {
-    if ((action === 'delete' || action === 'restore') && filter.page && data?.items.length === 1) {
+    if (action === 'delete' && filter.page && data?.items.length === 1) {
       setFilter(current => ({ ...current, page: current.page - 1 }));
     }
     setAttempt(value => value + 1);
@@ -189,7 +188,7 @@ export function HistoryTable({ visible, deleted = false }: { visible: boolean; d
           setFilter(current => ({ ...current, month, page: 0 }));
         }}><option value={0}>ALL MONTHS</option>{months.map((label, i) => <option key={label} value={i + 1}>{label}</option>)}</select>
         <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={() => setAttempt(value => value + 1)}>REFRESH</button>
-        {user?.isAdmin && !deleted && <button type="button" className="ui-button ui-button--secondary" aria-pressed={filter.missing} onClick={() => {
+        {user?.isAdmin && <button type="button" className="ui-button ui-button--secondary" aria-pressed={filter.missing} onClick={() => {
           setTraderFilter(undefined);
           setSearch('');
           setFilter(current => ({ ...emptyFilters, missing: !current.missing }));

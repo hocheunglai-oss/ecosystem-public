@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { createServerClient, parseCookieHeader, serializeCookieHeader } from '@supabase/ssr';
 import { createClient, isAuthSessionMissingError } from '@supabase/supabase-js';
-import type { AccessOffice, AccessUser, UserAccessUpdate, UserAccessCreate, UserPasswordReset, UserAccessDelete, RolePreview, PreviewInput, PhoneChangeRequest, PhoneChangeInput, PhoneChangeReview } from '../../shared/access.ts';
+import type { AccessOffice, AccessUser, UserAccessUpdate, UserAccessCreate, UserPasswordReset, UserAccessDelete, RolePreview, PreviewInput, PhoneChangeRequest, ProfileChangeInput, PhoneChangeInput, PhoneChangeReview } from '../../shared/access.ts';
 import type { FixtureHistoryPage, FixtureHistoryQuery } from '../../shared/fixtureHistory.ts';
 import type { PortFixtureQuery, PortFixtureReports } from '../../shared/portFixtureReports.ts';
 import type { AuthConfig } from './config.ts';
@@ -28,6 +28,7 @@ export interface AuthGateway {
   resetUserPassword(actor: AccessUser, input: UserPasswordReset): Promise<AccessUser>;
   deleteUser(actor: AccessUser, input: UserAccessDelete): Promise<{deletedUserId: string}>;
   listPhoneRequests(): Promise<{requests: PhoneChangeRequest[]}>;
+  requestProfileChange(input: ProfileChangeInput): Promise<PhoneChangeRequest>;
   requestPhoneChange(input: PhoneChangeInput): Promise<PhoneChangeRequest>;
   reviewPhoneChange(input: PhoneChangeReview): Promise<PhoneChangeRequest>;
   activate(tokenHash: string, password: string, type: 'invite' | 'recovery'): Promise<void>;
@@ -64,7 +65,8 @@ export function createAuthGateway(request: Request, config: AuthConfig): AuthGat
     if (error) {
       if (error.code === '28000') throw new ApiError(401, 'Sign in again.');
       if (error.code === '42501') throw new ApiError(403, 'Access denied.');
-      if (error.code === 'PT409') throw new ApiError(409, name.includes('phone') ? 'This phone request changed or another request is pending. Refresh and try again.' : 'This user changed. Reload and try again.');
+      if (error.code === 'PT409') throw new ApiError(409, name.includes('phone') || name.includes('profile') ? 'This request changed or another request is pending. Refresh and try again.' : 'This user changed. Reload and try again.');
+      if (error.code === '22023' && name.includes('profile')) throw new ApiError(400, 'Check the requested change.');
       if (error.code === '22023' && name.includes('phone')) throw new ApiError(400, 'Enter a different valid international phone number.');
       if (error.code === '22023' || error.code === '23505') throw new ApiError(400, 'Invalid or duplicate user information.');
       if (error.code === '23514') throw new ApiError(400, 'This change would remove administrator access.');
@@ -249,9 +251,24 @@ export function createAuthGateway(request: Request, config: AuthConfig): AuthGat
     listFixtureHistory: query => rpc('eco_list_fixture_register', { p_query: query }),
     readPortFixtures: query => rpc('eco_read_port_fixtures', { p_mode: query.view, p_port_id: query.portId, p_search: query.search, p_page: query.page }),
     listUsers: () => rpc('eco_list_users'),
-    listPhoneRequests: () => rpc('eco_list_phone_requests'),
+    listPhoneRequests: () => rpc('eco_list_profile_requests'),
+    requestProfileChange: input => rpc('eco_request_profile_change', {p_id:input.requestId,p_field:input.field,p_value:input.value}),
     requestPhoneChange: input => rpc('eco_request_phone_change', {p_request_id: input.requestId, p_phone: input.phone}),
-    reviewPhoneChange: input => rpc('eco_review_phone_change', {p_request_id: input.id, p_decision: input.decision}),
+    async reviewPhoneChange(input) {
+      const review = () => rpc<PhoneChangeRequest & {emailApproval?: boolean}>('eco_review_profile_change',
+        { p_id: input.id, p_decision: input.decision });
+      const request = await review();
+      if (request.emailApproval !== true) return request;
+      if (request.id !== input.id || input.decision !== 'approve' || request.field !== 'Email' || !request.requestedValue)
+        throw new ApiError(409, 'Request changed. Refresh and try again.');
+      const { error } = await admin.auth.admin.updateUserById(request.userId, {
+        email: request.requestedValue, email_confirm: true, app_metadata: { eco_email_review: request.id },
+      });
+      if (error) throw new ApiError(409, 'Email change could not be confirmed. Refresh and check the request.');
+      const result = await review();
+      if (result.status !== 'approved') throw new ApiError(409, 'Email change could not be confirmed.');
+      return result;
+    },
     updateUser: input => rpc('eco_update_user', { p_update: input }),
     createUser: (actor, input) => administratorOperation(actor, input, 'create-user'),
     resetUserPassword: (actor, input) => administratorOperation(actor, input, 'reset-password'),

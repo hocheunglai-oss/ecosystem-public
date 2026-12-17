@@ -1,6 +1,6 @@
 /** Versioned, shared browser/server contract. Actor identity and timestamps always come from ECO. */
 export const adminContractVersion = 1 as const;
-export const feedbackCategories = ['issue', 'idea', 'data', 'profile-change'] as const;
+export const feedbackCategories = ['issue', 'idea', 'data'] as const;
 export const feedbackStatuses = ['new', 'in-progress', 'resolved'] as const;
 export type FeedbackCategory = typeof feedbackCategories[number];
 export type FeedbackStatus = typeof feedbackStatuses[number];
@@ -19,6 +19,7 @@ export interface AdminListQuery { scope?: 'mine' | 'all'; search?: string; statu
 export interface AuditItem {
   id: string; occurredAt: string; actorId: string | null; actorName: string;
   action: string; targetId: string | null; source: 'access' | 'administration';
+  targetName?: string | null;
   details: Record<string, unknown>;
 }
 export const importKinds = ['document', 'enquiry', 'text', 'link'] as const;

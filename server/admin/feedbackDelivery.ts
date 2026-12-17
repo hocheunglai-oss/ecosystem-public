@@ -52,6 +52,12 @@ async function command(req: Input) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error();
   const input = body as Record<string, unknown>;
   const fields = Object.keys(input).sort().join(',');
+  if (input.action === 'monitor' && fields === 'action,home,session,status' &&
+      typeof input.home === 'boolean' && typeof input.session === 'boolean' &&
+      typeof input.status === 'string' && ['accepted', 'ready', 'unavailable'].includes(input.status)) {
+    return { action: 'monitor', availability: input.home && input.session ? 'healthy'
+      : input.home || input.session ? 'degraded' : 'unavailable', status: input.status } as const;
+  }
   if (input.action === 'claim' && fields === 'action') return { action: 'claim' } as const;
   if (input.action !== 'finish' || fields !== 'action,claim,id,outcome' || typeof input.outcome !== 'string' ||
       !['accepted', 'failed', 'retry', 'unconfirmed'].includes(input.outcome)) throw Error();
@@ -80,10 +86,18 @@ export async function serveFeedbackDelivery(req: Input, res: ServerResponse, env
   try { input = await command(req); } catch { return reply(400); }
   try {
     const rpc = store(authConfig(env));
-    if (input.action === 'claim') return reply(200, { job: await rpc('eco_claim_feedback_mail', {}) });
-    const saved = await rpc('eco_finish_feedback_mail', {
-      p_id: input.id, p_claim: input.claim, p_outcome: input.outcome,
-    });
+    if (input.action === 'monitor') {
+      await rpc('eco_report_watchdog', { p_availability: input.availability, p_mail: input.status });
+      return reply(200);
+    }
+    const supportsProfile = req.headers['x-eco-notice-version'] === '2';
+    if (input.action === 'claim') {
+      const job = supportsProfile ? await rpc('eco_claim_profile_mail', {}) : null;
+      return reply(200, { job: job ?? await rpc('eco_claim_feedback_mail', {}) });
+    }
+    const receipt = { p_id: input.id, p_claim: input.claim, p_outcome: input.outcome };
+    const saved = (supportsProfile && await rpc('eco_finish_profile_mail', receipt) === true)
+      || await rpc('eco_finish_feedback_mail', receipt);
     return reply(saved === true ? 200 : 409);
   } catch { return reply(503); }
 }

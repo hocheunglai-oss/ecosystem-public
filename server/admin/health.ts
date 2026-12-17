@@ -9,7 +9,7 @@ const DAY = 24 * 60 * MINUTE;
 /** A new provider integration registers here and supplies a trusted server evidence adapter. */
 export const operationalCheckRegistry: ReadonlyArray<{ id: OperationalEvidenceId; label: string; maximumAgeMs: number; missing: string }> = [
   { id: 'external-availability', label: 'EXTERNAL AVAILABILITY', maximumAgeMs: 75 * MINUTE, missing: 'NO CURRENT INDEPENDENT MONITOR EVIDENCE CONNECTED.' },
-  { id: 'error-alerting', label: 'ERROR ALERT DELIVERY', maximumAgeMs: DAY, missing: 'ALERT DELIVERY HAS NOT BEEN VERIFIED.' },
+  { id: 'error-alerting', label: 'BACKUP ALERT MONITOR', maximumAgeMs: DAY, missing: 'NO CURRENT ALERT MONITOR CHECK.' },
   { id: 'database-backup', label: 'DATABASE BACKUP', maximumAgeMs: 36 * 60 * MINUTE, missing: 'NO VERIFIED PROVIDER BACKUP EVIDENCE CONNECTED.' },
   { id: 'document-backup', label: 'DOCUMENT BACKUP', maximumAgeMs: 36 * 60 * MINUTE, missing: 'DOCUMENT BACKUP EVIDENCE IS NOT CONNECTED.' },
   { id: 'restore-test', label: 'RECOVERY TEST', maximumAgeMs: 90 * DAY, missing: 'NO VERIFIED RECOVERY EXERCISE RECORDED.' },
@@ -28,7 +28,10 @@ export function operationalChecks(evidence: readonly OperationalEvidence[], now:
     if (!valid) return { id: definition.id, label: definition.label, status: 'unknown', checkedAt: Number.isFinite(observed) ? value.observedAt : null,
       detail: 'EVIDENCE IS STALE OR INCOMPLETE. VERIFY THE CONNECTED CHECK.' };
     return { id: definition.id, label: definition.label, status: value.status, checkedAt: value.observedAt,
-      detail: value.source === 'LOCAL RESTORE' ? 'LOCAL DATABASE AND DOCUMENT RECOVERY VERIFIED.' : 'TRUSTED OPERATIONAL EVIDENCE.',
+      detail: value.source === 'WATCHDOG SMTP' ? 'MONITOR AND MAIL CONNECTION VERIFIED. NO ALERT SENT.'
+        : value.source === 'WATCHDOG ALERT' ? 'MAIL SERVER ACCEPTED THE ALERT.'
+        : value.source === 'WATCHDOG FAILURE' ? 'MONITOR OR MAIL CONNECTION FAILED.'
+        : value.source === 'LOCAL RESTORE' ? 'LOCAL DATABASE AND DOCUMENT RECOVERY VERIFIED.' : 'TRUSTED OPERATIONAL EVIDENCE.',
       metrics: { source: value.source, reference: value.reference, validUntil: value.validUntil } };
   });
 }
@@ -111,11 +114,15 @@ export function monitoringEvidence(items: readonly MonitorEvidenceRecord[], now 
     if (!Number.isFinite(observed) || observed > now + MINUTE || !/^\d{1,30}$/.test(item.checkRun)) return [];
     const source = item.kind === 'external-availability' && item.source === 'github-actions' ? { name: 'GITHUB ACTIONS', ttl: 45 * MINUTE }
       : item.kind === 'external-availability' && item.source === 'supabase-cron' ? { name: 'SUPABASE CRON', ttl: 15 * MINUTE }
+      : item.kind === 'external-availability' && item.source === 'fcuno-watchdog' ? { name: 'FCUNO WATCHDOG', ttl: 70 * MINUTE }
+      : item.kind === 'error-alerting' && item.source === 'watchdog-ready' && item.status === 'healthy' ? { name: 'WATCHDOG SMTP', ttl: 70 * MINUTE }
+      : item.kind === 'error-alerting' && item.source === 'watchdog-accepted' && item.status === 'healthy' ? { name: 'WATCHDOG ALERT', ttl: 70 * MINUTE }
+      : item.kind === 'error-alerting' && item.source === 'watchdog-unavailable' && item.status === 'unavailable' ? { name: 'WATCHDOG FAILURE', ttl: 70 * MINUTE }
       : item.kind === 'restore-test' && item.source === 'local-restore' && item.status === 'healthy' ? { name: 'LOCAL RESTORE', ttl: 90 * DAY } : null;
     return source ? [{ id: item.kind, status: item.status, observedAt: item.observedAt,
       validUntil: new Date(observed + source.ttl).toISOString(), source: source.name, reference: item.checkRun }] : [];
   }).sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
-  return (['external-availability', 'restore-test'] as const).flatMap(id => {
+  return (['external-availability', 'error-alerting', 'restore-test'] as const).flatMap(id => {
     const matches = results.filter(item => item.id === id);
     const result = matches.find(item => Date.parse(item.validUntil) > now) ?? matches[0];
     return result ? [result] : [];

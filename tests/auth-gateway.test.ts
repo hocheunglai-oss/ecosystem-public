@@ -411,17 +411,17 @@ test('phone change gateway uses only authenticated guarded RPCs with narrow payl
   const result={id,userId:'11111111-1111-4111-8111-111111111111',displayName:'Person',email:'person@example.test',officeName:'Hong Kong',currentPhone:'',requestedPhone:'+6591815902',status:'pending',requestedAt:'2026-10-14T08:00:00Z',reviewedAt:null,reviewedBy:null};
   try{
     globalThis.fetch=async(input,init)=>{
-      const name=String(input).split('/').at(-1)!;assert.match(name,/^eco_(list_phone_requests|request_phone_change|review_phone_change)$/);
+      const name=String(input).split('/').at(-1)!;assert.match(name,/^eco_(list_profile_requests|request_phone_change|review_profile_change)$/);
       assert.equal(new Headers(init?.headers).get('apikey'),config.publishableKey);
       calls.push({name,body:JSON.parse(String(init?.body))});
       if(conflict)return Response.json({code:'PT409',message:'Private internal details must not escape'}, {status:409});
-      return Response.json(name==='eco_list_phone_requests'?{requests:[result]}:result);
+      return Response.json(name==='eco_list_profile_requests'?{requests:[result]}:result);
     };
     const gateway=createAuthGateway(new Request(config.origin+'/api/access/phone-requests'),config);
     assert.equal((await gateway.listPhoneRequests()).requests[0].id,id);
     assert.equal((await gateway.requestPhoneChange({requestId:id,phone:'+6591815902'})).id,id);
     assert.equal((await gateway.reviewPhoneChange({id,decision:'approve'})).id,id);
-    assert.deepEqual(calls,[{name:'eco_list_phone_requests',body:{}},{name:'eco_request_phone_change',body:{p_request_id:id,p_phone:'+6591815902'}},{name:'eco_review_phone_change',body:{p_request_id:id,p_decision:'approve'}}]);
+    assert.deepEqual(calls,[{name:'eco_list_profile_requests',body:{}},{name:'eco_request_phone_change',body:{p_request_id:id,p_phone:'+6591815902'}},{name:'eco_review_profile_change',body:{p_id:id,p_decision:'approve'}}]);
     conflict=true;await assert.rejects(gateway.reviewPhoneChange({id,decision:'approve'}),error=>error instanceof Error && !error.message.includes('Private internal') && error.message.includes('Refresh'));
   }finally{globalThis.fetch=original;}
 });

@@ -6,7 +6,7 @@ import {
   type Action, type DemoState, type Enquiry,
 } from '../src/lib/model';
 import { createSeedState, upgradeDemoState } from '../src/lib/seed';
-import { defaultLostReasons, lostReasonsFor, DEFAULT_SUPPLIER_LOST_REASONS } from '../src/lib/lostReasons';
+import { defaultLostReasons, lostReasonsFor } from '../src/lib/lostReasons';
 import { applyAction, activeSupplierFixtures as historicalSupplierFixtures } from './fixtures/activeSuppliers';
 
 const [trader, credit, admin, otherTrader] = actors;
@@ -188,8 +188,10 @@ test('an exact quantity remains exact and legacy single-product enquiries stay r
   assert.deepEqual(monthlyStats(next, trader.id, currentMonth()), monthlyStats(state, trader.id, currentMonth()));
 });
 
-test('SPC supplier lost reasons initialize once and preserve later customization, pending records and private notes', () => {
-  assert.deepEqual(defaultLostReasons.map(reason => reason.label), [...DEFAULT_SUPPLIER_LOST_REASONS]);
+test('Buyer lost reasons initialize once and preserve later customization, pending records and private notes', () => {
+  assert.equal(defaultLostReasons.length, 8);
+  assert.equal(defaultLostReasons[0].label, 'MINIMUM MARGIN');
+  assert.deepEqual(lostReasonsFor({lostReasons:[{id:'spc-supplier-lost-1',label:'SUPPLIER NO AVAILS',active:true}]}),defaultLostReasons);
   const old = stateWithEnquiry();
   delete old.lostReasons;
   delete old.privateNotes;

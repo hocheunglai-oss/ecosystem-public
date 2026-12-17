@@ -75,7 +75,6 @@
 }
 
 .fixture-history-layout { display: flex; flex-direction: column; gap: 12px; height: 100%; min-height: 0; }
-.fixture-audit { padding: 16px; height: min(74dvh, 860px); }
 .fixture-history { flex: 1; gap: 8px; --record-cell: var(--ui-field); }
 .fixture-history :is(th,td) { height: 28px; min-width: 72px; padding: 3px 8px; }
 .fixture-history :is(th,td):nth-child(4) { min-width: 180px; max-width: 440px; }

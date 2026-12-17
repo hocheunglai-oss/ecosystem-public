@@ -1,10 +1,10 @@
-.tabs.settings-nav { flex-wrap: wrap; gap: 3px; padding: 5px 5px 0; border-radius: 14px 14px 0 0; background: var(--ui-control-hover); }
+.tabs.settings-nav { flex-wrap: wrap; gap: 3px; padding: 5px 5px 0; border-radius: 14px 14px 0 0; background: var(--ui-raised); }
 .settings-nav-group { display: contents; }
 #root .workspace-window .module-settings-toolbar .settings-nav.tabs .settings-nav-group > button {
-  position: relative; min-width: 0; border-radius: 12px 12px 0 0; background: transparent; border-color: transparent; box-shadow: none;
+  position: relative; min-width: 0; border-radius: 12px 12px 0 0; background: var(--ui-raised); border-color: transparent; box-shadow: none;
 }
 #root .workspace-window .module-settings-toolbar .settings-nav.tabs .settings-nav-group > button.active {
-  color: var(--ink); background: var(--ui-surface); border-color: var(--ui-line); border-bottom-color: var(--ui-surface);
+  color: var(--ink); background: var(--ui-tab-active); border-color: var(--ui-line); border-bottom-color: var(--ui-tab-active);
 }
 #root .workspace-window .module-settings-toolbar .settings-nav.tabs button:not(.active):hover { background: var(--ui-control-surface); }
 .phone-request[aria-current] { border-color: var(--ui-focus); box-shadow: inset 3px 0 var(--ui-focus); }

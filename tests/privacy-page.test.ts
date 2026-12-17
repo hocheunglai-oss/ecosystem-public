@@ -22,6 +22,8 @@ test('public privacy notice provides individual rights and contact without inter
   assert.match(html, /does not automatically send it to AI/);
   assert.doesNotMatch(html, /Vercel|Supabase|Singapore|fingerprint|eligible ECO account|parser report|routing/i);
   assert.match(html, /personal data access or correction requests/i);
+  assert.match(html, /ECO SPC Speed Board for Chrome/);
+  assert.match(html, /chat shortcuts, template and board preferences locally/);
   assert.doesNotMatch(html, /<script\b|<iframe\b|<form\b|\bon\w+=|https?:\/\/|\/api\//i);
   assert.match(html, /prefers-color-scheme:dark/);
   assert.match(html, /text-transform:none/);

@@ -54,6 +54,7 @@ test('Speed Board installation requires active SPC Trader access and delivers th
   for (const denied of [null, user, { ...user, isAdmin: true }, { ...user, isManager: true }, { ...spc, isActive: false }]) {
     const result = await handleAuth(request(path), config, fixture(denied).gateway);
     assert.equal(result.status, denied ? 403 : 401);
+    assert.equal((await handleAuth(request(path + '?status=1'), config, fixture(denied).gateway)).status, result.status);
   }
   const preview = fixture({ ...spc, isAdmin: true });
   preview.gateway.getPreview = async () => ({ role: 'spc-trader', officeId: 'sg', officeName: 'Singapore', readOnly: true });
@@ -64,6 +65,18 @@ test('Speed Board installation requires active SPC Trader access and delivers th
   assert.equal((await handleAuth(request(path, {}), config, trader)).status, 405);
 
   const listing = 'https://chromewebstore.google.com/detail/eco-spc-speed-board/' + 'a'.repeat(32);
+  const status = request(path + '?status=1', undefined, { 'x-eco-data-mode': 'live' });
+  assert.equal((await handleAuth(request(path + '?status=1', undefined, { 'x-eco-data-mode': 'test' }), config, trader)).status, 403);
+  assert.equal((await handleAuth(status, config, preview.gateway)).status, 403);
+  assert.equal((await handleAuth(request(path + '?status=2'), config, trader)).status, 400);
+  const approved = { ...config, speedBoardStoreUrl: listing, speedBoardStoreVersion: '1.3.9' };
+  const metadata = await handleAuth(status, approved, trader);
+  assert.match(metadata.headers.get('cache-control')!, /private, no-store/);
+  assert.deepEqual(await metadata.json(), { storeId: 'a'.repeat(32), latest: '1.3.9' });
+  for (const version of [undefined, 'latest', '1.70000.1']) {
+    const unknown = await handleAuth(status, { ...approved, speedBoardStoreVersion: version }, trader);
+    assert.deepEqual(await unknown.json(), { storeId: 'a'.repeat(32), latest: null });
+  }
   const store = await handleAuth(request(path), { ...config, speedBoardStoreUrl: listing }, fixture({ ...spc, isAdmin: true }).gateway);
   assert.equal(store.status, 302);
   assert.equal(store.headers.get('location'), listing);
@@ -76,6 +89,9 @@ test('Speed Board installation requires active SPC Trader access and delivers th
   assert.equal(download.headers.get('content-type'), 'application/zip');
   assert.equal(download.headers.get('content-disposition'), 'attachment; filename="ECO-SPC-Speed-Board.zip"');
   const files = unzipSync(new Uint8Array(await download.arrayBuffer()));
+  assert.deepEqual(await (await handleAuth(status, unsafe, trader)).json(), {
+    storeId: null, latest: JSON.parse(Buffer.from(files['ECO-SPC-Speed-Board/manifest.json']).toString()).version,
+  });
   assert.deepEqual(Object.keys(files).sort(), spcSpeedBoardPackageFiles.map(([, name]) => 'ECO-SPC-Speed-Board/' + name).sort());
   for (const [source, name] of spcSpeedBoardPackageFiles) {
     assert.deepEqual(Buffer.from(files['ECO-SPC-Speed-Board/' + name]), await readFile(source));

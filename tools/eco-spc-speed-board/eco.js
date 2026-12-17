@@ -1,6 +1,13 @@
 (() => {
   const worker = chrome.runtime.getURL('background.js');
   const live = () => document.documentElement.dataset.ecoDataMode === 'live';
+  // Only report the running manifest. No account data or privileged commands cross this boundary.
+  document.addEventListener('eco-speed-board-check', () => {
+    if (!live() || !chrome.runtime?.id) return;
+    document.dispatchEvent(new CustomEvent('eco-speed-board-version', {
+      detail: JSON.stringify({ id: chrome.runtime.id, version: chrome.runtime.getManifest().version }),
+    }));
+  });
   async function read(query) {
     if (!live()) return { status: 409 };
     const response = await fetch('/api/enquiries/records?' + new URLSearchParams({ board: '2', ...query }), {

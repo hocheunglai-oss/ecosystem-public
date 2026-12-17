@@ -1,11 +1,20 @@
 import { readFile } from 'node:fs/promises';
 import { zipSync } from 'fflate';
 import { spcSpeedBoardPackageFiles } from '../../config/spcSpeedBoard.ts';
+import { boardVersion } from '../../tools/eco-spc-speed-board/version.js';
+import type { AuthConfig } from './config.ts';
 
-export async function speedBoardInstall(storeListing: string | undefined, headers: Headers): Promise<Response> {
-  const listing = storeListing && URL.parse(storeListing);
-  if (listing && listing.origin === 'https://chromewebstore.google.com' &&
-      !listing.username && !listing.password && /^\/detail\/(?:[^/]+\/)?[a-p]{32}\/?$/.test(listing.pathname)) {
+export async function speedBoardInstall(config: AuthConfig, headers: Headers, status: boolean): Promise<Response> {
+  const listing = config.speedBoardStoreUrl && URL.parse(config.speedBoardStoreUrl);
+  const storeId = listing && listing.origin === 'https://chromewebstore.google.com' &&
+    !listing.username && !listing.password && /^\/detail\/(?:[^/]+\/)?([a-p]{32})\/?$/.exec(listing.pathname)?.[1];
+  if (status) {
+    // The packaged build may still be awaiting review. Only advertise a confirmed Store release.
+    const version = storeId ? config.speedBoardStoreVersion
+      : JSON.parse(await readFile('tools/eco-spc-speed-board/manifest.json', 'utf8')).version;
+    return Response.json({ storeId: storeId || null, latest: boardVersion(version) ? version : null }, { headers });
+  }
+  if (listing && storeId) {
     headers.set('Location', listing.origin + listing.pathname);
     return new Response(null, { status: 302, headers });
   }

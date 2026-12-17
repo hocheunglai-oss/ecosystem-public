@@ -88,7 +88,9 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
       if (preview || !user.isActive || !user.isSpcTrader || request.headers.get('sec-fetch-site') === 'cross-site') {
         throw new ApiError(403, 'Access denied.');
       }
-      return await speedBoardInstall(config.speedBoardStoreUrl, responseHeaders());
+      if (url.search && url.search !== '?status=1') throw new ApiError(400, 'Invalid Speed Board request.');
+      if (url.search && request.headers.get('x-eco-data-mode') !== 'live') throw new ApiError(403, 'Switch to LIVE.');
+      return await speedBoardInstall(config, responseHeaders(), Boolean(url.search));
     }
     if (path === '/api/access/privacy' && request.method === 'GET') return response(accountPrivacyNotice);
     if (path === '/api/access/preview/end' && request.method === 'POST') {

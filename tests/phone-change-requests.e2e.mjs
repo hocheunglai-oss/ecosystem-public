@@ -72,8 +72,11 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         await expect(bell).toBeVisible(); await bell.click();
         const queue = page.getByRole('region', { name: 'Personal detail requests', exact: true });
         await expect(queue).toContainText('+6581234567'); await shot('notification');
+        const panelInk = await page.locator('.inbox-heading h2').evaluate(node => getComputedStyle(node).color);
+        await expect(queue.getByRole('heading')).toHaveCSS('color', panelInk);
         await queue.getByRole('button', { name: 'Approve', exact: true }).click();
         await expect(queue).toContainText(/change approved/i);
+        await expect(queue.getByRole('status')).toHaveCSS('color', panelInk);
         await page.getByRole('button', { name: 'Close notifications', exact: true }).click();
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
         await page.getByRole('button', { name: 'Personal details', exact: true }).click();

@@ -18,12 +18,12 @@
 .phone-request dd { margin: 3px 0 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .phone-request-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .phone-request-actions { display: flex; gap: 8px; }
-.phone-request-message { margin: 8px 0; color: var(--ink); font-size: var(--ui-text-body); overflow-wrap: anywhere; }
+.phone-request-message { margin: 8px 0; font-size: var(--ui-text-body); overflow-wrap: anywhere; }
 .phone-request-message p { margin: 0 0 6px; }
 .phone-request-message.is-error { color: var(--ui-danger); }
-.phone-requests--compact { margin: 12px; }
+.phone-requests--compact { margin: 12px; color: inherit; }
 .phone-requests--compact .phone-request-list { grid-template-columns: minmax(0, 1fr); }
-.phone-requests--compact .phone-request { padding: 10px; }
+.phone-requests--compact .phone-request { padding: 10px; color: var(--ink); }
 .phone-requests--compact .phone-request dl { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .account-inline-panel .phone-requests {
   --ink: var(--ui-control-ink);

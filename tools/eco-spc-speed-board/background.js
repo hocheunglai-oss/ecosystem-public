@@ -260,6 +260,13 @@ chrome.action.onClicked.addListener((tab) => {
   if (tab.id && tab.url?.startsWith(waOrigin))
     void tabMessage(tab.id, { action: 'toggle-board' }).catch(() => {});
 });
+// A visible board keeps the worker busy. Let Chrome install at idle without interrupting a send.
+chrome.runtime.onUpdateAvailable.addListener(({ version }) => {
+  void chrome.notifications.create('eco-board-pending-update', {
+    type: 'basic', iconUrl: 'icon-128.png', title: 'ECO SPC SPEED BOARD ' + version,
+    message: 'UPDATE READY. FINISH SENDING, THEN RESTART CHROME TO APPLY IT.',
+  }).catch(() => {});
+});
 chrome.runtime.onMessage.addListener((input, sender, respond) => {
   if (
     sender.id !== chrome.runtime.id ||

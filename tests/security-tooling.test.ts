@@ -34,6 +34,17 @@ test('build check blocks leaked files, source maps, symlinks and excessive paylo
     const lazy = await inspectBuild(root, limits);
     assert.equal(lazy.metrics.startupJavaScriptGzipBytes, startup);
     assert.ok(lazy.metrics.coreJavaScriptGzipBytes > startup);
+    const setup = join(root, 'assets', 'SpeedBoardSetup-abc.js');
+    await writeFile(setup, 'export const setup=true;');
+    const board = await inspectBuild(root, limits);
+    assert.ok(board.findings.some(f => f.rule === 'budget:optionalSpeedBoardGzipBytes'));
+    assert.equal(board.metrics.startupJavaScriptGzipBytes, startup);
+    assert.equal(board.metrics.javaScriptGzipBytes, lazy.metrics.javaScriptGzipBytes + board.metrics.optionalSpeedBoardGzipBytes);
+    const scoped = { ...limits, maxOptionalSpeedBoardGzipBytes: board.metrics.optionalSpeedBoardGzipBytes };
+    assert.deepEqual((await inspectBuild(root, scoped)).findings, []);
+    await writeFile(join(root, 'index.html'), '<link rel="modulepreload" href="/assets/SpeedBoardSetup-abc.js">');
+    assert.ok((await inspectBuild(root, scoped)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
+    await rm(setup);
     await writeFile(join(root, 'index.html'), '<script src="/assets/EmailBatchDialog-abc.js"></script>');
     assert.ok((await inspectBuild(root, limits)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
     await writeFile(join(root, '.env.local'), 'fixture');

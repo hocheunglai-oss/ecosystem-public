@@ -11,6 +11,7 @@ export interface AuthConfig {
   deploymentOrigin?: string;
   newUserPassword?: string;
   speedBoardStoreUrl?: string;
+  speedBoardStoreVersion?: string;
 }
 
 export function authConfig(env = process.env): AuthConfig {
@@ -53,5 +54,6 @@ export function authConfig(env = process.env): AuthConfig {
   }
   return { origin: origin.origin, deploymentOrigin, supabaseUrl: database.origin, publishableKey: ECO_SUPABASE_PUBLISHABLE_KEY,
     secretKey: ECO_SUPABASE_SECRET_KEY, rateLimitSecret: ECO_RATE_LIMIT_SECRET, secureCookies: origin.protocol === 'https:',
-    newUserPassword: env.ECO_NEW_USER_PASSWORD, speedBoardStoreUrl: env.ECO_SPEED_BOARD_CHROME_WEB_STORE_URL };
+    newUserPassword: env.ECO_NEW_USER_PASSWORD, speedBoardStoreUrl: env.ECO_SPEED_BOARD_CHROME_WEB_STORE_URL,
+    speedBoardStoreVersion: env.ECO_SPEED_BOARD_CHROME_WEB_STORE_VERSION };
 }

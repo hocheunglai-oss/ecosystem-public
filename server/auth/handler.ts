@@ -1,17 +1,23 @@
 import { projectPreviewUser, previewRoles } from '../../shared/rolePreview.ts';
-import type { PreviewRole } from '../../shared/access.ts';
+import { spcSpeedBoardInstallPath, type PreviewRole } from '../../shared/access.ts';
 import type { AuthConfig } from './config.ts';
 import type { AuthGateway } from './gateway.ts';
 import { accountPrivacyNotice } from './privacy.ts';
+import { speedBoardInstall } from './speedBoardInstall.ts';
 import { fixtureHistoryQuery } from './fixtureHistory.ts';
 import { portFixtureQuery } from './portFixtureReports.ts';
 import { ApiError, email, password, update, createUser, resetPassword, deleteUser, phoneChange, phoneChangeReview } from './validation.ts';
 
 export async function handleAuth(request: Request, config: AuthConfig, gateway: AuthGateway): Promise<Response> {
-  function response(data: unknown, status = 200) {
-    const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store, max-age=0',
+  function responseHeaders() {
+    const headers = new Headers({ 'Cache-Control': 'private, no-store, max-age=0',
       'Pragma': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
     for (const cookie of gateway.cookies) headers.append('Set-Cookie', cookie);
+    return headers;
+  }
+  function response(data: unknown, status = 200) {
+    const headers = responseHeaders();
+    headers.set('Content-Type', 'application/json');
     return new Response(JSON.stringify(data), { status, headers });
   }
   try {
@@ -76,6 +82,13 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
       const query = portFixtureQuery(url);
       if (query.view === 'statistics' && !user.isAdmin && !user.isSpcTrader) throw new ApiError(403, 'Access denied.');
       return response(await gateway.readPortFixtures(query));
+    }
+    if (path === spcSpeedBoardInstallPath) {
+      if (request.method !== 'GET') throw new ApiError(405, 'Method not allowed.');
+      if (preview || !user.isActive || !user.isSpcTrader || request.headers.get('sec-fetch-site') === 'cross-site') {
+        throw new ApiError(403, 'Access denied.');
+      }
+      return await speedBoardInstall(config.speedBoardStoreUrl, responseHeaders());
     }
     if (path === '/api/access/privacy' && request.method === 'GET') return response(accountPrivacyNotice);
     if (path === '/api/access/preview/end' && request.method === 'POST') {

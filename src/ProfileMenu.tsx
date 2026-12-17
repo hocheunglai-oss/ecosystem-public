@@ -1,6 +1,6 @@
 import { LogOut } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
-import { normalizeAccessPhone } from "../shared/access";
+import { normalizeAccessPhone, spcSpeedBoardInstallPath } from "../shared/access";
 import { useAccess } from "./auth";
 import { usePhoneChangeRequests } from "./PhoneChangeRequests";
 import { WhatsAppRouteDetails } from "./WhatsAppRouteDetails";
@@ -114,8 +114,12 @@ export function PersonalDetails() {
         <button type="button" className="ui-button" disabled={submitting} onClick={() => edit(null)}>Cancel</button>
         <button type="submit" className="ui-button ui-button--primary" disabled={submitting || readOnly || (isPhone && phoneUnavailable)}>{submitting ? 'Submitting…' : 'Submit request'}</button>
       </div>
-    </form> : <button type="button" className="ui-button" disabled={readOnly || loading}
-      onClick={() => edit(phoneUnavailable ? 'Name' : phoneField)}>Request change</button>}
+    </form> : <div className="personal-details-actions">
+      <button type="button" className="ui-button" disabled={readOnly || loading}
+        onClick={() => edit(phoneUnavailable ? 'Name' : phoneField)}>Request change</button>
+      {!readOnly && realUser.isActive && realUser.isSpcTrader &&
+        <a className="ui-button" href={spcSpeedBoardInstallPath} target="_blank" rel="noopener noreferrer">Speed Board for Chrome</a>}
+    </div>}
   </section>;
 }
 

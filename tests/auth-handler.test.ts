@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { unzipSync } from 'fflate';
 import { handleAuth } from '../server/auth/handler';
 import fixtureHistoryEntrypoint from '../api/access/fixture-history';
+import speedBoardEntrypoint from '../api/access/spc-speed-board';
+import { spcSpeedBoardPackageFiles } from '../config/spcSpeedBoard';
 import { serveAccess } from '../server/auth/node';
 import { ApiError, password } from '../server/auth/validation';
 import { authConfig } from '../server/auth/config';
@@ -42,6 +46,41 @@ function request(path: string, body?: unknown, extra: Record<string,string> = {}
     method: 'POST', headers: { origin: config.origin, 'content-type': 'application/json', 'x-eco-request': '1', ...extra }, body: JSON.stringify(body),
   });
 }
+
+test('Speed Board installation requires active SPC Trader access and delivers the current package or store listing', async () => {
+  assert.equal(speedBoardEntrypoint, serveAccess);
+  const path = 'spc-speed-board';
+  const spc = { ...user, isSpcTrader: true };
+  for (const denied of [null, user, { ...user, isAdmin: true }, { ...user, isManager: true }, { ...spc, isActive: false }]) {
+    const result = await handleAuth(request(path), config, fixture(denied).gateway);
+    assert.equal(result.status, denied ? 403 : 401);
+  }
+  const preview = fixture({ ...spc, isAdmin: true });
+  preview.gateway.getPreview = async () => ({ role: 'spc-trader', officeId: 'sg', officeName: 'Singapore', readOnly: true });
+  assert.equal((await handleAuth(request(path), config, preview.gateway)).status, 403);
+  const trader = fixture(spc).gateway;
+  const crossSite = request(path, undefined, { 'sec-fetch-site': 'cross-site' });
+  assert.equal((await handleAuth(crossSite, config, trader)).status, 403);
+  assert.equal((await handleAuth(request(path, {}), config, trader)).status, 405);
+
+  const listing = 'https://chromewebstore.google.com/detail/eco-spc-speed-board/' + 'a'.repeat(32);
+  const store = await handleAuth(request(path), { ...config, speedBoardStoreUrl: listing }, fixture({ ...spc, isAdmin: true }).gateway);
+  assert.equal(store.status, 302);
+  assert.equal(store.headers.get('location'), listing);
+  assert.match(store.headers.get('cache-control')!, /private, no-store/);
+
+  const unsafe = { ...config, speedBoardStoreUrl: 'https://example.test/detail/' + 'a'.repeat(32) };
+  const download = await handleAuth(request(path), unsafe, trader);
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get('cache-control')!, /private, no-store/);
+  assert.equal(download.headers.get('content-type'), 'application/zip');
+  assert.equal(download.headers.get('content-disposition'), 'attachment; filename="ECO-SPC-Speed-Board.zip"');
+  const files = unzipSync(new Uint8Array(await download.arrayBuffer()));
+  assert.deepEqual(Object.keys(files).sort(), spcSpeedBoardPackageFiles.map(([, name]) => 'ECO-SPC-Speed-Board/' + name).sort());
+  for (const [source, name] of spcSpeedBoardPackageFiles) {
+    assert.deepEqual(Buffer.from(files['ECO-SPC-Speed-Board/' + name]), await readFile(source));
+  }
+});
 
 test('fixture history is authenticated, private and bounded to live filters', async () => {
   assert.equal(fixtureHistoryEntrypoint, serveAccess);

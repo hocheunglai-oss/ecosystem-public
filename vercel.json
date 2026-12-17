@@ -50,6 +50,9 @@
     }
   ],
   "functions": {
+    "api/access/spc-speed-board.ts": {
+      "includeFiles": "{tools/eco-spc-speed-board/**,src/design-system.css,public/fonts/dm-sans*,public/fonts/manrope*}"
+    },
     "api/admin/platform-brief.ts": {
       "includeFiles": "src/design-system.css"
     },

@@ -32,7 +32,7 @@ export async function serveAccess(req: IncomingMessage & { body?: unknown }, res
     response.headers.forEach((value, key) => { if (key !== 'set-cookie') res.setHeader(key, value); });
     const cookies = response.headers.getSetCookie();
     if (cookies.length) res.setHeader('Set-Cookie', cookies);
-    res.end(await response.text());
+    res.end(Buffer.from(await response.arrayBuffer()));
   } catch {
     res.statusCode = 503;
     res.end(JSON.stringify({ message: 'Sign-in is not available yet.' }));

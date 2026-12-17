@@ -21,6 +21,10 @@ function preview(item: IncomingEnquiry) {
 const source = (item: IncomingEnquiry, test: boolean) =>
   `${item.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}${test ? ' (demo)' : ''}`;
 
+const dispatcherWarning = (
+  <strong className="backup-alert" role="alert">SPC WHATSAPP DISPATCHER STALLED · CHECK WHATSAPP WEB.</strong>
+);
+
 export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
   onOpen: (batchId?: string) => void;
   expanded: boolean;
@@ -28,7 +32,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
   target: HTMLElement | null;
 }) {
   const { actor } = useDemo();
-  const { notifications, select, receiveDemo, dismiss, clearNotifications, testAvailable, unreadCount, loading, busy, error, retry, hasMore, loadMore } =
+  const { notifications, select, receiveDemo, dismiss, clearNotifications, testAvailable, dispatcherStalled, unreadCount, loading, busy, error, retry, hasMore, loadMore } =
     useInbox();
   const { timeZone } = useTimeZone();
   const { pendingCount } = usePhoneChangeRequests();
@@ -36,7 +40,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
   const panelId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (!expanded) setScenarioChannel(null); }, [expanded]);
-  const unread = unreadCount + pendingCount;
+  const unread = unreadCount + pendingCount + Number(dispatcherStalled);
   useEffect(() => {
     if (!expanded) return;
     const escape = (event: KeyboardEvent) => {
@@ -64,6 +68,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
         </div>
       </div>
       <div className="inbox-scroll">
+        {dispatcherStalled && dispatcherWarning}
         <PhoneChangeRequestQueue compact />
         <BackupAlert enabled={!testAvailable} />
         {testAvailable && canTrade(actor) && <div className="inbox-arrivals">
@@ -158,11 +163,11 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
 }
 
 export function InboxBanner({ onOpen }: { onOpen: (batchId?: string) => void }) {
-  const { notifications, select, dismiss, testAvailable } = useInbox();
+  const { notifications, select, dismiss, testAvailable, dispatcherStalled } = useInbox();
   const latest = notifications.find((item) => !item.read);
-  if (!latest) return null;
-  return (
-    <aside className="inbox-banner" aria-label="New enquiry" aria-live="polite">
+  return <>
+    {dispatcherStalled && dispatcherWarning}
+    {latest && <aside className="inbox-banner" aria-label="New enquiry" aria-live="polite">
       <button
         type="button"
         className="inbox-banner-open"
@@ -190,6 +195,6 @@ export function InboxBanner({ onOpen }: { onOpen: (batchId?: string) => void }) 
       >
         <X size={15} />
       </button>
-    </aside>
-  );
+    </aside>}
+  </>;
 }

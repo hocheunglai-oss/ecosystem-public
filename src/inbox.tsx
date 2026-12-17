@@ -297,6 +297,7 @@ type InboxStore = {
   items: IncomingEnquiry[];
   notifications: IncomingEnquiry[];
   unreadCount: number;
+  dispatcherStalled: boolean;
   loading: boolean;
   busy: boolean;
   error: string;
@@ -312,7 +313,7 @@ type InboxStore = {
   markLinked: (id: string, enquiryId: string) => void;
   clearSelection: () => void;
 };
-type Snapshot = { scope: string; items: IncomingEnquiry[]; unreadCount: number; nextCursor: string | null };
+type Snapshot = { scope: string; items: IncomingEnquiry[]; unreadCount: number; nextCursor: string | null; dispatcherStalled?: boolean };
 const emptySnapshot = (scope: string): Snapshot => ({ scope, items: [], unreadCount: 0, nextCursor: null });
 const InboxContext = createContext<InboxStore | null>(null);
 
@@ -347,28 +348,28 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     if (more && !previous.nextCursor) return 'cancelled';
     const controller = new AbortController(); readController.current = controller;
     const version = ++requestVersion.current;
+    const valid = () => current() && version === requestVersion.current && !controller.signal.aborted;
     setStatus(value => ({ ...value, scope, loading: true }));
     try {
       let cursor = more ? previous.nextCursor! : undefined;
-      let collected = more ? previous.items : [];
+      const byId = new Map((more ? previous.items : []).map(item => [item.id, item]));
       let result;
       const pageCount = more ? 1 : pages.current;
       for (let index = 0; index < pageCount; index++) {
         result = await inboxApi.page(owner, cursor, controller.signal);
-        if (!current() || version !== requestVersion.current || controller.signal.aborted) return 'cancelled';
-        const byId = new Map(collected.map(item => [item.id, item]));
-        result.items.forEach(item => byId.set(item.id, item)); collected = [...byId.values()];
+        if (!valid()) return 'cancelled';
+        for (const item of result.items) byId.set(item.id, item);
         if (!result.nextCursor) break;
         if (result.nextCursor === cursor) throw new Error('Inbox unavailable. Try again.');
         cursor = result.nextCursor;
       }
       if (!result) return 'cancelled';
       if (more) pages.current++;
-      publish({ scope, items: collected, unreadCount: result.unreadCount, nextCursor: result.nextCursor });
+      publish({ ...result, scope, items: [...byId.values()] });
       setStatus(value => ({ ...value, scope, loading: false, error: mutations.current.size ? value.error : '' }));
       return 'success';
     } catch (failure) {
-      if (current() && version === requestVersion.current && !controller.signal.aborted) {
+      if (valid()) {
         if ([401, 403].includes((failure as { status?: number }).status ?? 0)) { publish(emptySnapshot(scope)); setSelection(null); }
         setStatus(value => ({ ...value, scope, loading: false, error: 'Inbox unavailable. Try again.' }));
         return 'failure';
@@ -470,7 +471,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       }
     }
   }
-  const visible = current() && snapshot.scope === scope ? snapshot.items : [];
+  const active = current() && snapshot.scope === scope;
+  const visible = active ? snapshot.items : [];
   const items = visible.map(item => ({ ...item, ...(links.current[item.id] && state.enquiries.some(enquiry => enquiry.id === links.current[item.id] && enquiry.owner === owner) ? { enquiryId: links.current[item.id] } : {}) }));
   const notifications = inboxNotifications(items);
   const selected = selection?.scope === scope ? items.find(item => item.id === selection.id) ?? null : null;
@@ -514,8 +516,9 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   }
   const visibleStatus = current() && status.scope === scope ? status : { loading: false, busy: false, error: '' };
   return <InboxContext.Provider value={{ items, notifications, selected, select, dismiss, clearNotifications, receiveDemo, testAvailable, markLinked,
-    unreadCount: testAvailable ? notifications.filter(item => !item.read).length : current() && snapshot.scope === scope ? snapshot.unreadCount : 0,
-    ...visibleStatus, hasMore: current() && Boolean(snapshot.nextCursor), retry, loadMore: () => { void refresh(true); }, clearSelection: () => setSelection(null) }}>{children}</InboxContext.Provider>;
+    dispatcherStalled: active && realUser?.isAdmin === true && !testAvailable && !!snapshot.dispatcherStalled,
+    unreadCount: testAvailable ? notifications.filter(item => !item.read).length : active ? snapshot.unreadCount : 0,
+    ...visibleStatus, hasMore: active && Boolean(snapshot.nextCursor), retry, loadMore: () => { void refresh(true); }, clearSelection: () => setSelection(null) }}>{children}</InboxContext.Provider>;
 }
 
 export function useInbox() {

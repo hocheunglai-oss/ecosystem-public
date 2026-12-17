@@ -8,6 +8,29 @@ const active = new Map();
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// A paired, polling dispatcher may let the display sleep. Stop the system wake
+// request if the tab stops checking in, even when there is no further poll.
+let awakeTab, wakeTimer;
+function releaseWake() {
+  clearTimeout(wakeTimer);
+  if (awakeTab !== undefined) chrome.power?.releaseKeepAwake();
+  awakeTab = undefined;
+}
+function renewWake(id) {
+  clearTimeout(wakeTimer);
+  if (awakeTab === undefined) {
+    if (!chrome.power) return;
+    try { chrome.power.requestKeepAwake('system'); }
+    catch { return; } // Power policy must not block an authenticated delivery.
+  }
+  awakeTab = id;
+  wakeTimer = setTimeout(releaseWake, 25000);
+}
+chrome.tabs.onRemoved.addListener(id => { if (id === awakeTab) releaseWake(); });
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (id === awakeTab && change.status === 'loading') releaseWake();
+});
+
 async function credential() {
   await securedStorage;
   const { token, paused } = await local.get(['token', 'paused']);
@@ -131,10 +154,14 @@ async function processQueue(tabId) {
   let outcomeUncertain = false;
   try {
     ({ job } = await request('claim', token));
+    const latest = await credential();
+    if (!latest.paused && latest.token === token) renewWake(tabId);
     if (!job) return;
+    if (latest.paused || latest.token !== token) throw new Error('Dispatcher paused.');
     await send(tabId, token, job, () => { outcomeUncertain = true; });
     sendConfirmed = true;
     if (!(await request('sent', token, job)).accepted) throw new Error('Delivery requires review.');
+    return { sent: true };
   } catch (error) {
     if (job) {
       const action = sendConfirmed ? 'sent' : outcomeUncertain ? 'review' : 'failed-before-send';
@@ -156,6 +183,7 @@ chrome.runtime.onMessage.addListener((input, sender, respond) => {
       if (input.type === 'pause') {
         await securedStorage;
         await local.set({ paused: input.paused === true });
+        if (input.paused === true) releaseWake();
       }
       if (input.type === 'state' || input.type === 'pause') {
         const { token, paused } = await credential();
@@ -168,8 +196,7 @@ chrome.runtime.onMessage.addListener((input, sender, respond) => {
     if (active.has(id)) return {};
     const task = processQueue(id);
     active.set(id, task);
-    try { await task; } finally { active.delete(id); }
-    return {};
+    try { return await task; } finally { active.delete(id); }
   }
   handle().then(result => respond({ ok: true, ...result })).catch(error => respond({ ok: false, message: error.message }));
   return true;

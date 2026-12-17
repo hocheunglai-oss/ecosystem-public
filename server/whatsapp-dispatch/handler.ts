@@ -16,7 +16,14 @@ type Delivery = SingaporeEnquiryMessage & {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
-function outgoingText(job: Delivery): string {
+type DispatchCheck = Pick<Delivery, 'id' | 'claimToken' | 'groupName'> & { event: 'diagnostic'; ordinal: number };
+
+function outgoingText(job: Delivery | DispatchCheck): string {
+  if (job.event === 'diagnostic') {
+    if (!uuid.test(job.id) || !/\bTEST\b/i.test(job.groupName) ||
+        !Number.isInteger(job.ordinal) || job.ordinal < 1 || job.ordinal > 5) throw new ApiError(422, 'Invalid dispatcher check.');
+    return `ECO DISPATCHER TEST ${job.ordinal} · ${job.id.slice(0, 8).toUpperCase()}\nNO ACTION REQUIRED.`;
+  }
   // Limit the device to the reviewed operational fields. The private source,
   // buyer and free-form notes stay private, including when the format is edited.
   if (job.items !== undefined) {
@@ -73,7 +80,7 @@ export async function handleWhatsAppDispatch(request: Request, config: AuthConfi
     const args = { p_token_hash: hash(token), p_action: action, ...(jobAction ? { p_enquiry: input.id as string, p_claim: input.claimToken as string } : {}) };
     const result = await run(args);
     if (action !== 'claim') return respond(result);
-    const job = (result as { job: Delivery | null }).job;
+    const job = (result as { job: Delivery | DispatchCheck | null }).job;
     if (!job) return respond({ job: null });
     try {
       return respond({ job: { id: job.id, claimToken: job.claimToken, groupName: job.groupName, message: outgoingText(job) } });

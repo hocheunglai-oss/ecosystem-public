@@ -65,6 +65,19 @@ test('each amendment describes changes against the last delivered version only',
   assert.equal(await amend(second, third), '*AMENDED (LSMGO CANCELLED)*\nSYNTHETIC TRADER (9319466) / SG 20 OCT / VLSFO 490 MT');
 });
 
+test('transport checks have fixed text and cannot target normal groups', async () => {
+  const auth = { authorization: 'Bearer ' + code };
+  const probe = { ...job, event: 'diagnostic', ordinal: 2, groupName: 'Synthetic TEST Group', message: 'PRIVATE' };
+  const claim = (value: object) => handleWhatsAppDispatch(post({ action: 'claim' }, auth), config, gateway(), async () => ({ job: value }));
+  const result = await claim(probe);
+  assert.equal((await result.json()).job.message, 'ECO DISPATCHER TEST 2 · 90000000\nNO ACTION REQUIRED.');
+  for (const invalid of [{ ordinal: 0 }, { ordinal: 6 }, { groupName: 'Latest' }, { groupName: 'Trading' }]) {
+    assert.equal((await (await claim({ ...probe, ...invalid })).json()).job, null);
+  }
+  const denied = await handleWhatsAppDispatch(post({ action: 'diagnostic' }, auth), config, gateway(), async () => assert.fail());
+  assert.equal(denied.status, 400);
+});
+
 test('device claims project verified fields only and stop incomplete jobs before WhatsApp', async () => {
   const account = gateway();
   const auth = { authorization: 'Bearer ' + code };

@@ -6,4 +6,6 @@ The ECO device reads its own purchasing-centre queue. It has no access to legacy
 
 Version 1.0.2 compares complete outgoing messages so removing a grade cannot match part of an older amendment. It records FAILED TO SEND for a failure before staging, so the enquiry owner can retry against the unchanged route. A staged, reserved or previously matching message requires REVIEW DELIVERY. Reload the installed extension and its WhatsApp Web tab after updating.
 
+Version 1.0.3 checks for the next delivery immediately after a confirmed send. Empty polls and failures keep the five-second interval. A paired, polling device requests system wakefulness. Pausing, closing or navigating the tab releases that request, as does a 25-second gap in successful polls. Use a dedicated WhatsApp Web tab and keep the computer connected to power with its lid open. Administrators see an alert in ECO if the Singapore queue has had work waiting for more than a minute without progress.
+
 The extension uses Chrome's debugger permission for the checked search and send controls in WhatsApp Web. It connects only to live ECO and keeps the local credential in extension-only storage. An asleep device, closed tab or logged-out WhatsApp Web session delays dispatch. Compare held deliveries with WhatsApp before authorizing any manual send. Keep the legacy dispatcher in place through the pilot.

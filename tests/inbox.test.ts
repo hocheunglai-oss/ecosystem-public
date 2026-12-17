@@ -9,6 +9,7 @@ import {
   dismissInboxNotification,
   demoContacts,
   deserializeInbox,
+  inboxNotifications,
   linkInboxMessage,
   normalizeInboxSender,
   receiveInboxMessage,
@@ -22,6 +23,21 @@ function incomingPair() {
   const first = receiveInboxMessage([], createDemoIncoming('whatsapp', 'otto', now, 'test-wa')).items;
   return receiveInboxMessage(first, createDemoIncoming('email', 'otto', now, 'test-email')).items;
 }
+
+test('email notifications use the verified batch, remain separate and include unread siblings', () => {
+  const [email, chat] = incomingPair();
+  const row = { ...email, channel: 'email' as const, batchId: 'first', batchSize: 60 };
+  const groups = inboxNotifications([
+    { ...row, id: '1', read: true, enquiryId: 'sent' },
+    { ...row, id: '2', read: false },
+    { ...row, id: '3', read: false, dismissed: true },
+    { ...row, id: '4', batchId: 'second' },
+    { ...email, id: '5' }, { ...chat, id: '6' },
+  ]);
+  assert.deepEqual(groups.map(item => item.id), ['2', '4', '5', '6']);
+  assert.equal(groups[0].read, false);
+  assert.equal(groups[0].batchSize, 60);
+});
 
 test('fresh inbox is empty and obsolete inbox storage cannot restore test enquiries', () => {
   assert.deepEqual(createSeedInbox(), []);

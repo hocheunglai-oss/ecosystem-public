@@ -1,7 +1,8 @@
 import { amendment } from './enquiry.js';
 import {
   batch,
-  batchSummary,
+  batchTitle,
+  canQuote,
   feedGroups,
   defaultOpening,
   duplicates,
@@ -371,15 +372,17 @@ async function perform({ owner, kind, rows, chat, message }) {
 }
 const outcomes = { stem: 'S', lost: 'L', postponed: 'P', cancelled: 'C' };
 
-function leadingControl(item) {
+function leadingControl(rows) {
+  const item = rows[0];
   if (item.status !== 'open') {
     const badge = element('span', 'outcome', outcomes[item.status]);
     badge.setAttribute('aria-hidden', 'true');
     return badge;
   }
-  const reply = button('', () => act('reply', [item]), 'arrow', 'Reply to ' + item.buyerTrader);
-  reply.disabled = !item.canReply || !item.text;
-  if (!item.canReply) reply.title = 'BUYER TRADER GROUP UNAVAILABLE';
+  const reply = button('', () => act('reply', rows), 'arrow', 'Reply to ' + item.buyerTrader +
+    (rows.length > 1 ? ' · ' + rows.length + ' enquiries' : ''));
+  reply.disabled = !canQuote(rows);
+  if (reply.disabled) reply.title = 'BUYER TRADER GROUP UNAVAILABLE';
   const icon = element('img');
   icon.src = 'spc-enquiry-chat-button.webp';
   icon.alt = '';
@@ -398,7 +401,7 @@ function startEnquiryDrag(event, li, grab) {
   event.dataTransfer.setDragImage(li, Math.min(40, li.offsetWidth), 12);
 }
 
-function batchHeader(members, warnings) {
+function batchHeader(members) {
   const id = members[0].batchId;
   const shown = expanded.has(id);
   const count = members.filter(item => selected.has(item.id)).length;
@@ -417,7 +420,7 @@ function batchHeader(members, warnings) {
     $('feed').querySelector('[data-batch="' + id + '"] .batch-toggle')?.focus({ preventScroll: true });
   }, 'batch-toggle', shown ? 'Collapse batch' : 'Expand batch');
   toggle.setAttribute('aria-expanded', String(shown));
-  const { title, detail } = batchSummary(members);
+  const title = batchTitle(members);
   const pick = button('', () => {
     if (chosen().some(isPending)) selected.clear();
     for (const item of members) {
@@ -431,16 +434,18 @@ function batchHeader(members, warnings) {
   }, 'pick', 'Select batch ' + title);
   pick.disabled = blocked;
   pick.setAttribute('aria-pressed', count === 0 ? 'false' : count === members.length ? 'true' : 'mixed');
-  pick.append(element('strong', 'vessel', title), element('span', 'batch-detail', detail));
+  pick.append(element('strong', 'vessel', title));
   const meta = element('div', 'meta');
   if (blocked) meta.append(element('b', 'changed', amendments.length ? 'AMENDED' : 'INCOMPLETE'));
-  for (const label of new Set(members.map(item => warnings.get(item.id)).filter(Boolean)))
-    meta.append(element('b', 'duplicate', label));
   if (count) meta.append(element('b', '', count + ' SELECTED'));
   meta.append(element('b', 'trader', members[0].buyerTrader.toUpperCase()), '· ' + clock.format(Date.parse(members[0].createdAt)).toUpperCase());
   const body = element('div', 'record-body');
   body.append(pick, meta);
-  header.append(toggle, body);
+  const remove = button('×', () => removeRows(members), 'remove', 'Remove batch from board');
+  header.append(leadingControl(members), body, toggle, remove);
+  header.onclick = event => {
+    if (!event.target.closest('button')) pick.click();
+  };
   header.draggable = !blocked;
   header.ondragstart = event => {
     const extra = chosen().filter(item => item.batchId !== id);
@@ -510,7 +515,7 @@ function renderFeed(focusId) {
       );
     body.append(pick, meta);
     const remove = button('×', () => removeRows([item]), 'remove', 'Remove from board');
-    li.append(leadingControl(item), body, remove);
+    li.append(leadingControl([item]), body, remove);
     li.draggable = open(item);
     li.onclick = event => {
       if (open(item) && !event.target.closest('button')) select(item);
@@ -528,7 +533,7 @@ function renderFeed(focusId) {
   const rows = feedGroups(visibleItems).flatMap(members => {
     if (members.length === 1) return [recordRow(members[0])];
     const children = expanded.has(members[0].batchId) ? members : members.filter(isPending);
-    return [batchHeader(members, warnings), ...children.map(item => {
+    return [batchHeader(members), ...children.map(item => {
       const li = recordRow(item);
       li.classList.add('batch-member');
       return li;
@@ -537,7 +542,7 @@ function renderFeed(focusId) {
   ul.replaceChildren(...(rows.length ? rows : [element('li', 'empty', 'NO ENQUIRIES')]));
   ul.scrollTop = scroll;
   if (focusId) ul.querySelector('[data-id="' + focusId + '"] .pick')?.focus({ preventScroll: true });
-  $('hide-all').disabled = !visibleItems.length;
+  $('clear-inactive').disabled = !visibleItems.some(item => Object.hasOwn(outcomes, item.status));
   setSendLabel();
 }
 
@@ -802,7 +807,8 @@ $('use-template').onchange = () => {
   setSendLabel();
 };
 $('send').onclick = () => act('send', chosen());
-$('hide-all').onclick = () => removeRows(items.filter((item) => !removed.has(item.id)));
+$('clear-inactive').onclick = () =>
+  removeRows(items.filter(item => !removed.has(item.id) && Object.hasOwn(outcomes, item.status)));
 $('close-board').onclick = () => window.parent.postMessage('eco-spc-close', 'https://web.whatsapp.com');
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') menuClose();

@@ -119,12 +119,23 @@ async function exerciseBatch(page, shot) {
   const rows=['SAMPLE RIVER','SAMPLE LAKE','SAMPLE RIVER'].map((vessel,i)=>({
     ...receipt,channel:'email',id:'60000000-0000-4000-8000-00000000000'+i,providerMessageId:'example-'+i,
     rawText:'Vessel: '+vessel+'\nPort: Singapore\nETA: '+(i+10)+' NOV\nVLSFO: 200 MT',
-    batchId,batchSize:3,batchPosition:i+1,
+    batchId,batchSize:3,batchPosition:i+1,read:false,
   }));
   const viewport=page.viewportSize();
   const checkRetry=viewport.width===320;
   let sent, firstAttempt, lookups=0;
-  await page.route('**/api/enquiries/inbox*',route=>route.fulfill({json:{items:sent?[]:rows,unreadCount:0,nextCursor:null}}));
+  const mutations=[];
+  await page.route('**/api/enquiries/inbox*',route=>{
+    const req=route.request();
+    if(req.method()==='POST'){
+      const {requestId,action,id}=req.postDataJSON();
+      mutations.push(action);
+      assert.ok(['read-batch','dismiss-batch'].includes(action));
+      for(const row of rows)row[action==='read-batch'?'read':'dismissed']=true;
+      return route.fulfill({json:{requestId,action,item:rows.find(row=>row.id===id),changedCount:rows.length,unreadCount:0}});
+    }
+    return route.fulfill({json:{items:sent?[]:rows,unreadCount:sent?0:rows.filter(r=>!r.read&&!r.dismissed).length,nextCursor:null}});
+  });
   await page.route('**/api/enquiries/records?batch=*',route=>{
     if(route.request().method()==='GET') return route.fulfill({json:{ownerId:owner.id,batchId,
       items:rows.map(({id,receivedAt,rawText})=>({inboxId:id,rawText,receivedAt,record:null}))}});
@@ -138,10 +149,28 @@ async function exerciseBatch(page, shot) {
   });
   await page.route('**/api/parser/fix',route=>{
     const input=route.request().postDataJSON();lookups++;
+    if (input.current.vessel==='SAMPLE LAKE') return route.fulfill({json:{...input,suggestions:[]}});
     return route.fulfill({json:{...input,suggestions:[{field:'imo',vessel:input.current.vessel,value:'9310226',
       evidence:'Source',sourceUrl:'https://www.vesselfinder.com/vessels/details/9310226'}]}});
   });
   await page.goto(base,{waitUntil:'domcontentloaded'});
+  const banner=page.locator('.inbox-banner-open');
+  await expect(banner).toContainText('3 ENQUIRIES');
+  await expect(banner).not.toContainText('SAMPLE RIVER');
+  await shot('batch-arrival');
+  await banner.click();
+  await expect(page.locator('.email-batch-line')).toHaveCount(3);
+  assert.deepEqual(mutations,['read-batch']);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.getByRole('button',{name:'Notifications',exact:true}).click();
+  const notifications=page.locator('.inbox-notification-row');
+  await expect(notifications).toHaveCount(1);
+  await expect(notifications.locator('.inbox-preview')).toHaveText('3 ENQUIRIES');
+  await shot('batch-notifications');
+  await notifications.locator('.inbox-item-clear').click();
+  await expect(notifications).toHaveCount(0);
+  assert.deepEqual(mutations,['read-batch','dismiss-batch']);
+  await page.reload({waitUntil:'domcontentloaded'});
   const dialog=await openEnquiry(page),group=dialog.locator('.email-batch-group');
   await expect(group.locator('.center-incoming-row')).toHaveCount(0);
   await group.locator('.email-batch-toggle').click();
@@ -150,11 +179,21 @@ async function exerciseBatch(page, shot) {
   const modal=page.getByRole('dialog',{name:'REVIEW EMAIL BATCH',exact:true});
   const inputs=modal.locator('.email-batch-imo input');
   await expect(inputs).toHaveCount(3);
-  await inputs.nth(1).fill('9876543');
+  await expect(modal.locator('details')).toHaveCount(0);
   await modal.getByText('BULK IMO LOOKUP').click();
   const confirm=modal.getByRole('button',{name:'CONFIRM 9310226'});
   await expect(confirm).toHaveCount(2);
-  assert.equal(lookups,1);
+  assert.equal(lookups,2);
+  const vessel=modal.getByLabel('Vessel 2',{exact:true});
+  const unmatched=modal.getByText('No verified match');
+  await expect(unmatched).toBeVisible();
+  await shot('batch-correction');
+  await unmatched.click();
+  await expect(vessel).toBeFocused();
+  await inputs.nth(1).fill('1111111');
+  await vessel.fill('SAMPLE BAY');
+  await expect(inputs.nth(1)).toHaveValue('');
+  await inputs.nth(1).fill('9876543');
   await expect(inputs.nth(1)).toHaveValue('9876543');
   await expect(modal.getByText('PREVIEW (3)')).toBeDisabled();
   await expect(modal.getByText(/Please double-check suggested/)).toBeVisible();
@@ -166,6 +205,8 @@ async function exerciseBatch(page, shot) {
   await modal.getByText('PREVIEW (3)').click();
   const preview=page.getByRole('dialog',{name:'SPC WHATSAPP PREVIEW',exact:true});
   await expect(preview.locator('pre')).toContainText('SAMPLE RIVER (9310226) / SG 12 NOV');
+  await expect(preview).not.toContainText('One WhatsApp message');
+  await expect(preview.locator('pre')).toContainText('SAMPLE BAY (9876543)');
   assert.equal((await preview.locator('pre').textContent()).split('\n\n').length,3);
   assert.equal(sent,undefined);
   await shot('batch-preview');
@@ -181,6 +222,8 @@ async function exerciseBatch(page, shot) {
   await expect(preview).toHaveCount(0);
   if(checkRetry)assert.deepEqual(sent,firstAttempt,'Retry the original request without creating another send.');
   assert.equal(sent.action,'confirm-batch');
+  assert.equal(sent.items[1].source.rawText,rows[1].rawText);
+  assert.equal(sent.items[1].reviewed.vessel,'SAMPLE BAY');
   assert.deepEqual(sent.items.map(i=>i.source.inboxId),rows.map(i=>i.id));
   assert.deepEqual(sent.items.map(i=>i.reviewed.imo),['9310226','9876543','9310226']);
   await page.unrouteAll({behavior:'wait'});

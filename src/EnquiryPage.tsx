@@ -19,7 +19,7 @@ import type { EmailBatchWrite } from '../shared/commercialEnquiries';
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Flag, Check, ArrowUpRight, ChevronRight, Layers } from "lucide-react";
+import { Copy, Flag, Check, ArrowUpRight, ChevronRight } from "lucide-react";
 import { useDemo } from "./store";
 import { useInbox, type IncomingEnquiry } from "./inbox";
 import { productSupplierName } from "./lib/fixtureSuppliers";
@@ -168,7 +168,8 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   const [linked, setLinked] = useState<Record<string, string>>({});
   const buyerCreditAvailable = useBuyerCreditAvailable();
   const { items, selected, select, clearSelection, retry: refreshInbox } = useInbox();
-  const [batchId, setBatchId] = useState('');
+  const [batchId, setBatchId] = useState(liveEnabled && canTrade(actor) && selected?.batchId === context?.emailBatchId
+    ? context?.emailBatchId ?? '' : '');
   const [batchOpen, setBatchOpen] = useState<Record<string, boolean>>({});
   const incomingVessels = useMemo(() => new Map(items.map(item => [item.id, enquiryVesselName(item.rawText)])), [items]);
   const [selection, setSelection] = useState<Selection>(
@@ -532,7 +533,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
             <ChevronRight size={16} /><strong>{label} · {size === members.length ? size + ' ENQUIRIES' : first.batchSize + ' IN EMAIL'}</strong>
           </button>
           {canTrade(actor) && <button type="button" className="button secondary" onClick={() => void reviewBatch(id)}>
-            <Layers size={15} />BULK REVIEW</button>}
+            BULK REVIEW</button>}
         </div>
         {expanded && members.sort((a,b) => (a.item.batchPosition ?? 0) - (b.item.batchPosition ?? 0)).map(render)}
       </div>;

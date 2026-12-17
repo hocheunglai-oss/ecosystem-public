@@ -14,6 +14,7 @@ import "./demo-scenarios.css";
 import './inbox-notifications.css';
 
 function preview(item: IncomingEnquiry) {
+  if (item.batchId && item.batchSize) return item.batchSize + ' ENQUIRIES';
   return enquiryVesselName(item.rawText)
     || item.subject?.trim() || item.rawText.split(/\r?\n/).find(line => line.trim())?.trim() || "Enquiry";
 }
@@ -21,7 +22,7 @@ const source = (item: IncomingEnquiry, test: boolean) =>
   `${item.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}${test ? ' (demo)' : ''}`;
 
 export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
-  onOpen: () => void;
+  onOpen: (batchId?: string) => void;
   expanded: boolean;
   setExpanded: (expanded: boolean) => void;
   target: HTMLElement | null;
@@ -95,9 +96,9 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
                 type="button"
                 className={`inbox-item${item.read ? "" : " is-unread"}`}
                 onClick={() => {
-                  select(item.id);
+                  select(item.id, true);
                   setExpanded(false);
-                  onOpen();
+                  onOpen(item.enquiryId ? undefined : item.batchId);
                 }}
               >
                 <span className="inbox-source">
@@ -156,7 +157,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
   );
 }
 
-export function InboxBanner({ onOpen }: { onOpen: () => void }) {
+export function InboxBanner({ onOpen }: { onOpen: (batchId?: string) => void }) {
   const { notifications, select, dismiss, testAvailable } = useInbox();
   const latest = notifications.find((item) => !item.read);
   if (!latest) return null;
@@ -166,8 +167,8 @@ export function InboxBanner({ onOpen }: { onOpen: () => void }) {
         type="button"
         className="inbox-banner-open"
         onClick={() => {
-          select(latest.id);
-          onOpen();
+          select(latest.id, true);
+          onOpen(latest.enquiryId ? undefined : latest.batchId);
         }}
       >
         {latest.channel === "whatsapp" ? (

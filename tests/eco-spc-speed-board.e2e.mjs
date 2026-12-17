@@ -414,10 +414,14 @@ for (const [width, colorScheme] of [
     const batchRow = feed.locator('[data-batch]');
     await expect(batchRow).toHaveCount(1);
     await expect(batchRow).toContainText('SAMPLE · SG · 3 ENQUIRIES');
+    await expect(batchRow.locator('.duplicate, .batch-detail')).toHaveCount(0);
+    await expect(batchRow.locator('.arrow')).toBeEnabled();
+    await expect(batchRow.locator('.remove')).toBeVisible();
     await expect(row(10)).toHaveCount(0);
     await expect.poll(() => worker.evaluate(async () => Object.keys(await chrome.storage.session.get(null))
       .filter(key=>key.startsWith('notified:new:') && /00000000000[abc]:$/.test(key)).length)).toBe(1);
     await batchRow.locator('.batch-toggle').click();
+    await expect(row(10).locator('.duplicate')).toBeVisible();
     await row(10).locator('.pick').click();
     await expect(batchRow.locator('.pick')).toHaveAttribute('aria-pressed','mixed');
     await row(10).locator('.pick').click();
@@ -431,6 +435,14 @@ for (const [width, colorScheme] of [
     });
     if (width === 1440) {
       const count = await wa.evaluate(()=>window.sent.length);
+      routeName = 'Buyer Desk';
+      await wa.evaluate(() => { select('Buyer Desk'); document.querySelector('footer [contenteditable]').innerText = ''; });
+      await batchRow.locator('.arrow').click();
+      const quote = members.map(i => '*' + i.text + '*\n').join('');
+      await expect.poll(async () => (await wa.locator('footer [contenteditable]').innerText())
+        .replace(/\n+$/, '\n')).toBe(quote);
+      await expect(board.locator('#send')).toContainText('4 ENQS');
+      assert.equal(await wa.evaluate(() => window.sent.length), count);
       await batchRow.dragTo(board.locator('.chat').filter({hasText:'Morning Desk'}));
       await expect.poll(()=>wa.evaluate(()=>window.sent.length),{timeout:12000}).toBe(count+1);
       const sent = await wa.evaluate(()=>window.sent.at(-1));
@@ -446,10 +458,18 @@ for (const [width, colorScheme] of [
     await expect(row(10).locator('.change-heading')).toContainText('AMENDED');
     await expect(batchRow.locator('.pick')).toBeDisabled();
     await expect(row(11)).toHaveCount(0);
-    await board.getByRole('button', { name: 'CLEAR ALL' }).click();
-    await expect(feed).toHaveText('NO ENQUIRIES');
+    const clearInactive = board.getByRole('button', { name: 'CLEAR INACTIVE' });
+    await clearInactive.click();
+    await expect(feed.locator('[data-closed="true"]')).toHaveCount(0);
+    await expect(clearInactive).toBeDisabled();
+    await expect(row(2)).toBeVisible();
+    await expect(batchRow).toBeVisible();
+    await batchRow.getByRole('button', { name: 'Remove batch from board' }).click();
+    await expect(batchRow).toHaveCount(0);
     await wa.reload();
-    await expect(feed).toHaveText('NO ENQUIRIES');
+    await expect(row(2)).toBeVisible();
+    await expect(feed.locator('[data-closed="true"], [data-batch]')).toHaveCount(0);
+    for (const index of [10, 11, 12]) await expect(row(index)).toHaveCount(0);
     minimum = '2.0.0';
     await expect(board.locator('#connection')).toHaveAttribute('data-warning', 'update');
     await board.getByRole('button', { name: 'Collapse board' }).click();
@@ -469,6 +489,8 @@ for (const [width, colorScheme] of [
     await expect(board.locator('#supplier .chat')).toHaveCount(0);
     await expect(row(3)).toBeVisible();
     await expect(row(5)).toBeVisible();
+    await expect(batchRow).toBeVisible();
+    await expect(feed.locator('[data-closed="true"]')).toHaveCount(records.filter(i => i.status !== 'open').length);
     await expect(row(2)).toHaveCount(0);
     assert.equal(await wa.evaluate(() => Boolean(window.scheduled)), false);
     console.log('PASS', width, colorScheme, reads);

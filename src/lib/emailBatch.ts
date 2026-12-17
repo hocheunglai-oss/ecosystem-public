@@ -45,6 +45,7 @@ export function batchDraft(row: EmailBatchRow, ports: (ParserPort & { country: s
 
 export function batchFields(row: BatchDraft, changes: Partial<BatchDraft['reviewed']>): BatchDraft {
   const reviewed = { ...row.reviewed, ...changes };
+  if (vesselKey(reviewed.vessel) !== vesselKey(row.reviewed.vessel)) reviewed.imo = '';
   if (!row.previewConflict) reviewed.formattedText = formatEnquiry({ ...reviewed, vlsfoMaxRemarks: reviewed.viscosity,
     buyerName: '', portName: supplierPortById(reviewed.portId ?? '')?.portName ?? '' });
   return { ...row, reviewed, suggestion: undefined, lookupError: undefined };

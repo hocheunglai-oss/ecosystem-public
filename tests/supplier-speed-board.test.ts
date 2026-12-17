@@ -6,7 +6,8 @@ import {
   batch,
   duplicates,
   feedGroups,
-  batchSummary,
+  batchTitle,
+  replyDraft,
   pending,
   supportsBoard,
   verifiedQuote,
@@ -25,8 +26,18 @@ test('batch only open rows from a single email, ordered by receipt, keeping repe
   const singles = [{...normal,batchId:'other'}, {...group[0],id:'closed',status:'lost'}];
   const grouped = feedGroups([...group,...singles]);
   assert.deepEqual(grouped.map(rows=>rows.map(r=>r.id)),[['row1','row2','row3'],['a'],['closed']]);
-  assert.match(batchSummary(grouped[0]).detail,/VLSFO 3/);
+  assert.equal(batchTitle(grouped[0]), 'EXAMPLE · SG · 3 ENQUIRIES');
   assert.equal(feedGroups(group.slice(0,2)).length,2);
+});
+test('bulk reply is scoped to one routable batch in original order, even for repeated vessel details', () => {
+  const rows = [3, 2, 1].map(n => ({ ...normal, id: 'r' + n, canReply: true,
+    batchId: '10000000-0000-4000-8000-000000000001', batchPosition: n,
+    text: n === 1 ? 'FIRST' : '*REPEATED*' }));
+  assert.equal(replyDraft(rows), '*FIRST*\n*REPEATED*\n*REPEATED*\n');
+  for (const change of [{ canReply: false }, { status: 'postponed' }, { batchPosition: 3 },
+    { batchId: '10000000-0000-4000-8000-000000000002' }]) {
+    assert.equal(replyDraft([rows[0], { ...rows[1], ...change }]), '');
+  }
 });
 test('open enquiries match by IMO and per-grade quantity, with exact taking priority', () => {
   for (const [label, text] of [

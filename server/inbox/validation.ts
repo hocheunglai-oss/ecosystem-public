@@ -17,7 +17,7 @@ export function inboxQuery(url: URL): { dataMode: 'live'; limit: number; cursor?
 export function inboxMutation(value: unknown): InboxMutation & { dataMode: 'live' } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ApiError(400, 'Invalid inbox request.');
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some(key => !['requestId', 'action', 'id'].includes(key)) || !['read', 'dismiss', 'dismiss-all'].includes(String(input.action))) throw new ApiError(400, 'Invalid inbox request.');
+  if (Object.keys(input).some(key => !['requestId', 'action', 'id'].includes(key)) || !['read', 'dismiss', 'read-batch', 'dismiss-batch', 'dismiss-all'].includes(String(input.action))) throw new ApiError(400, 'Invalid inbox request.');
   if (input.action === 'dismiss-all' && Object.hasOwn(input, 'id')) throw new ApiError(400, 'Invalid inbox request.');
   return { dataMode: 'live', requestId: uuid(input.requestId), action: input.action as InboxMutation['action'], ...(input.action === 'dismiss-all' ? {} : { id: uuid(input.id) }) };
 }

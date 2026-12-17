@@ -281,6 +281,18 @@ export function deserializeInbox(raw: string, ownerId?: string): IncomingEnquiry
   }
 }
 
+// Keep every receipt in the enquiry workspace. Only notifications represent the email as a unit.
+export function inboxNotifications(items: IncomingEnquiry[]) {
+  const groups = new Map<string, IncomingEnquiry>();
+  for (const item of items) {
+    if (item.dismissed) continue;
+    const key = item.batchId ?? item.id;
+    const previous = groups.get(key);
+    if (!previous || (previous.read && !item.read)) groups.set(key, item);
+  }
+  return [...groups.values()];
+}
+
 type InboxStore = {
   items: IncomingEnquiry[];
   notifications: IncomingEnquiry[];
@@ -294,7 +306,7 @@ type InboxStore = {
   dismiss: (id: string) => void;
   clearNotifications: () => void;
   selected: IncomingEnquiry | null;
-  select: (id: string) => void;
+  select: (id: string, notification?: boolean) => void;
   testAvailable: boolean;
   receiveDemo: (channel: InboxChannel, scenario?: IncomingScenarioId) => IncomingEnquiry | null;
   markLinked: (id: string, enquiryId: string) => void;
@@ -437,9 +449,11 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       const before = snapshotRef.current;
       let clearedUnread = 0;
       const items = before.items.map(item => {
-        if (!targets?.has(item.id) && receipt.item?.id !== item.id) return item;
+        const sibling = (action === 'read-batch' || action === 'dismiss-batch') &&
+          receipt.item?.batchId && item.batchId === receipt.item.batchId;
+        if (!sibling && !targets?.has(item.id) && receipt.item?.id !== item.id) return item;
         if (!item.read && !item.dismissed) clearedUnread++;
-        return action === 'read' ? { ...item, read: true } : { ...item, dismissed: true };
+        return action === 'read' || action === 'read-batch' ? { ...item, read: true } : { ...item, dismissed: true };
       });
       publish({ ...before, items, unreadCount: previous ? Math.max(0, before.unreadCount - clearedUnread) : receipt.unreadCount });
       // A replayed receipt is immutable; fetch today's count instead of applying its stale total.
@@ -458,15 +472,15 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   }
   const visible = current() && snapshot.scope === scope ? snapshot.items : [];
   const items = visible.map(item => ({ ...item, ...(links.current[item.id] && state.enquiries.some(enquiry => enquiry.id === links.current[item.id] && enquiry.owner === owner) ? { enquiryId: links.current[item.id] } : {}) }));
-  const notifications = items.filter(item => !item.dismissed);
+  const notifications = inboxNotifications(items);
   const selected = selection?.scope === scope ? items.find(item => item.id === selection.id) ?? null : null;
-  function select(id: string) {
+  function select(id: string, notification = false) {
     if (!current()) return;
-    const result = selectInboxMessage(snapshotRef.current.items, id, owner, actor);
-    if (!result.selected) return;
+    const item = snapshotRef.current.items.find(row => row.id === id && row.owner === owner);
+    if (!item) return;
     setSelection({ id, scope });
-    if (testAvailable) updateTest(result.items);
-    else if (!snapshotRef.current.items.find(item => item.id === id)?.read) void mutate('read', id);
+    if (testAvailable) updateTest(selectInboxMessage(snapshotRef.current.items, id, owner, actor).items);
+    else if (!item.read) void mutate(notification && item.batchId ? 'read-batch' : 'read', id);
   }
   function receiveDemo(channel: InboxChannel, scenario: IncomingScenarioId = 'normal') {
     if (!current() || !testAvailable) return null;
@@ -484,8 +498,10 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     publish({ ...snapshotRef.current });
   }
   function dismiss(id: string) {
-    if (!current() || !items.some(item => item.id === id)) return;
-    if (testAvailable) updateTest(dismissInboxNotification(snapshotRef.current.items, id, owner)); else void mutate('dismiss', id);
+    const item = items.find(row => row.id === id);
+    if (!current() || !item) return;
+    if (testAvailable) updateTest(dismissInboxNotification(snapshotRef.current.items, id, owner));
+    else void mutate(item.batchId ? 'dismiss-batch' : 'dismiss', id);
   }
   function clearNotifications() {
     if (!current()) return;

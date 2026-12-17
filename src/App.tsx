@@ -119,7 +119,7 @@ function TraderHud({
   mobile,
 }: {
   mobile: boolean;
-  onOpen: (id: WorkspaceId) => void;
+  onOpen: OpenWorkspace;
   onSignOut: () => void;
 }) {
   const { actor, state } = useDemo();
@@ -169,7 +169,7 @@ function TraderHud({
   const role = isAdmin(actor) ? 'admin' : actor.role;
   const title = role === 'trader' ? 'Trader' : roleLabel(role, actor.officeId);
   const utilityActions = <>
-    <InboxMenu onOpen={() => onOpen("enquiry")} target={panelTarget} expanded={accountPanel === "inbox"}
+    <InboxMenu onOpen={emailBatchId => onOpen("enquiry", { emailBatchId })} target={panelTarget} expanded={accountPanel === "inbox"}
       setExpanded={expanded => setAccountPanel(expanded ? "inbox" : null)} />
     <button
       className="hud-settings"
@@ -520,7 +520,7 @@ function Workspace() {
               onOpen={openWorkspace}
               onSignOut={signOut}
             />
-            <InboxBanner onOpen={() => openWorkspace("enquiry")} />
+            <InboxBanner onOpen={emailBatchId => openWorkspace("enquiry", { emailBatchId })} />
           </div>
           {briefAvailable && <div className="development-brief-launcher">
             <button type="button" className="lime-control launcher-toggle ui-button--entry" onClick={event => { event.currentTarget.focus(); openWorkspace('development-brief'); }}>DEVELOPMENT BRIEF</button>

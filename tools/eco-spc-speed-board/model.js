@@ -21,17 +21,27 @@ export function feedGroups(items) {
   });
 }
 
-export function batchSummary(rows) {
-  const entries = rows.map(row => parts(row.text));
-  const names = entries.map(entry => entry.vessel.trim().split(/\s+/)[0]);
+export function batchTitle(rows) {
+  const names = rows.map(row => parts(row.text).vessel.trim().split(/\s+/)[0]);
   const label = names[0] && names.every(name => name === names[0]) ? names[0] : 'BATCH';
-  const dates = [...new Set(entries.map(entry => entry.date.replace(/^SG\s*/i, '')).filter(Boolean))];
-  const grades = new Map();
-  for (const entry of entries) for (const grade of entry.fuels.keys()) grades.set(grade, (grades.get(grade) || 0) + 1);
-  const detail = [dates.slice(0, 2).join(', ') + (dates.length > 2 ? ' +' + (dates.length - 2) : ''),
-    ...[...grades].map(([grade, count]) => grade + ' ' + count)].filter(Boolean).join(' · ');
-  return { title: label + ' · SG · ' + rows.length + ' ENQUIRIES', detail };
+  return label + ' · SG · ' + rows.length + ' ENQUIRIES';
 }
+
+// ECO assigns one owner to each email batch. Never infer a common route from display names.
+export function canQuote(rows) {
+  const first = rows[0];
+  return rows.length > 0 && rows.every(row => open(row) && row.canReply) &&
+    (rows.length === 1 || (uuid.test(first.batchId) && rows.length <= 60 &&
+      rows.every(row => row.batchId === first.batchId) &&
+      new Set(rows.map(row => row.batchPosition)).size === rows.length));
+}
+
+export function replyDraft(rows) {
+  if (!canQuote(rows)) return '';
+  return [...rows].sort((a, b) => a.batchPosition - b.batchPosition)
+    .map(row => '*' + row.text.replaceAll('*', '') + '*\n').join('');
+}
+
 export function duplicates(items) {
   const labels = new Map();
   const vessels = new Map();

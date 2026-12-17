@@ -302,6 +302,22 @@ test('shared LIVE inbox SQL on isolated native PostgreSQL17',async t=>{
    assert.ok(page.items[0].batchId);
    assert.ok(page.items.every(row=>row.batchId===page.items[0].batchId && row.batchSize===3));
    assert.deepEqual([...page.items].sort((a,b)=>a.batchPosition-b.batchPosition).map(row=>row.rawText),input.items);
+   const singlePage=await list(1,{limit:1}),id=singlePage.items[0].id;
+   assert.ok(singlePage.nextCursor);
+   for(const action of ['read-batch','dismiss-batch']) {
+    await assert.rejects(mutate(2,{action,id}),/Inbox item not found/);
+    await assert.rejects(mutate(0,{action,id}),/Inbox item not found/);
+   }
+   assert.equal((await mutate(1,{action:'read',id})).unreadCount,2);
+   const allRead=await mutate(1,{action:'read-batch',id});
+   assert.equal(allRead.changedCount,2);
+   assert.equal(allRead.unreadCount,0);
+   assert.ok((await list(1)).items.every(item=>item.read&&!item.dismissed));
+   const dismiss={action:'dismiss-batch',id,requestId:randomUUID()};
+   const dismissed=await mutate(1,dismiss);
+   assert.equal(dismissed.changedCount,3);
+   assert.deepEqual(await mutate(1,dismiss),dismissed);
+   assert.ok((await list(1)).items.every(item=>item.dismissed));
    const hash=createHash('sha256').update(input.messageId).digest('hex');
    for(const i of [2,3]){
     const child=await lookup(`eco:email:${hash}:${i}`);

@@ -1,5 +1,5 @@
 .email-batch-group { margin-bottom: 8px; border-bottom: 1px solid var(--ui-line); }
-.email-batch-bar, .email-batch-imo, .email-batch-status, .email-batch-foot, .email-batch-toggle {
+.email-batch-bar, .email-batch-summary, .email-batch-imo, .email-batch-status, .email-batch-foot, .email-batch-toggle {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
 }
 .email-batch-bar, .email-batch-foot { flex-wrap: wrap; padding: 10px 0; }
@@ -21,18 +21,22 @@
   min-height: min(112px,22dvh); overflow: auto; border-block: 1px solid var(--ui-line);
 }
 .email-batch-line {
-  display: grid; grid-template-columns: minmax(0,1fr) minmax(168px,24%) minmax(145px,20%);
-  gap: 14px; align-items: center; padding: 10px 2px; overflow-wrap: anywhere;
+  display: grid; grid-template-columns: minmax(0,1fr) 152px 168px;
+  gap: 4px 14px; align-items: center; padding: 6px 2px; overflow-wrap: anywhere;
 }
 .email-batch-line + .email-batch-line { border-top: 1px solid var(--ui-line); }
-.email-batch-line strong { display: block; margin-bottom: 4px; }
-.email-batch-imo input {
+.email-batch-summary { justify-content: flex-start; }
+.email-batch-line > .batch-warning { grid-column: 1 / -1; }
+.email-batch-line input {
   width: 100%; min-width: 0; min-height: 36px; border: 1px solid var(--ui-line); padding: 6px 10px;
   border-radius: var(--ui-radius-control); background: var(--ui-field); color: var(--ui-ink);
 }
-.email-batch-imo + button { margin-top: 6px; }
+.email-batch-summary input { flex: 0 1 200px; font-weight: 700; }
+:root .email-batch-line input[aria-invalid="true"] { border-color: var(--ui-danger); }
+.email-batch-status label[for] { cursor: text; }
+.email-batch-status button { width: 100%; padding-inline: 6px; }
+.email-batch-foot { justify-content: flex-end; }
 .email-batch .icon-button { flex-shrink: 0; }
-.email-batch summary { color: var(--ui-muted); margin-top: 4px; cursor: pointer; }
 .email-batch pre {
   font: inherit; white-space: pre-wrap; line-height: 1.55; padding-block: 10px;
   overflow-wrap: anywhere; margin: 0; color: var(--ui-ink);
@@ -40,8 +44,12 @@
 .email-batch-foot span { flex: 1 1 180px; }
 .email-batch .batch-warning, .email-batch [role="alert"] { color: var(--ui-danger); }
 @media (max-width: 750px) {
-  .email-batch-imo input { min-height: 42px; font-size: 16px; }
-  .email-batch-line { grid-template-columns: minmax(0,1fr); gap: 5px; }
+  .email-batch-line input { min-height: 42px; font-size: 16px; }
+  .email-batch-line { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 6px; padding-block: 10px; }
+  .email-batch-summary { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-column: 1 / -1; gap: 4px 8px; }
+  .email-batch-summary span { grid-column: 1 / -1; grid-row: 2; }
+  .email-batch-status { justify-content: flex-end; text-align: right; }
+  .email-batch-status button { white-space: normal; }
   .email-batch-foot span { flex-basis: 100%; }
   .email-batch-foot button { flex: 1 0 auto; }
 }

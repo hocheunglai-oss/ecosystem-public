@@ -1,4 +1,4 @@
-import { batch, key, open, supportsBoard, uuid, validItem } from './model.js';
+import { batch, canQuote, key, open, replyDraft, supportsBoard, uuid, validItem } from './model.js';
 
 const panel = chrome.runtime.getURL('panel.html');
 const waOrigin = 'https://web.whatsapp.com/';
@@ -145,7 +145,7 @@ async function trade(tabId, input) {
     const rows = input.kind === 'open' ? [] : await currentRows(input.account, input.refs);
     let name = input.name;
     if (input.kind === 'reply') {
-      if (rows.length !== 1 || !open(rows[0]) || !rows[0].canReply) fail('BUYER TRADER GROUP UNAVAILABLE');
+      if (!canQuote(rows)) fail('BUYER TRADER GROUP UNAVAILABLE');
       const reply = await read({ reply: rows[0].id, revision: String(rows[0].revision) });
       if (reply.status !== 200 || reply.data?.account !== input.account || !reply.data.group)
         fail('BUYER TRADER GROUP UNAVAILABLE');
@@ -200,7 +200,7 @@ async function trade(tabId, input) {
     const prefsKey = 'eco-spc-speed-board:' + input.account;
     const prefs = (await chrome.storage.local.get(prefsKey))[prefsKey] || {};
     const message = reply
-      ? '*' + rows[0].text.replaceAll('*', '') + '*\n'
+      ? replyDraft(ownerRows)
       : batch(ownerRows, prefs.ack || {}, prefs.useTemplate ? prefs.opening || '' : '');
     if (input.kind === 'send' && input.name && message !== input.message) fail('SELECT ENQUIRIES AGAIN');
     if (!message || message.length > 60000) fail('SELECT ENQUIRIES AGAIN');

@@ -16,7 +16,7 @@ export interface IncomingEnquiry {
   batchPosition?: number;
 }
 export interface InboxPage { items: IncomingEnquiry[]; nextCursor: string | null; unreadCount: number }
-export type InboxAction = 'read' | 'dismiss' | 'dismiss-all';
+export type InboxAction = 'read' | 'dismiss' | 'read-batch' | 'dismiss-batch' | 'dismiss-all';
 export interface InboxMutation { requestId: string; action: InboxAction; id?: string }
 export interface InboxMutationResult {
   requestId: string;

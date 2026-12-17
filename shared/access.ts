@@ -1,3 +1,5 @@
+export const spcSpeedBoardInstallPath = '/api/access/spc-speed-board';
+
 export interface AccessUser {
   id: string;
   email: string;

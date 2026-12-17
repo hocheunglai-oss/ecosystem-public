@@ -90,6 +90,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await dialog.getByRole('button',{name:'Personal details',exact:true}).click();
         return dialog;
       };
+      const speedBoard = scope => scope.getByRole('link',{name:'Speed Board for Chrome',exact:true});
       const enquiries = async () => {
         const nav=page.getByRole('navigation',{name:'Workspace navigation'});
         const trading=nav.getByRole('button',{name:'Trading',exact:true});
@@ -100,6 +101,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
       try {
         await page.goto(base);
         await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
+        await expect(speedBoard(page)).toHaveCount(0);
         await expect(page.locator('footer')).toContainText('ECOSYSTEM 1.0 | FRATELLI COSULICH');
         assert.equal(privateReads,0);
         actor={...owner};
@@ -108,6 +110,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(page.locator('[data-resource="activity"], [data-resource="hat"], .ui-button--contribution:visible, .contribution-action-hint:visible')).toHaveCount(0);
         await expect(page.getByRole('button',{name:'Developer mode',exact:true})).toHaveCount(0);
         const account = await details();
+        await expect(speedBoard(account)).toHaveCount(0);
         await expect(account.getByRole('button',{name:'Personal details',exact:true})).toHaveAttribute('aria-current','page');
         await expect(account.getByRole('button',{name:'User Management',exact:true})).toBeVisible();
         await expect(account.getByRole('button',{name:'Contribution',exact:true})).toHaveCount(0);
@@ -175,6 +178,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           await close();
           const before=privateReads;
           const privateDetails=await details(); await expect(privateDetails.getByText(group,{exact:true})).toHaveCount(0);
+          await expect(speedBoard(privateDetails)).toHaveCount(0);
           assert.equal(privateReads,before);
           await close();
           await page.getByRole('button',{name:'Back to '+owner.displayName,exact:true}).first().click();
@@ -203,6 +207,13 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           const privateDetails=await details();
           await expect(privateDetails.getByRole('button',{name:'User Management',exact:true})).toHaveCount(0);
           await expect(privateDetails.getByText('Synthetic Member Group',{exact:true})).toBeVisible();
+          if (role==='spc-trader') {
+            await expect(speedBoard(privateDetails)).toBeVisible();
+            await expect(speedBoard(privateDetails)).toHaveAttribute('href','/api/access/spc-speed-board');
+            await shot('spc-speed-board');
+          } else {
+            await expect(speedBoard(privateDetails)).toHaveCount(0);
+          }
           await expect(privateDetails.getByRole('button',{name:'Connect dispatcher',exact:true})).toHaveCount(0); await close();
         }
         assert.ok(queueReads>=1); assert.deepEqual(problems,[]);

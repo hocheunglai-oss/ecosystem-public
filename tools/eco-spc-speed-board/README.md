@@ -2,7 +2,11 @@
 
 Three or more open enquiries from one ECO email share a collapsed row. Use the triangle to expand, pick individual vessels, or select the header to add the whole batch to a selection. Dragging the header sends the whole visible batch plus any selected outside enquiries to the highlighted chat. A pending amendment remains visible and must be handled individually before the entire batch can be forwarded. Closed enquiries stay separate.
 
-Package with `node scripts/package-spc-speed-board.mjs <new-folder>`. Load that directory in the supplier trader’s Chrome profile. Keep WhatsApp Web and a signed-in LIVE ECO tab in that profile. Refresh both tabs after reloading an unpacked extension. ECO checks the real administrator or SPC trader permission on every read. VIEW AS and TEST cannot use the board.
+SPC Traders can open **Speed Board for Chrome** under **Settings → Personal Details**. For a ZIP download, extract it to a permanent folder, then open `chrome://extensions`, enable Developer mode, and choose **Load unpacked**. Select the folder containing `manifest.json`. For an unpacked update, replace the files in the existing folder and choose **Reload** on the extension card so Chrome retains the saved shortcuts and templates.
+
+Developers can package with `node scripts/package-spc-speed-board.mjs <new-folder>`. Keep WhatsApp Web and a signed-in LIVE ECO tab in the trader’s Chrome profile. Refresh both tabs after reloading an unpacked extension. ECO checks the real administrator or SPC trader permission on every read. VIEW AS and TEST cannot use the board.
+
+Operators can set `ECO_SPEED_BOARD_CHROME_WEB_STORE_URL` to the approved Chrome Web Store listing. The same Settings link then opens the listing after checking the trader’s ECO role.
 
 The left column holds the trader’s saved supplier and buyer chats. Open a chat in WhatsApp and use ADD AS SUPPLIER or ADD AS BUYER. The handle opens Rename, Send Selected and Remove. Renaming changes the label. The original WhatsApp destination stays attached to the shortcut. Drag a shortcut to its new position or use Alt and an arrow key on its handle. Up and down reorder. Left or right moves it to the other list.
 

@@ -37,6 +37,12 @@
           <label><input type="checkbox" id="use-template" /> USE TEMPLATE</label
           ><button id="edit-opening" aria-expanded="false">EDIT</button>
           <textarea hidden id="opening" aria-label="Opening template" maxlength="600" rows="2"></textarea>
+          <div id="transfer" hidden>
+            <span>SHORTCUTS AND TEMPLATE · KEEP THE FILE PRIVATE</span>
+            <button id="backup" type="button">BACK UP</button>
+            <button id="restore" type="button">RESTORE</button>
+            <input id="backup-file" hidden type="file" accept=".json,application/json" />
+          </div>
         </div>
         <ul id="feed" aria-label="Singapore enquiries"></ul>
       </section>

@@ -6,7 +6,17 @@ SPC Traders can open **Speed Board for Chrome** under **Settings → Personal De
 
 Developers can package with `node scripts/package-spc-speed-board.mjs <new-folder>`. Keep WhatsApp Web and a signed-in LIVE ECO tab in the trader’s Chrome profile. Refresh both tabs after reloading an unpacked extension. ECO checks the real administrator or SPC trader permission on every read. VIEW AS and TEST cannot use the board.
 
-Operators can set `ECO_SPEED_BOARD_CHROME_WEB_STORE_URL` to the approved Chrome Web Store listing. The same Settings link then opens the listing after checking the trader’s ECO role.
+## Moving to the Chrome Web Store
+
+Install from Settings once in the Chrome profile that runs WhatsApp Web. Chrome then manages updates. If an update is waiting, finish any sends and restart Chrome. Settings shows the running version starting with 1.4.0. Refresh ECO after installing or reloading the extension. Earlier builds cannot report their version.
+
+If an unpacked copy has shortcuts or a custom opening, update it in its existing folder to 1.4.0 first. In the board choose EDIT by USE TEMPLATE, then BACK UP. Keep the JSON file private. Disable the old copy, install the approved Store copy, and refresh ECO and WhatsApp Web. In the same ECO account choose EDIT → RESTORE and select that file before adding shortcuts. The transfer leaves the old copy intact, skips enquiry history and refuses to replace existing settings. Verify both lists, chat destinations, labels, order and template before deleting your backup. For rollback disable the Store copy and re-enable the original. Keep only one copy enabled.
+
+## Publishing
+
+Increase the manifest version and run `node scripts/package-spc-speed-board.mjs --store <new-zip-path>` from the verified release. Upload this root-manifest archive to the same company-owned unlisted item each time. Keep the ordinary trader ZIP separate. After approval and verification, configure `ECO_SPEED_BOARD_CHROME_WEB_STORE_URL` with the exact listing and `ECO_SPEED_BOARD_CHROME_WEB_STORE_VERSION` with its published version. Update the latter only once each release is available. An unknown Store version is shown as unavailable. With no valid listing the role-checked link still supplies the manual ZIP. Verify an existing trader’s migration before wider rollout.
+
+## Trading
 
 The left column holds the trader’s saved supplier and buyer chats. Open a chat in WhatsApp and use ADD AS SUPPLIER or ADD AS BUYER. The handle opens Rename, Send Selected and Remove. Renaming changes the label. The original WhatsApp destination stays attached to the shortcut. Drag a shortcut to its new position or use Alt and an arrow key on its handle. Up and down reorder. Left or right moves it to the other list.
 

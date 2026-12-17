@@ -10,6 +10,7 @@ import { installProfileTabMocks } from './fixtures/profile-tabs.mjs';
 import { activateDeveloperMode, createLiveFixtureBuyer } from './fixtures/test-workspace.mjs';
 import { invalidateFixtureAuthority } from './fixtures/authority-transition.mjs';
 import { installStagingCookies } from './fixtures/protection-cookies.mjs';
+import { installSpeedBoardStatus } from './fixtures/speed-board-status.mjs';
 
 const base = process.env.ECO_ACTIONS_ORIGIN || 'http://127.0.0.1:4399';
 const out = resolve(process.env.ECO_ACTIONS_OUTPUT || '/private/tmp/eco-contribution-actions');
@@ -39,6 +40,7 @@ async function fixture(context) {
     if(path==='phone-requests')return route.fulfill({json:{requests:[]}});
     state.unexpected.push(path);return route.fulfill({status:403,json:{message:'Unavailable.'}});
   });
+  await installSpeedBoardStatus(context, () => state.preview ? null : state.user);
   await context.route('**/api/admin/**',route=>{
     const path=new URL(route.request().url()).pathname.split('/api/admin/')[1], request=route.request();
     if(path==='feedback'&&request.method()==='POST'){

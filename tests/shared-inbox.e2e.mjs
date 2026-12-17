@@ -99,7 +99,14 @@ async function verifyPolling(page, session, inbox) {
     await page.clock.runFor(15_000);
     assert.equal(gets(), before + 1, 'A slow read must not be restarted or overlapped by five-second polls or focus events');
     assert.deepEqual(failures, [], 'Active read was not aborted by polling');
-    release(); await expect(inbox.locator('.inbox-list')).toHaveAttribute('aria-busy', 'false');
+    // Separate delivery of the deliberately held response from the UI completion check.
+    const delivered = page.waitForResponse(response => response.request().method() === 'GET'
+      && new URL(response.url()).pathname === '/api/enquiries/inbox');
+    release();
+    const response = await delivered;
+    assert.equal(response.status(), 200);
+    assert.equal(await response.finished(), null);
+    await expect(inbox.locator('.inbox-list')).toHaveAttribute('aria-busy', 'false');
     await page.clock.runFor(4_999); assert.equal(gets(), before + 1, 'Deadline starts after completion');
     await page.clock.runFor(1); await expect.poll(gets).toBe(before + 2);
     await expect(inbox.locator('.inbox-list')).toHaveAttribute('aria-busy', 'false');

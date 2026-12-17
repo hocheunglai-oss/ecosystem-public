@@ -1,7 +1,8 @@
 {
-  "description": "Startup JavaScript stays below 309.2 KB (308941 bytes measured). Including the on-demand email batch review and port statistics, core JavaScript is 314176 bytes gzip, capped at 314.4 KB. On-demand PDF.js renderer/worker/decoders: 700 KB gzip (668 KB measured). All PDF assets including fonts/CMaps/wasm: 5 MB raw (4.77 MB measured). Every asset remains scanned and counted in total build bytes. These are regression ceilings, not latency guarantees.",
+  "description": "Startup JavaScript is capped at 309.2 KB gzip. Including on-demand email batch review and port statistics the core cap is 314.4 KB. The SPC-only Speed Board setup has a separate 1.5 KB gzip limit when loaded on demand. PDF.js renderer, worker and decoders have a 700 KB gzip ceiling and all PDF assets have a 5 MB raw ceiling. Every asset remains scanned and counted in total build bytes.",
   "maxStartupJavaScriptGzipBytes": 309200,
   "maxJavaScriptGzipBytes": 314400,
+  "maxOptionalSpeedBoardGzipBytes": 1500,
   "maxOptionalPdfJavaScriptGzipBytes": 700000,
   "maxOptionalPdfAssetBytes": 5000000,
   "maxCssGzipBytes": 66200,

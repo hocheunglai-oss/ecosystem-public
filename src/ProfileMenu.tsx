@@ -1,6 +1,6 @@
 import { LogOut } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
-import { normalizeAccessPhone, spcSpeedBoardInstallPath } from "../shared/access";
+import { lazy, Suspense, useRef, useState, type FormEvent } from "react";
+import { normalizeAccessPhone } from "../shared/access";
 import { useAccess } from "./auth";
 import { usePhoneChangeRequests } from "./PhoneChangeRequests";
 import { WhatsAppRouteDetails } from "./WhatsAppRouteDetails";
@@ -21,6 +21,9 @@ export function ProfileMenu({ onSignOut }: { onSignOut: () => void }) {
 const phoneField = 'WhatsApp phone';
 const fields = [phoneField, 'Name', 'Office', 'Email', 'SPC WhatsApp group'] as const;
 type ChangeField = typeof fields[number];
+
+const SpeedBoardSetup = lazy<React.ComponentType>(() => import('./SpeedBoardSetup')
+  .catch(() => ({ default: () => 'Refresh ECO to load Speed Board.' })));
 
 export function PersonalDetails() {
   const { realUser, preview } = useAccess();
@@ -114,12 +117,12 @@ export function PersonalDetails() {
         <button type="button" className="ui-button" disabled={submitting} onClick={() => edit(null)}>Cancel</button>
         <button type="submit" className="ui-button ui-button--primary" disabled={submitting || readOnly || (isPhone && phoneUnavailable)}>{submitting ? 'Submitting…' : 'Submit request'}</button>
       </div>
-    </form> : <div className="personal-details-actions">
+    </form> : <>
       <button type="button" className="ui-button" disabled={readOnly || loading}
         onClick={() => edit(phoneUnavailable ? 'Name' : phoneField)}>Request change</button>
       {!readOnly && realUser.isActive && realUser.isSpcTrader &&
-        <a className="ui-button" href={spcSpeedBoardInstallPath} target="_blank" rel="noopener noreferrer">Speed Board for Chrome</a>}
-    </div>}
+        <Suspense fallback={null}><SpeedBoardSetup /></Suspense>}
+    </>}
   </section>;
 }
 

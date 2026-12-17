@@ -31,7 +31,10 @@
 .personal-phone-form { display: grid; gap: 10px; margin-top: 12px; }
 .personal-phone-form label { display: grid; gap: 6px; color: var(--ink); font-size: var(--ui-text-label); font-weight: var(--ui-weight-label); }
 .personal-phone-form :is(input,select) { width: 100%; min-width: 0; min-height: var(--ui-field-height); padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--ui-radius-control); background: var(--ui-control-surface); color: var(--ink); font-family: var(--ui-font); font-size: var(--ui-text-body); }
-.personal-details-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.personal-board { display: grid; justify-items: start; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--ui-line); font-size: var(--ui-text-body); }
+.personal-board [role="status"] { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ui-muted); font-size: var(--ui-text-label); line-height: 1.45; overflow-wrap: anywhere; }
+.personal-board-warning { color: var(--ui-danger); }
+.personal-board .ui-button { max-width: 100%; white-space: normal; }
 .personal-phone-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .personal-phone-error { margin-top: 10px; color: var(--ui-danger); font-size: var(--ui-text-body); }
 .personal-phone-error p { margin: 0 0 6px; }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
@@ -151,6 +151,16 @@ for (const [width, colorScheme] of [
     );
     const eco = await browser.newPage();
     await eco.goto('https://eco.fcuno.com/');
+    const detectVersion = () => eco.evaluate(() => {
+      const replies = [];
+      const collect = e => replies.push(JSON.parse(e.detail));
+      document.addEventListener('eco-speed-board-version', collect);
+      document.dispatchEvent(new Event('eco-speed-board-check'));
+      document.removeEventListener('eco-speed-board-version', collect);
+      return replies;
+    });
+    const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'));
+    await expect.poll(detectVersion).toEqual([{ id: new URL(worker.url()).hostname, version: manifest.version }]);
     const wa = await browser.newPage();
     await wa.goto('https://web.whatsapp.com/');
     await wa.bringToFront();
@@ -232,6 +242,26 @@ for (const [width, colorScheme] of [
       await expect(feed).not.toContainText('CHECK DELIVERY IN ECO');
       await expect(board.getByRole('button', { name: 'SHOW HIDDEN' })).toHaveCount(0);
     }
+    await board.locator('#edit-opening').click();
+    const transfer = board.locator('#transfer');
+    await expect(transfer).toBeVisible();
+    assert.ok(await transfer.evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (process.env.ECO_SPEED_BOARD_UI_OUTPUT) await dock.screenshot({
+      path: join(process.env.ECO_SPEED_BOARD_UI_OUTPUT, 'transfer-' + width + '-' + colorScheme + '.png'),
+    });
+    const downloading = wa.waitForEvent('download', { timeout: 8000 });
+    await board.locator('#backup').click();
+    const backup = await readFile(await (await downloading).path());
+    const saved = JSON.parse(backup.toString());
+    assert.equal(saved.chats[0].label, 'Morning Desk');
+    assert.equal(saved.chats[0].name, 'Test Supplier A');
+    assert.deepEqual(Object.keys(saved).sort(), ['account','chats','format','opening','useTemplate']);
+    const upload = () => board.locator('#backup-file').setInputFiles({
+      name:'shortcuts.json', mimeType:'application/json', buffer:backup,
+    });
+    await upload();
+    await expect(board.getByRole('alert')).toContainText('ALREADY HAS SAVED SETTINGS');
+    await board.locator('#edit-opening').click();
     if (width === 1440) {
       await board.getByRole('button', { name: 'Manage Morning Desk' }).dragTo(board.locator('#buyer'));
       await expect(board.locator('#buyer .chat')).toContainText('Morning Desk');
@@ -478,6 +508,7 @@ for (const [width, colorScheme] of [
     await wa.getByRole('button', { name: 'Open ECO SPC Speed Board' }).click();
     await expect(feed).toBeVisible();
     await eco.evaluate(() => (document.documentElement.dataset.ecoDataMode = 'test'));
+    assert.deepEqual(await detectVersion(), []);
     await expect(board.locator('#connection')).toContainText('LIVE ECO');
     await expect(feed).toBeHidden();
     role = 403;
@@ -493,6 +524,20 @@ for (const [width, colorScheme] of [
     await expect(feed.locator('[data-closed="true"]')).toHaveCount(records.filter(i => i.status !== 'open').length);
     await expect(row(2)).toHaveCount(0);
     assert.equal(await wa.evaluate(() => Boolean(window.scheduled)), false);
+    await board.locator('#edit-opening').click();
+    await upload();
+    await expect(board.getByRole('alert')).toContainText('FOR THIS ECO ACCOUNT');
+    await expect(board.locator('#supplier .chat')).toHaveCount(0);
+    // Emulate a new Store installation with empty storage in this disposable profile.
+    await worker.evaluate(owner => chrome.storage.local.remove('eco-spc-speed-board:' + owner), actor);
+    account = actor;
+    await wa.reload();
+    await expect(feed).toBeVisible();
+    await board.locator('#edit-opening').click();
+    await upload();
+    await expect(board.getByRole('alert')).toContainText('TEMPLATE RESTORED');
+    await wa.reload();
+    await expect(board.locator('#supplier .chat')).toContainText('Morning Desk');
     console.log('PASS', width, colorScheme, reads);
   } finally {
     await browser.close();

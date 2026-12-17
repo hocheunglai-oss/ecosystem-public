@@ -7,6 +7,7 @@ import { installSharedAttachments } from './fixtures/shared-attachments.mjs';
 import { installProfileTabMocks } from './fixtures/profile-tabs.mjs';
 import { installSharedLocations } from './fixtures/shared-locations.mjs';
 import { installStagingCookies } from './fixtures/protection-cookies.mjs';
+import { installSpeedBoardStatus } from './fixtures/speed-board-status.mjs';
 
 // Exercise the native switch without a production identity or business writes.
 // Moving artwork and actual night pixels remain covered by background-choice.
@@ -44,6 +45,7 @@ async function mocks(context) {
     return route.fulfill({ status: 503, json: { message: 'Unmatched synthetic test request.' } });
   });
   const user = () => state.signedIn ? member : null;
+  await installSpeedBoardStatus(context, user);
   await installSharedLocations(context, { user });
   await installSharedAttachments(context, { user });
   await installProfileTabMocks(context, { ownerId: () => user()?.id });

@@ -29,7 +29,7 @@ export type InboxChannel = "whatsapp" | "email";
 export interface IncomingEnquiry extends Omit<SharedIncomingEnquiry, 'dismissed'> { dismissed?: boolean }
 
 // Synthetic mappings are defaults only; current profiles drive new arrivals.
-export const demoContacts = contactsFor({});
+export const demoContacts = /* @__PURE__ */ contactsFor({});
 export const normalizeInboxSender = normalizeContact;
 
 function tradingInboxOwner(owner: string, accessActor?: Actor): boolean {

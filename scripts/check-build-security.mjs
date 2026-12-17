@@ -37,7 +37,7 @@ export function credentialFindings(content, environment = {}) {
 }
 
 export async function inspectBuild(directory, budgets, environment = {}) {
-  const metrics = { fileCount: 0, totalBuildBytes: 0, javaScriptGzipBytes: 0, coreJavaScriptGzipBytes: 0, startupJavaScriptGzipBytes: 0, optionalPdfJavaScriptGzipBytes: 0, optionalPdfAssetBytes: 0, cssGzipBytes: 0 };
+  const metrics = { fileCount: 0, totalBuildBytes: 0, javaScriptGzipBytes: 0, coreJavaScriptGzipBytes: 0, startupJavaScriptGzipBytes: 0, optionalSpeedBoardGzipBytes: 0, optionalPdfJavaScriptGzipBytes: 0, optionalPdfAssetBytes: 0, cssGzipBytes: 0 };
   const entryHtml = await readFile(join(directory, 'index.html'), 'utf8');
   const findings = [];
   async function walk(current) {
@@ -65,6 +65,9 @@ export async function inspectBuild(directory, budgets, environment = {}) {
         // They remain scanned above and counted in total bytes; the core ceiling
         // stays unchanged instead of being increased for an optional reader.
         if (name.startsWith(pdfPreviewAssetPath) && /^(?:pdf(?:\.worker)?\.min\.mjs|wasm\/(?:jbig2|openjpeg)_nowasm_fallback\.js)$/.test(name.slice(pdfPreviewAssetPath.length))) metrics.optionalPdfJavaScriptGzipBytes += size;
+        // Only the separately loaded SPC trader setup qualifies. Preloading it incurs the full startup cost.
+        else if (/^assets\/SpeedBoardSetup-[\w-]+\.js$/.test(name) && !entryHtml.includes(entry.name))
+          metrics.optionalSpeedBoardGzipBytes += size;
         else {
           metrics.coreJavaScriptGzipBytes += size;
           // Count unknown chunks and preloaded views against startup as well as the overall ceiling.
@@ -92,6 +95,9 @@ export async function inspectBuild(directory, budgets, environment = {}) {
   const optionalLimit = budgets.maxOptionalPdfJavaScriptGzipBytes ?? 0;
   if (!Number.isSafeInteger(optionalLimit) || optionalLimit < 0) throw new Error('Invalid optional PDF budget');
   if (metrics.optionalPdfJavaScriptGzipBytes > optionalLimit) findings.push({ file: 'dist', rule: 'budget:optionalPdfJavaScriptGzipBytes' });
+  const boardLimit = budgets.maxOptionalSpeedBoardGzipBytes ?? 0;
+  if (!Number.isSafeInteger(boardLimit) || boardLimit < 0) throw new Error('Invalid Speed Board budget');
+  if (metrics.optionalSpeedBoardGzipBytes > boardLimit) findings.push({ file: 'dist', rule: 'budget:optionalSpeedBoardGzipBytes' });
   const optionalAssetsLimit = budgets.maxOptionalPdfAssetBytes ?? 0;
   if (!Number.isSafeInteger(optionalAssetsLimit) || optionalAssetsLimit < 0) throw new Error('Invalid optional PDF assets budget');
   if (metrics.optionalPdfAssetBytes > optionalAssetsLimit) findings.push({ file: 'dist', rule: 'budget:optionalPdfAssetBytes' });

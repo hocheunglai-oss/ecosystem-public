@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { chromium, webkit, expect } from '@playwright/test';
 import { installSharedLocations } from './fixtures/shared-locations.mjs';
 import { installStagingCookies } from './fixtures/protection-cookies.mjs';
+import { installSpeedBoardStatus } from './fixtures/speed-board-status.mjs';
 
 // Actual touch/keyboard interactions in disposable browser contexts. Every API
 // response is synthetic, including authentication; no business data is changed.
@@ -41,6 +42,7 @@ async function mocks(context) {
     state.unexpected.push(`${request.method()} ${path}`);
     return route.fulfill({ status: 503, json: { message: 'Unmatched synthetic test request.' } });
   });
+  await installSpeedBoardStatus(context, () => state.signedIn ? member : null);
   await installSharedLocations(context, { user: () => state.signedIn ? member : null });
   return state;
 }

@@ -36,6 +36,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
       const problems = [];
       page.on('pageerror', error => problems.push(error.message));
       let actor = null, preview = null, privateReads = 0, queueReads = 0;
+      let storeId = null;
       const member = {...owner, id:'10000000-0000-4000-8000-000000000019', displayName:'SYNTHETIC MEMBER',
         email:'member@example.test', officeId:'CREDIT', officeName:'CREDIT', isAdmin:false};
       await installStagingCookies(context,base);
@@ -63,6 +64,12 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           return respond({user:member});
         }
         if (path === '/api/access/phone-requests') return respond({requests:[]});
+        if (path === '/api/access/spc-speed-board') {
+          assert.equal(url.search, '?status=1');
+          assert.equal(preview, null);
+          assert.ok(actor?.isSpcTrader);
+          return respond({ latest: '1.10.0', storeId });
+        }
         if (path === '/api/enquiries/dispatcher') {
           assert.equal(req.method(),'GET'); assert.equal(preview,null);
           privateReads++;
@@ -90,7 +97,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await dialog.getByRole('button',{name:'Personal details',exact:true}).click();
         return dialog;
       };
-      const speedBoard = scope => scope.getByRole('link',{name:'Speed Board for Chrome',exact:true});
+      const speedBoard = scope => scope.getByRole('group',{name:'Speed Board for Chrome',exact:true});
       const enquiries = async () => {
         const nav=page.getByRole('navigation',{name:'Workspace navigation'});
         const trading=nav.getByRole('button',{name:'Trading',exact:true});
@@ -208,10 +215,36 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           await expect(privateDetails.getByRole('button',{name:'User Management',exact:true})).toHaveCount(0);
           await expect(privateDetails.getByText('Synthetic Member Group',{exact:true})).toBeVisible();
           if (role==='spc-trader') {
-            await expect(speedBoard(privateDetails)).toBeVisible();
-            await expect(speedBoard(privateDetails)).toHaveAttribute('href','/api/access/spc-speed-board');
-            await expect(speedBoard(privateDetails)).toHaveAttribute('target','_blank');
+            const setup = speedBoard(privateDetails);
+            const link = setup.getByRole('link');
+            await expect(link).toHaveText('Download Speed Board ZIP');
+            await expect(link).toHaveAttribute('href','/api/access/spc-speed-board');
+            await expect(link).toHaveAttribute('target','_blank');
+            await expect(setup).toContainText('Not detected');
+            await page.evaluate(() => {
+              document.addEventListener('eco-speed-board-check', () => {
+                document.dispatchEvent(new CustomEvent('eco-speed-board-version', {detail:'invalid'}));
+                document.dispatchEvent(new CustomEvent('eco-speed-board-version', {
+                  detail: JSON.stringify({ id:'a'.repeat(32), version:'1.9.0' }),
+                }));
+              });
+              window.dispatchEvent(new Event('focus'));
+            });
+            await expect(setup).toContainText('Installed · 1.9.0');
+            await expect(setup).toContainText('Update available');
+            await expect(setup).toContainText('Latest · 1.10.0');
+            await link.scrollIntoViewIfNeeded();
             await shot('spc-speed-board');
+            storeId = 'a'.repeat(32);
+            await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+            await expect(link).toHaveText('View in Chrome Web Store');
+            await expect(setup).toContainText('Chrome updates automatically');
+            await link.scrollIntoViewIfNeeded();
+            await shot('spc-speed-board-store');
+            storeId = 'b'.repeat(32);
+            await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+            await expect(link).toHaveText('Install Speed Board');
+            await expect(setup).toContainText('Manual copy');
           } else {
             await expect(speedBoard(privateDetails)).toHaveCount(0);
           }

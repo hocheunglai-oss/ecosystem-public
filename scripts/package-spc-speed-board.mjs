@@ -1,5 +1,6 @@
 import { constants } from 'node:fs';
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { zipSync } from 'fflate';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spcSpeedBoardPackageFiles } from '../config/spcSpeedBoard.ts';
@@ -13,9 +14,20 @@ export async function packageSpcSpeedBoard(destination) {
     copyFile(new URL(source, root), join(destination, name), constants.COPYFILE_EXCL)));
 }
 
+// The trader download has a containing folder. Google requires manifest.json at the ZIP root.
+export async function packageStoreZip(destination) {
+  const files = await Promise.all(spcSpeedBoardPackageFiles
+    .filter(([, name]) => name !== 'README.md')
+    .map(async ([source, name]) => [name, await readFile(new URL(source, root))]));
+  const zip = zipSync(Object.fromEntries(files), { mtime: new Date(2020, 0, 1) });
+  await writeFile(destination, zip, { flag: 'wx' });
+}
+
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  if (process.argv.length !== 3) throw new Error('Pass a new folder path for the unpacked Chrome extension.');
-  const destination = resolve(process.argv[2]);
-  await packageSpcSpeedBoard(destination);
+  const store = process.argv[2] === '--store';
+  if (process.argv.length !== (store ? 4 : 3)) throw new Error('Pass a new folder or --store <new-zip-path>.');
+  const destination = resolve(process.argv[store ? 3 : 2]);
+  if (store) await packageStoreZip(destination);
+  else await packageSpcSpeedBoard(destination);
   console.log(destination);
 }

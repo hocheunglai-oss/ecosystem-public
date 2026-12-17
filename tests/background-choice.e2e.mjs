@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { chromium, webkit, expect } from '@playwright/test';
 import { installSharedLocations } from './fixtures/shared-locations.mjs';
 import { installStagingCookies } from './fixtures/protection-cookies.mjs';
+import { installSpeedBoardStatus } from './fixtures/speed-board-status.mjs';
 const base=process.env.ECO_BACKGROUND_UI_ORIGIN || 'http://127.0.0.1:4286';
 const out=resolve(process.env.ECO_BACKGROUND_UI_OUTPUT || tmpdir()+'/eco-background-choice');
 const reports=resolve(process.env.ECO_BACKGROUND_REPORT_OUTPUT || out);
@@ -43,6 +44,7 @@ async function mocks(context) {
     state.unexpected.push(`${request.method()} ${path}`);
     return route.fulfill({ status: 503, json: { message: 'Unmatched synthetic test request.' } });
   });
+  await installSpeedBoardStatus(context, () => state.signedIn ? state.user : null);
   await installSharedLocations(context, { user: () => state.signedIn ? state.user : null });
   return state;
 }

@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium, webkit, expect } from '@playwright/test';
 import { installStagingCookies } from './fixtures/protection-cookies.mjs';
+import { installSpeedBoardStatus } from './fixtures/speed-board-status.mjs';
 import { installSharedLocations } from './fixtures/shared-locations.mjs';
 import { WATER_NIGHT_MATRIX, WATER_NIGHT_CHANNELS } from '../src/waterNightPalette.ts';
 
@@ -91,6 +92,7 @@ async function mocks(context) {
     state.unexpected.push(`${request.method()} ${path}`);
     return route.fulfill({ status: 503, json: { message: 'Unmatched synthetic test request.' } });
   });
+  await installSpeedBoardStatus(context, () => state.signedIn ? state.user : null);
   const locations = await installSharedLocations(context, { user: () => state.signedIn ? state.user : null });
   return { state, locations };
 }

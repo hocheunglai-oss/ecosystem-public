@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 // https://developers.google.com/workspace/drive/api/guides/delete
 const ORIGIN = 'https://www.googleapis.com';
 const MIME = 'application/octet-stream';
+const RETENTION_PROOF_MS = 10 * 60_000;
 const AGE_HEADER = 'age-encryption.org/v1\n';
 const FILE_FIELDS = 'id,name,mimeType,parents,owners(emailAddress),ownedByMe,shared,driveId,trashed,size,sha256Checksum,version,appProperties,capabilities(canEdit,canTrash,canAddChildren,canListChildren)';
 const DEFAULTS = Object.freeze({ applicationTag: 'eco-nightly-v1',
@@ -495,9 +496,22 @@ export function createDriveBackupClient({ authorizedFetch, config, beforeMutatio
     check(checked.value.sha256===sha256&&checked.value.size===size&&get(checked.file,'SnapshotAt')===snapshotAt,'RETENTION_FILE_CHANGED');
     return mint(checked.file);
   }
+  function proofAge(receipt) {
+    const expected=mintedFiles.get(receipt),at=new Date(now()).getTime();
+    check(expected&&at>=expected.at,'CURRENT_VERIFICATION_REQUIRED');
+    return at-expected.at;
+  }
+  // A slow secondary pass may outlast the original current-pair readback.
+  // Mint a separate proof only after checking the entire ciphertext and pinned identity again.
+  async function refreshRetentionReceipt(receipt) {
+    if(proofAge(receipt)<RETENTION_PROOF_MS)return receipt;
+    const fresh=await verifyForRetention(receipt);
+    check(mintedFiles.get(fresh).fingerprint===mintedFiles.get(receipt).fingerprint,'RETENTION_FILE_CHANGED');
+    return fresh;
+  }
   async function assertRetentionReceipt(receipt) {
+    check(proofAge(receipt)<=RETENTION_PROOF_MS,'CURRENT_VERIFICATION_REQUIRED');
     const expected=mintedFiles.get(receipt);
-    check(expected&&new Date(now()).getTime()-expected.at<=600_000&&new Date(now()).getTime()>=expected.at,'CURRENT_VERIFICATION_REQUIRED');
     await verifyTarget();const file=await metadata(receipt.fileId);descriptor(file);await verifyPrivate(file);
     check(fingerprint(file)===expected.fingerprint,'RETENTION_FILE_CHANGED');return file;
   }
@@ -623,5 +637,5 @@ export function createDriveBackupClient({ authorizedFetch, config, beforeMutatio
     return { keepNights: cfg.keepNights, retainedNights: nights.slice(0, cfg.keepNights), trashed, permanentDeletionUsed: false };
   }
   return Object.freeze({ verifyTarget, findVerifiedNight, uploadAndVerify, retainLatestNights, listManagedBackups, verifyArchiveReadOnly, downloadVerifiedArchive,
-    verifyForRetention,assertRetentionReceipt,trashVerified });
+    verifyForRetention,refreshRetentionReceipt,assertRetentionReceipt,trashVerified });
 }

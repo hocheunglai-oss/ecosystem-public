@@ -46,24 +46,27 @@ export default function SpeedBoardSetup() {
   }, [dataMode, namespace]);
   const installed = [...copies.values()][0];
   const store = release?.storeId;
-  const outdated = installed && release?.latest && !supportsBoard(installed, release.latest);
-  const manual = store && installed && !copies.has(store);
+  const latest = release?.latest;
+  const current = installed && latest && supportsBoard(installed, latest);
   const warning = copies.size > 1 ? 'Multiple copies detected. Keep one enabled after transferring shortcuts.'
-    : manual ? 'Manual copy. Back up shortcuts and template before switching to the Store.'
-    : outdated ? (store ? 'Update available. Chrome updates automatically when idle. Restart after sending if needed.' : 'Update available. Replace the files in the same folder and reload the extension.')
+    : store && installed && !copies.has(store) ? 'Manual copy. Back up shortcuts and template before switching to the Store.'
+    : installed && latest && !current ? (store ? 'Update available. Chrome updates automatically when idle.'
+      : 'Update available. Replace the files in the same folder and reload the extension.')
     : null;
-  return <div className="personal-board" role="group" aria-label="Speed Board for Chrome">
-    <strong>Speed Board for Chrome</strong>
+  const action = store ? copies.has(store) ? 'View in Chrome Web Store' : 'Install Speed Board'
+    : !release ? 'Get Speed Board' : current ? 'Download again'
+    : (installed && latest ? 'Download update' : 'Download ZIP') + (latest ? ' · ' + latest : '');
+  return <div className="personal-board">
     <div role="status">
-      <span>Installed · {[...copies.values()].join(' / ') || 'Not detected'}</span>
-      <span>Latest · {release === undefined ? 'Checking…' : release?.latest || 'Unavailable'}</span>
-      {warning ? <strong className="personal-board-warning">{warning}</strong>
-        : !installed ? <span>Already installed? Refresh ECO. Older copies may not report a version.</span>
-        : store ? <span>Chrome manages updates.</span> : null}
+      {release === undefined ? 'Checking…' : installed &&
+        <span>{current && !warning ? 'Up to date' : 'Installed'} · {[...copies.values()].join(' / ')}</span>}
+      {warning && <strong className="personal-board-warning">{warning}</strong>}
     </div>
-    <a className="ui-button" href={spcSpeedBoardInstallPath} target="_blank" rel="noopener noreferrer">
-      {store ? copies.has(store) ? 'View in Chrome Web Store' : 'Install Speed Board'
-        : release ? 'Download Speed Board ZIP' : 'Speed Board for Chrome'}
-    </a>
+    {release !== undefined && copies.size <= 1 &&
+      <a className="ui-button" href={spcSpeedBoardInstallPath} target="_blank" rel="noopener noreferrer">{action}</a>}
+    {release !== undefined && !installed && <details>
+      <summary>Already installed?</summary>
+      Refresh ECO in the Chrome profile you use for WhatsApp Web. Older copies may not report a version.
+    </details>}
   </div>;
 }

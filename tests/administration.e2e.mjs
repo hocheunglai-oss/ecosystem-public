@@ -1,3 +1,4 @@
+import { auditDescription } from '../server/admin/auditDescription.ts';
 import { installEmptyLiveInbox } from './fixtures/empty-live-inbox.mjs';
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -288,7 +289,7 @@ async function mock(context, options = {}) {
                   source: "access",
                   details: {},
                 },
-              ],
+              ].map(event => ({ ...event, description: auditDescription(event) })),
         nextCursor: null,
       });
     if (path === "system-health") return reply({ ...health, checks: [...health.checks, emailHealth(state.emailHealth)] });

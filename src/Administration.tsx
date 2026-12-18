@@ -28,7 +28,6 @@ import type {
   FeedbackStatus,
 } from "../shared/admin";
 import type { SystemHealth, SystemInformation } from "../shared/system";
-import { auditDescription } from "./lib/auditDescription";
 import { useAccess } from "./auth";
 import {
   adminApi,
@@ -755,6 +754,10 @@ export function FeedbackAdmin() {
       </div>
     </section>
   );
+}
+
+function auditDescription(item: AuditItem) {
+  return item.description || `${item.actorName || "System"} — ${human(item.action)}`;
 }
 
 function auditSubject(item: AuditItem) {

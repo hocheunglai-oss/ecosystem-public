@@ -85,3 +85,17 @@ test('only the resolution and status can be changed, with delivery controlled by
  assert.equal((await handleAdministration(request('feedback/triage',input),config,f.gateway)).status,200);
  assert.deepEqual(f.calls,[{name:'eco_triage_feedback',args:{p_input:input}}]);
 });
+
+test('audit descriptions preserve the recorded action, references and cursor', async () => {
+  const { gateway } = fixture({ ...member, isAdmin: true });
+  const event = { id: 'access:709', source: 'access', actorName: 'Sample Trader', actorId: member.id,
+    targetId: member.id, action: 'dismiss-password-prompt', details: {}, occurredAt: '2026-12-17T15:44:00Z' };
+  const nextCursor = event.occurredAt + '|' + event.id;
+  gateway.authenticatedRpc = async <T>(name: string) => {
+    assert.equal(name, 'eco_list_audit');
+    return { items: [event], nextCursor } as T;
+  };
+  const result = await handleAdministration(request('audit'), config, gateway);
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { items: [{ ...event, description: 'Sample Trader skipped the password change reminder.' }], nextCursor });
+});

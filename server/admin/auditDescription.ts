@@ -1,4 +1,4 @@
-import type { AuditItem } from "../../shared/admin";
+import type { AuditItem } from "../../shared/admin.ts";
 
 // Keep the recorded action intact. A request or a retry is not proof of success.
 const actions: Record<string, string> = {

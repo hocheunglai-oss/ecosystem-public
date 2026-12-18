@@ -1,3 +1,5 @@
+import type { AdminPage, AuditItem } from '../../shared/admin.ts';
+import { auditDescription } from './auditDescription.ts';
 import { projectPreviewUser } from '../../shared/rolePreview.ts';
 import type { AuthConfig } from '../auth/config.ts';
 import type { AuthGateway } from '../auth/gateway.ts';
@@ -42,7 +44,10 @@ export async function handleAdministration(request: Request, config: AuthConfig,
     if(path === '/api/admin/feedback/delete' && request.method === 'POST') return respond(await call('eco_delete_feedback',{p_input:feedbackDelete(body)}));
     if(path === '/api/admin/feedback/triage' && request.method === 'POST') return respond({item:await call('eco_triage_feedback',{p_input:feedbackTriage(body)})});
     if(path === '/api/admin/lost-reasons' && request.method === 'POST') return respond(await call('eco_save_buyer_loss_reasons',{p_input:body}));
-    if(path === '/api/admin/audit' && request.method === 'GET') return respond(await call('eco_list_audit',{p_query:listQuery(url)}));
+    if(path === '/api/admin/audit' && request.method === 'GET') {
+      const page = await call<AdminPage<AuditItem>>('eco_list_audit', {p_query: listQuery(url)});
+      return respond({...page, items: page.items.map(item => ({...item, description: auditDescription(item)}))});
+    }
     if(['/api/admin/health','/api/admin/system-health'].includes(path) && request.method === 'GET' && services) return respond(await services.health(gateway));
     if(['/api/admin/system','/api/admin/system-information'].includes(path) && request.method === 'GET' && services) return respond(await services.system(gateway));
     return respond({message:'Not found.'},404);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { auditDescription } from "../src/lib/auditDescription";
+import { auditDescription } from "../server/admin/auditDescription.ts";
 
 const describe = (action: string, actorName = "Sample Trader") => auditDescription({ actorName, action });
 

@@ -36,7 +36,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
       const problems = [];
       page.on('pageerror', error => problems.push(error.message));
       let actor = null, preview = null, privateReads = 0, queueReads = 0;
-      let storeId = null;
+      let storeId = null, latest = '1.10.0';
       const member = {...owner, id:'10000000-0000-4000-8000-000000000019', displayName:'SYNTHETIC MEMBER',
         email:'member@example.test', officeId:'CREDIT', officeName:'CREDIT', isAdmin:false};
       await installStagingCookies(context,base);
@@ -68,7 +68,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           assert.equal(url.search, '?status=1');
           assert.equal(preview, null);
           assert.ok(actor?.isSpcTrader);
-          return respond({ latest: '1.10.0', storeId });
+          return respond({ latest, storeId });
         }
         if (path === '/api/enquiries/dispatcher') {
           assert.equal(req.method(),'GET'); assert.equal(preview,null);
@@ -97,7 +97,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await dialog.getByRole('button',{name:'Personal details',exact:true}).click();
         return dialog;
       };
-      const speedBoard = scope => scope.getByRole('group',{name:'Speed Board for Chrome',exact:true});
+      const speedBoard = scope => scope.getByRole('region',{name:'Speed Board for Chrome',exact:true});
       const enquiries = async () => {
         const nav=page.getByRole('navigation',{name:'Workspace navigation'});
         const trading=nav.getByRole('button',{name:'Trading',exact:true});
@@ -217,10 +217,21 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           if (role==='spc-trader') {
             const setup = speedBoard(privateDetails);
             const link = setup.getByRole('link');
-            await expect(link).toHaveText('Download Speed Board ZIP');
+            await expect(link).toHaveText('Download ZIP · 1.10.0');
             await expect(link).toHaveAttribute('href','/api/access/spc-speed-board');
             await expect(link).toHaveAttribute('target','_blank');
-            await expect(setup).toContainText('Not detected');
+            const status = setup.getByRole('status', {includeHidden:true});
+            await expect(status).toBeEmpty();
+            await expect(setup).not.toContainText('Not detected');
+            const help = setup.getByText('Already installed?', {exact:true});
+            await help.scrollIntoViewIfNeeded();
+            await expect(setup.locator('details')).toHaveJSProperty('open',false);
+            await shot('spc-speed-board-download');
+            await help.click();
+            await expect(setup.locator('details')).toHaveJSProperty('open',true);
+            await expect(setup).toContainText('Chrome profile');
+            await setup.locator('details').scrollIntoViewIfNeeded();
+            await shot('spc-speed-board-help');
             await page.evaluate(() => {
               document.addEventListener('eco-speed-board-check', () => {
                 document.dispatchEvent(new CustomEvent('eco-speed-board-version', {detail:'invalid'}));
@@ -232,9 +243,21 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
             });
             await expect(setup).toContainText('Installed · 1.9.0');
             await expect(setup).toContainText('Update available');
-            await expect(setup).toContainText('Latest · 1.10.0');
+            await expect(link).toHaveText('Download update · 1.10.0');
+            await expect(help).toHaveCount(0);
             await link.scrollIntoViewIfNeeded();
             await shot('spc-speed-board');
+            const focus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+            latest = '1.9.0';
+            await focus();
+            await expect(status).toHaveText('Up to date · 1.9.0');
+            await expect(link).toHaveText('Download again');
+            await shot('spc-speed-board-current');
+            latest = null;
+            await focus();
+            await expect(status).toHaveText('Installed · 1.9.0');
+            await expect(link).toHaveText('Download ZIP');
+            latest = '1.10.0';
             storeId = 'a'.repeat(32);
             await page.evaluate(() => window.dispatchEvent(new Event('focus')));
             await expect(link).toHaveText('View in Chrome Web Store');
@@ -245,6 +268,18 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
             await page.evaluate(() => window.dispatchEvent(new Event('focus')));
             await expect(link).toHaveText('Install Speed Board');
             await expect(setup).toContainText('Manual copy');
+            await page.evaluate(() => {
+              document.addEventListener('eco-speed-board-check', () => {
+                document.dispatchEvent(new CustomEvent('eco-speed-board-version', {
+                  detail: JSON.stringify({ id:'b'.repeat(32), version:'1.10.0' }),
+                }));
+              });
+            });
+            await focus();
+            await expect(status).toContainText('Multiple copies detected');
+            await expect(link).toHaveCount(0);
+            await status.scrollIntoViewIfNeeded();
+            await shot('spc-speed-board-copies');
           } else {
             await expect(speedBoard(privateDetails)).toHaveCount(0);
           }

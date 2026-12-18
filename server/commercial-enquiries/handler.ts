@@ -99,10 +99,11 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
       return respond(await gateway.authenticatedRpc(query ? 'eco_get_fixtures' : 'eco_mutate_fixture', query ? {p_query:query} : {p_input:input}));
     }
     if (!query) return respond(await gateway.authenticatedRpc('eco_mutate_commercial_enquiry', {p_input:input}));
-    type Owned = { ownerId: string };
+    type Owned = { id: string; ownerId: string };
     if ('scope' in query) {
       const page = await gateway.authenticatedRpc<{items: Owned[]; nextCursor: string | null}>('eco_get_commercial_enquiries', {p_query:query});
-      if (page.items.some(row => query.scope === 'lost-records' ? !isLostRecordSummary(row) : row.ownerId !== actor.id))
+      if (page.items.some(row => query.scope === 'lost-records' ? !isLostRecordSummary(row)
+        : row.ownerId !== actor.id || (query.ids && !query.ids.includes(row.id))))
         throw new ApiError(503, 'Enquiry service unavailable.');
       return respond(page);
     }

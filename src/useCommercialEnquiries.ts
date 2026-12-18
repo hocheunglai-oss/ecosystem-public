@@ -3,7 +3,10 @@ import type { CommercialEnquiry, CommercialEnquiryScope, CommercialEnquirySummar
 import { isLostRecordSummary } from '../shared/commercialEnquiries';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 
-export function useCommercialEnquiries(owner: string, enabled: boolean, scope: CommercialEnquiryScope = 'workbench') {
+const pendingDelivery = (item: CommercialEnquirySummary) =>
+  item.queue?.delivery && ['queued', 'claimed', 'sending'].includes(item.queue.delivery);
+
+export function useCommercialEnquiries(owner: string, enabled: boolean, scope: CommercialEnquiryScope = 'workbench', search = '') {
   const [rows, setRows] = useState<CommercialEnquirySummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -19,7 +22,7 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
     const request = ++epoch.current;
     setBusy(true); setError('');
     try {
-      const result = await commercialEnquiryApi.page(owner, scope, next, abort.signal);
+      const result = await commercialEnquiryApi.page(owner, scope, next, abort.signal, { search });
       if (request !== epoch.current || !active.current.enabled || active.current.owner !== owner || active.current.scope !== scope) return;
       setRows(current => next ? [...current, ...result.items.filter(item => !current.some(row => row.id === item.id))] : result.items);
       setCursor(result.nextCursor);
@@ -29,25 +32,67 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
       if (controller.current === abort) controller.current = null;
       if (request === epoch.current && !abort.signal.aborted) setBusy(false);
     }
-  }, [enabled, owner, scope]);
+  }, [enabled, owner, scope, search]);
   useEffect(() => {
     setRows([]); setCursor(null); setError('');
-    if (enabled) void load(); else setBusy(false);
-    return () => { epoch.current++; controller.current?.abort(); };
-  }, [load, enabled]);
+    setBusy(enabled);
+    let timer: number | undefined;
+    if (enabled && search) timer = window.setTimeout(() => void load(), 180);
+    else if (enabled) void load();
+    return () => { clearTimeout(timer); epoch.current++; controller.current?.abort(); };
+  }, [load, enabled, search]);
+  const hasMorePagesLoaded = rows.length > 25;
   useEffect(() => {
-    if (!enabled) return;
-    const refresh = () => { if (!document.hidden) void load(); };
+    if (!enabled || hasMorePagesLoaded) return;
+    const refresh = () => { if (!document.hidden && !controller.current) void load(); };
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
     return () => { window.removeEventListener('focus', refresh); window.removeEventListener('online', refresh); };
-  }, [enabled, load]);
-  const waitingForDelivery = rows.some(item => item.queue?.delivery && ['queued', 'claimed', 'sending'].includes(item.queue.delivery));
+  }, [enabled, load, hasMorePagesLoaded]);
+
+  // Refresh just the in-flight deliveries. Never replace an expanded list or
+  // move its cursor when a dispatcher acknowledges a job on another page.
+  const pendingIds = rows.filter(pendingDelivery).map(row => row.id).join(',');
   useEffect(() => {
-    if (!enabled || !waitingForDelivery) return;
-    const timer = setInterval(() => { if (!document.hidden && !controller.current && !cursor) void load(); }, 8000);
-    return () => clearInterval(timer);
-  }, [enabled, waitingForDelivery, load, cursor]);
+    if (!enabled || scope !== 'workbench' || !pendingIds) return;
+    const ids = pendingIds.split(',');
+    const abort = new AbortController();
+    let polling = false;
+    async function refreshDelivery() {
+      if (document.hidden || controller.current || polling) return;
+      polling = true;
+      const request = epoch.current;
+      const latest = new Map<string, CommercialEnquirySummary>();
+      try {
+        for (let i = 0; i < ids.length; i += 25) {
+          try {
+            const page = await commercialEnquiryApi.page(owner, 'workbench', undefined, abort.signal, { ids: ids.slice(i, i + 25) });
+            for (const row of page.items) latest.set(row.id, row);
+          } catch {
+            // Leave a failed batch pending for the next tick. Keep checking the rest.
+          }
+          if (abort.signal.aborted || epoch.current !== request) return;
+        }
+        // Merge once so completing one batch cannot cancel the next pending read.
+        if (latest.size) setRows(current => current.map(row => {
+          const update = latest.get(row.id);
+          return pendingDelivery(row) && update?.ownerId === owner && update.revision === row.revision && update.queue
+            ? { ...row, queue: update.queue } : row;
+        }));
+      } finally {
+        polling = false;
+      }
+    }
+    const timer = setInterval(refreshDelivery, 8000);
+    window.addEventListener('online', refreshDelivery);
+    document.addEventListener('visibilitychange', refreshDelivery);
+    return () => {
+      abort.abort();
+      clearInterval(timer);
+      window.removeEventListener('online', refreshDelivery);
+      document.removeEventListener('visibilitychange', refreshDelivery);
+    };
+  }, [enabled, owner, scope, pendingIds]);
   function accept(item: CommercialEnquiry) {
     if (!active.current.enabled || active.current.scope === 'lost-records' || item.ownerId !== active.current.owner) return;
     if (active.current.scope === 'singapore' && !item.queue) return;

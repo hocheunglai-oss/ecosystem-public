@@ -86,4 +86,4 @@ export interface EmailBatchWrite {
   items: CommercialEnquiryMutation[];
 }
 export const emailBatchBytes = 2_000_000;
-export type CommercialEnquiryQuery = { dataMode: 'live'; id: string } | { dataMode: 'live'; inboxId: string } | { dataMode: 'live'; scope: CommercialEnquiryScope; limit: number; cursor?: string };
+export type CommercialEnquiryQuery = { dataMode: 'live'; id: string } | { dataMode: 'live'; inboxId: string } | { dataMode: 'live'; scope: CommercialEnquiryScope; limit: number; cursor?: string; search?: string; ids?: string[] };

@@ -119,6 +119,81 @@ async function openEnquiry(page){
   await nav.getByRole('button',{name:'Enquiries',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Enquiries',exact:true});await expect(dialog).toBeVisible();return dialog;
 }
+async function exercisePagedReports(page, shot) {
+  const stamp = '2026-12-18T02:00:00Z';
+  function row(n, lost = false) {
+    return {
+      id: '50000000-0000-4000-8000-' + String(1001+n).padStart(12, '0'),
+      reference: 'ECO-' + (10000000+n), revision: 1, status: 'confirmed', ownerId: owner.id,
+      ownerName: owner.displayName, vessel: 'TEST VESSEL ' + n, imo: '9319466', eta: '22 DEC',
+      products: [{ grade:'VLSFO', quantityText:'300' }], port: sg, createdAt: stamp, confirmedAt: stamp, updatedAt: stamp,
+      ...(lost ? { queue:null, lostReason:'NOT TIMELY OFFERED', outcome:'lost' }
+        : { queue: { status:'awaiting_connection', queuedAt:stamp, delivery:n===1 || n===26 ? 'queued' : 'sent' } }),
+    };
+  }
+  const routePattern = '**/api/enquiries/records?**';
+  const polls = [];
+  const routePages = async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('id') === row(1).id) {
+      const item = row(1);
+      return route.fulfill({json:{item:{ ...item,source:{rawText:raw,inboxId:null},
+        reviewed:{...item,portId:sg.id,remarks:'',formattedText:'TEST VESSEL 1',rmk:false,viscosity:[],warnings:[]} }}});
+    }
+    if (!params.has('scope')) return route.fallback();
+    const lost = params.get('scope') === 'lost-records';
+    let items = Array.from({length:51}, (_,i) => row(i+1,lost));
+    if (params.has('ids')) {
+      const ids = params.get('ids').split(',');
+      polls.push(ids);
+      items = items.filter(item=>ids.includes(item.id));
+      for (const item of items) item.queue.delivery = item.id === row(1).id ? 'sent' : 'failed_before_send';
+    }
+    if (params.has('search')) items = items.filter(item=>item.vessel.includes(params.get('search').toUpperCase()));
+    const start = Number(params.get('cursor'));
+    return route.fulfill({json:{items:items.slice(start,start+25),nextCursor:items.length>start+25 ? String(start+25) : null}});
+  };
+  await page.route(routePattern,routePages);
+  try {
+    await page.goto(base,{waitUntil:'domcontentloaded'});
+    const dialog=await openEnquiry(page);
+    const card=n=>dialog.locator('[data-commercial-id="'+row(n).id+'"]');
+    await expect(card(1)).toHaveAttribute('data-delivery','queued');
+    await dialog.getByRole('button',{name:'Load more',exact:true}).click();
+    await expect(card(26)).toHaveAttribute('data-delivery','queued');
+    await card(1).getByRole('button',{name:'Open TEST VESSEL 1',exact:true}).click();
+    await expect(dialog.getByText('Queued for WhatsApp',{exact:true}).last()).toBeVisible();
+    await expect(card(1)).toHaveAttribute('data-delivery','sent',{timeout:15000});
+    await expect(dialog.getByText('Sent to WhatsApp',{exact:true})).toBeVisible();
+    await expect(card(26).getByRole('button',{name:'RETRY'})).toBeVisible();
+    assert.deepEqual(polls,[[row(1).id,row(26).id]]);
+    await expect(dialog.locator('[data-commercial-id]')).toHaveCount(50);
+    await shot('delivery-refresh');
+    await dialog.getByRole('button',{name:'Load more',exact:true}).click();
+    await expect(card(51)).toBeVisible();
+    await dialog.getByRole('button',{name:'Close workspace',exact:true}).click();
+    const nav=page.getByRole('navigation',{name:'Workspace navigation'});
+    const trading=nav.getByRole('button',{name:'Trading',exact:true});
+    if(await trading.getAttribute('aria-expanded')!=='true')await trading.click();
+    await nav.getByRole('button',{name:'Lost Records',exact:true}).click();
+    const lost=page.getByRole('dialog',{name:'Lost Records',exact:true});
+    await expect(lost.locator('[data-record-id]')).toHaveCount(25);
+    const search=lost.locator('.record-sheet input:visible').first();
+    await search.fill('test vessel 51');
+    await expect(lost.locator('[data-record-id]')).toHaveCount(1);
+    await expect(lost.locator('[data-record-id]')).toContainText('TEST VESSEL 51');
+    await expect(lost.getByRole('button',{name:'LOAD MORE'})).toHaveCount(0);
+    await shot('historical-loss');
+    await search.fill('test vessel');
+    await expect(lost.locator('[data-record-id]')).toHaveCount(25);
+    await lost.getByRole('button',{name:'LOAD MORE'}).click();
+    await expect(lost.locator('[data-record-id]')).toHaveCount(50);
+    await search.fill('');
+    await expect(lost.locator('[data-record-id]')).toHaveCount(25);
+  } finally {
+    await page.unroute(routePattern,routePages);
+  }
+}
 async function exerciseBatch(page, shot) {
   const batchId='70000000-0000-4000-8000-000000000003';
   const rows=['SAMPLE RIVER','SAMPLE LAKE','SAMPLE RIVER'].map((vessel,i)=>({
@@ -256,6 +331,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
     await page.addInitScript(theme=>localStorage.setItem('ecosystem.theme.v1',theme),theme);
     const shot=async name=>{assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No horizontal page overflow');await page.screenshot({path:resolve(out,`${engine}-${width}-${theme}-${name}.png`),fullPage:true,animations:'disabled'});};
     try{
+      if (width===1440 && theme==='light') await exercisePagedReports(page,shot);
       if ([320,390,1440].includes(width)) await exerciseBatch(page,shot);
       await page.goto(base,{waitUntil:'domcontentloaded'});let dialog=await openEnquiry(page);
       const newQueue=dialog.getByRole('region',{name:'New enquiries',exact:true});

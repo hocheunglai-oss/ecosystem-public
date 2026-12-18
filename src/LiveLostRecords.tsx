@@ -11,14 +11,12 @@ export function LiveLostRecords({ onOpen }: { onOpen: OpenWorkspace }) {
   const { realUser, preview } = useAccess();
   const [search, setSearch] = useState('');
   const owner = realUser?.id ?? '';
-  const list = useCommercialEnquiries(owner, Boolean(realUser?.isActive && realUser.activated && !preview), 'lost-records');
-  const query = search.trim().toUpperCase();
-  const rows = list.rows.filter(item => [item.vessel, item.imo, item.ownerName, item.port?.portName, item.lostReason]
-    .join(' ').toUpperCase().includes(query));
+  const list = useCommercialEnquiries(owner, Boolean(realUser?.isActive && realUser.activated && !preview), 'lost-records', search.trim());
+  const rows = list.rows;
 
   return <section className="record-sheet" aria-label="Lost records">
     <div className="record-sheet__toolbar">
-      <SearchBox value={search} onChange={setSearch} placeholder="Search records" />
+      <SearchBox value={search} onChange={value => setSearch(value.slice(0, 160))} placeholder="Search records" />
     </div>
     {list.error && <div role="alert">{list.error} <button type="button" className="ui-button ui-button--secondary" onClick={() => void list.reload()}>RETRY</button></div>}
     <div className="record-sheet__grid" role="region" aria-label="Record table" tabIndex={0} aria-busy={list.busy}>
@@ -36,7 +34,7 @@ export function LiveLostRecords({ onOpen }: { onOpen: OpenWorkspace }) {
               {item.products.find(product => product.grade === grade)?.quantityText ?? '—'}</td>)}
             <td>{item.lostReason}</td>
           </tr>)}
-          {!rows.length && !list.busy && <tr><td colSpan={10}>NO LOST RECORDS</td></tr>}
+          {!rows.length && !list.error && !list.busy && <tr><td colSpan={10}>NO LOST RECORDS</td></tr>}
         </tbody>
       </table>
     </div>

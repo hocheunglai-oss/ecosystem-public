@@ -134,12 +134,13 @@ for (const [width, colorScheme] of [
       let data = { version: 2, minimumExtensionVersion: minimum, account, token };
       if (q.has('reply')) data.group = routeName;
       else if (q.has('ids')) {
+        assert.ok(q.get('ids').split(',').length <= 50);
         reads.details++;
         if (delayDetails) await delayDetails;
         data.items = records.filter((i) => q.get('ids').split(',').includes(i.id));
       } else if (q.has('token')) {
         reads.delta++;
-        if (q.get('token') !== token) data.index = records.map((i) => [i.id, i.key]);
+        if (q.get('token') !== token) data.index = (q.get('all') === '1' ? records : records.slice(0, 250)).map((i) => [i.id, i.key]);
       } else {
         reads.full++;
         data.items = records;
@@ -500,6 +501,20 @@ for (const [width, colorScheme] of [
     await expect(row(2)).toBeVisible();
     await expect(feed.locator('[data-closed="true"], [data-batch]')).toHaveCount(0);
     for (const index of [10, 11, 12]) await expect(row(index)).toHaveCount(0);
+    const beforeLarge = reads.details;
+    const extra = Array.from({ length: 251 }, (_, i) => record(1, 'LARGE ' + i, {
+      id: '60000000-0000-4000-8000-' + String(i).padStart(12, '0'),
+      key: i.toString(16).padStart(32, '0'),
+    }));
+    records.push(...extra);
+    token = '8'.repeat(32);
+    await expect(row(records.length)).toHaveCount(1, { timeout: 12000 });
+    assert.ok(reads.details >= beforeLarge + 6);
+    await expect(row(2)).toBeVisible();
+    await expect(row(3)).toHaveCount(0);
+    records.splice(-extra.length);
+    token = '9'.repeat(32);
+    await expect(feed.locator('[data-id^="60000000-"]')).toHaveCount(0);
     minimum = '2.0.0';
     await expect(board.locator('#connection')).toHaveAttribute('data-warning', 'update');
     await board.getByRole('button', { name: 'Collapse board' }).click();

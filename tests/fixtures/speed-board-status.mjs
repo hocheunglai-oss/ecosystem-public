@@ -6,6 +6,6 @@ export async function installSpeedBoardStatus(context, currentUser) {
     assert.equal(route.request().method(), 'GET');
     assert.equal(route.request().headers()['x-eco-data-mode'], 'live');
     assert.ok(currentUser()?.isSpcTrader);
-    return route.fulfill({ json: { latest: '1.4.0', storeId: null } });
+    return route.fulfill({ json: { latest: '1.4.1', storeId: null } });
   });
 }

@@ -42,7 +42,8 @@ export async function readSupplierBoard(url: URL, account: string, gateway: Admi
     return { version: 2, account, group };
   }
   const args: Record<string, unknown> = {};
-  if (keys === 'board,token' && /^[a-f0-9]{32}$/.test(param('token'))) args.p_token = param('token');
+  const fullIndex = keys === 'all,board,token' && param('all') === '1';
+  if ((keys === 'board,token' || fullIndex) && /^[a-f0-9]{32}$/.test(param('token'))) args.p_token = param('token');
   else if (keys === 'board,ids') {
     const ids = param('ids').split(',');
     if (ids.length > 50 || ids.some((id) => !uuid.test(id)))
@@ -55,7 +56,9 @@ export async function readSupplierBoard(url: URL, account: string, gateway: Admi
     minimumExtensionVersion: '1.1.0',
     account,
     token: result.token,
-    index: result.index,
+    // Older panels reject snapshots above 250. Their initial page and
+    // change index must describe the same ongoing-first slice.
+    index: fullIndex ? result.index : result.index?.slice(0, 250),
     items: result.items?.map((row) => ({
       ...(row.batchId && uuid.test(row.batchId) ? { batchId: row.batchId, batchPosition: row.batchPosition } : {}),
       id: row.id,

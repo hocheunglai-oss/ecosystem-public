@@ -121,6 +121,49 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    for(const extra of [{limit:0},{limit:51},{limit:'1'},{cursor:'infinity|'+randomUUID()},{scope:'all'},{id:ids[0],limit:2},{inboxId:inboxIds[1],id:ids[0]},{owner:users[1]}])await assert.rejects(get(1,extra),/Invalid/);
    await assert.rejects(get(1,{dataMode:'test'}),/LIVE/);
   });
+  await t.test('paged reads keep pending jobs private, search older losses and never evict open board entries', async () => {
+   await seed();
+   const oldest = (await mutate(1,payload({action:'confirm'}))).item.id;
+   const peer = (await mutate(2,payload({action:'confirm'}))).item.id;
+   const board = (args='') => as(2,'select public.eco_read_supplier_board('+args+')').then(JSON.parse);
+   const insert = async (count, lost) => query(`
+    with copies as (
+      insert into eco_private.commercial_enquiries
+        (id,owner_id,owner_name,revision,status,source,reviewed,port,created_at,updated_at,confirmed_at,disposition,lost_reason)
+      select gen_random_uuid(),e.owner_id,e.owner_name,1,'confirmed',e.source,
+        e.reviewed||jsonb_build_object('vessel',case when n=1 then 'OLDER VESSEL' else 'TEST '||n end),
+        e.port,now()+n*interval '1 second',now()+n*interval '1 second',now(),
+        ${lost ? "'lost','UNKNOWN'" : "'open',null"}
+      from generate_series(1,${count}) n cross join eco_private.commercial_enquiries e where e.id=${lit(oldest)}
+      returning id,owner_id
+    ) insert into eco_private.commercial_enquiry_queue(enquiry_id,centre,queued_by)
+      select id,'singapore',owner_id from copies`);
+   await insert(260,true);
+   assert.ok((await board()).items.some(item=>item.id===oldest));
+   const losses = {scope:'lost-records'};
+   assert.ok(!(await get(2,losses)).items.some(row=>row.vessel==='OLDER VESSEL'));
+   assert.deepEqual((await get(2,{...losses,search:'oLdEr VeSsEl'})).items.map(row=>row.vessel),['OLDER VESSEL']);
+   for (const search of ['PRIVATE BUYER','PRIVATE REMARKS','%','_'])
+    assert.deepEqual((await get(2,{...losses,search})).items,[]);
+   const first = await get(2,{...losses,search:'unknown',limit:2});
+   const second = await get(2,{...losses,search:'unknown',limit:2,cursor:first.nextCursor});
+   assert.equal(new Set([...first.items,...second.items].map(row=>row.id)).size,4);
+   await insert(251,false);
+   const legacy = await board();
+   assert.equal(legacy.items.length,250);
+   assert.ok(legacy.items.every(item=>item.status==='open'));
+   const all = await board(lit('0'.repeat(32)));
+   assert.equal(all.index.length,253+250);
+   assert.equal(all.index[252][0],oldest);
+   assert.deepEqual(await board(lit(all.token)),{token:all.token});
+   assert.equal((await board('null,array['+lit(oldest)+'::uuid]')).items[0].id,oldest);
+   const mine = await get(1,{scope:'workbench',ids:[oldest,peer]});
+   assert.deepEqual(mine.items.map(row=>row.id),[oldest]);
+   assert.equal(mine.nextCursor,null);
+   for (const query of [{...losses,ids:[oldest]},{scope:'workbench',search:'x'},
+     {scope:'workbench',ids:[]},{...losses,search:'a'.repeat(161)}])
+    await assert.rejects(get(1,query),/Invalid/);
+  });
   await t.test('operator removal of exact synthetic enquiry cascades only its queue, history and receipts',async()=>{
    await seed();const first=await mutate(1,payload({action:'confirm'})),second=await mutate(1,payload({action:'confirm'}));await query(`delete from eco_private.commercial_enquiries where id=${lit(first.item.id)}`);
    for(const table of ['commercial_enquiry_queue','commercial_enquiry_history','commercial_enquiry_mutations']){assert.equal(await query(`select count(*) from eco_private.${table} where enquiry_id=${lit(first.item.id)}`),'0');assert.equal(await query(`select count(*) from eco_private.${table} where enquiry_id=${lit(second.item.id)}`),'1');}
@@ -437,6 +480,30 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    await as(0,"select public.eco_set_preview('trader','hk')");
    await assert.rejects(reports(0,'prices'),/unavailable in preview/);
    await as(0,"select public.eco_set_preview(null,null)");
+   // More than one page of live prices must leave older unit-bearing imports searchable.
+   const sourceId = (await mutate(1,payload({action:'confirm'}))).item.id;
+   await query(`
+    with copies as (
+      insert into eco_private.commercial_enquiries
+        (id,owner_id,owner_name,revision,status,source,reviewed,port,created_at,updated_at,confirmed_at)
+      select gen_random_uuid(),e.owner_id,e.owner_name,1,'confirmed',e.source,e.reviewed,e.port,now(),now(),now()
+      from generate_series(1,51) n cross join eco_private.commercial_enquiries e where e.id=${lit(sourceId)}
+      returning id,owner_id
+    ), bookings as (
+      insert into eco_private.fixture_bookings(enquiry_id,buyer_trader_id,supplier_trader_id,buyer_office,supplier_office,
+        fixture_date,eta,eta_kind,eta_reviewed,confirmed_at,confirmed_by,vessel_override)
+      select id,owner_id,${lit(users[2])},'Hong Kong','Singapore','2026-12-15','2026-12-18','date',true,now(),${lit(users[2])},'NEW PRICE'
+      from copies returning id
+    )
+    insert into eco_private.fixture_supply_lines(fixture_id,line_number,grade,supplier_id,account_id,account_name,quantity,buy_price)
+    select id,1,'VLSFO',${lit(supplier)},'hk','Hong Kong',150,570.25 from bookings`);
+   const latest = await reports(1,'prices');
+   assert.equal(latest.total,54);
+   assert.equal(latest.items.length,50);
+   assert.ok(latest.items.every(row=>row.vessel==='NEW PRICE' && row.price===570.25));
+   const next = await reports(1,'prices','port-singapore','',1);
+   assert.equal(new Set([...latest.items,...next.items].map(row=>row.id)).size,54);
+   assert.equal((await reports(1,'prices','port-singapore','MULTILINE liter')).items[0].recordedPrice,'1.37 / liter');
   });
   await t.test('fixture history links canonical records and limits reads to authorised live members', async () => {
    await seed();

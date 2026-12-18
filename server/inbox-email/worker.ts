@@ -63,7 +63,8 @@ async function readMessage(graph: GraphApi, id: string, hasAttachments: unknown)
 
 export async function pollEmail(config:EmailConfig,store:EmailStore,graph:GraphApi,options:{now?:()=>number;deadline?:number;requestId?:string}={}):Promise<SyncResult> {
   const now=options.now??Date.now;const deadline=options.deadline??now()+40000;
-  const lease=await store.rpc<SourceLease>('eco_claim_inbox_source',{sourceId:config.sourceId,requestId:options.requestId??randomUUID()});
+  const lease=await store.rpc<SourceLease|null>('eco_claim_due_email_sync',{sourceId:config.sourceId,requestId:options.requestId??randomUUID()});
+  if (lease === null) return {pages:0,accepted:0,quarantined:0,duplicates:0,more:false};
   let errorCode:'configuration_error'|'provider_error'|'identity_unavailable'|undefined;let retryAfterSeconds=60;
   try {
     if(lease.sourceId!==config.sourceId||!UUID.test(lease.leaseToken)||lease.provider!==EMAIL_PROVIDER||lease.accountId!==config.tenantId||lease.destinationId!==config.mailboxId||lease.identityNamespace!==EMAIL_IDENTITY_NAMESPACE||!Number.isFinite(Date.parse(lease.cutoverAt))||Date.parse(lease.cutoverAt)>now()||Date.parse(lease.leaseExpiresAt)<=now()||(lease.cursor!==null&&typeof lease.cursor!=='string'))throw new EmailSyncError('configuration_error');

@@ -4,7 +4,7 @@ import type { AuthConfig } from '../auth/config.ts';
 import { ApiError } from '../auth/validation.ts';
 import { inboxMutation, inboxQuery } from './validation.ts';
 
-export async function handleInbox(request: Request, config: AuthConfig, gateway: AdministrationGateway): Promise<Response> {
+export async function handleInbox(request: Request, config: AuthConfig, gateway: AdministrationGateway, onInboxRead?: () => void): Promise<Response> {
   const respond = (value: unknown, status = 200) => {
     const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store, max-age=0', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
     for (const cookie of gateway.cookies) headers.append('Set-Cookie', cookie);
@@ -35,9 +35,12 @@ export async function handleInbox(request: Request, config: AuthConfig, gateway:
       if (request.method === 'POST') throw new ApiError(403, 'Preview is read only.');
       return respond({ items: [], nextCursor: null, unreadCount: 0 } satisfies InboxPage);
     }
-    return respond(request.method === 'GET'
-      ? await gateway.authenticatedRpc<InboxPage>('eco_list_enquiry_inbox', { p_query: query })
-      : await gateway.authenticatedRpc<InboxMutationResult>('eco_mutate_enquiry_inbox', { p_input: input }));
+    if (query) {
+      const page = await gateway.authenticatedRpc<InboxPage>('eco_list_enquiry_inbox', { p_query: query });
+      if (!query.cursor) onInboxRead?.();
+      return respond(page);
+    }
+    return respond(await gateway.authenticatedRpc<InboxMutationResult>('eco_mutate_enquiry_inbox', { p_input: input }));
   } catch (error) {
     return respond({ message: error instanceof ApiError ? error.message : 'Inbox unavailable.' }, error instanceof ApiError ? error.status : 503);
   }

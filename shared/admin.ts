@@ -18,6 +18,7 @@ export interface AdminPage<T> { items: T[]; nextCursor: string | null }
 export interface AdminListQuery { scope?: 'mine' | 'all'; search?: string; status?: string; cursor?: string; limit?: number }
 export interface AuditItem {
   id: string; occurredAt: string; actorId: string | null; actorName: string;
+  description?: string;
   action: string; targetId: string | null; source: 'access' | 'administration';
   targetName?: string | null;
   details: Record<string, unknown>;

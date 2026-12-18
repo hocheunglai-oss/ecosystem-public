@@ -1,3 +1,4 @@
+import { auditDescription } from '../server/admin/auditDescription.ts';
 import { installEmptyLiveInbox } from './fixtures/empty-live-inbox.mjs';
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -269,6 +270,7 @@ async function mock(context, options = {}) {
                   actorId: user.id,
                   actorName: user.displayName,
                   action: "feedback.triaged",
+                  targetName: item.title,
                   targetId: item.id,
                   source: "administration",
                   details: {
@@ -276,7 +278,18 @@ async function mock(context, options = {}) {
                     previousStatus: "in-progress", status: "resolved",
                   },
                 },
-              ],
+                {
+                  id: "access:709",
+                  occurredAt: now,
+                  actorId: user.id,
+                  actorName: user.displayName,
+                  action: "dismiss-password-prompt",
+                  targetId: user.id,
+                  targetName: user.displayName,
+                  source: "access",
+                  details: {},
+                },
+              ].map(event => ({ ...event, description: auditDescription(event) })),
         nextCursor: null,
       });
     if (path === "system-health") return reply({ ...health, checks: [...health.checks, emailHealth(state.emailHealth)] });
@@ -527,9 +540,20 @@ for (const [engine, type] of [
           await expect(nav.getByRole("button", { name: "Administration", exact: true })).toHaveCount(0);
           await nav.getByRole("button", { name: "Audit Log", exact: true }).click();
           await expect(nav.getByRole("button", { name: "Audit Log", exact: true })).toHaveAttribute("aria-current", "page");
-          await selectRecord(page.getByRole("button", { name: /feedback.triaged/ }));
+          await selectRecord(page.getByRole("button", { name: /sample trader reviewed feedback/i }));
+          const auditDetails = page.getByLabel("Audit event details");
+          await expect(auditDetails).toContainText(item.title);
           await shot("audit");
           await expect(page.locator(".admin-facts").first()).toContainText(/resolved/i);
+          const skip = /sample trader skipped the password change reminder/i;
+          await selectRecord(page.getByRole("button", { name: skip }));
+          await expect(auditDetails.getByRole("heading", { name: skip })).toBeVisible();
+          await expect(auditDetails.getByText(user.displayName, { exact: true })).toHaveCount(0);
+          await auditDetails.getByText("Reference", { exact: true }).click();
+          await expect(auditDetails.getByText("access:709", { exact: true })).toBeVisible();
+          await expect(auditDetails.getByText(user.id, { exact: true })).toBeVisible();
+          await auditDetails.scrollIntoViewIfNeeded();
+          await shot("audit-skip");
           await expect(nav.getByRole("button", { name: /Import Activity|Deleted Fixtures/ })).toHaveCount(0);
           assert.equal(state.requests.some(request => request.path.startsWith("imports")), false);
           assert.equal(state.parserRequests.length, 0);

@@ -101,3 +101,17 @@ test('oversized batches fail before any enquiry can be submitted', () => {
   assert.equal(emailEnquiries(many.slice(1).join('\n')).length,60);
   assert.throws(() => emailEnquiries(a + '\n' + 'x'.repeat(20001)), /response_oversized/);
 });
+
+test('only a visible forward starting with Outlook mail headers survives signature filtering', () => {
+  const wrap = (html: string) => '<div id="x_Signature">' + html + '</div>';
+  const headers = '<p>From: Client</p><p>Sent: Monday</p><p>To: Desk</p><p>Subject: Quote</p>';
+  const order = '<pre>' + a + '</pre>';
+  const forward = wrap(headers + order);
+  for (const html of [wrap(order), wrap('<p>From: Desk</p>' + order), wrap('<p>Regards</p>' + headers + order),
+    '<div hidden>' + forward + '</div>', forward.replace('id=', 'style="display:none" id='),
+    '<section id="Signature">' + headers + order + '</section>']) assert.equal(emailHtmlText(html), '');
+  assert.deepEqual(emailEnquiries(emailHtmlText(forward)), [a]);
+  assert.deepEqual(emailEnquiries(emailHtmlText('<p>Thanks</p>' + forward), [], 'RE: prices'), []);
+  assert.deepEqual(emailEnquiries(emailHtmlText(order.replace('SG','Busan') + forward)), []);
+  assert.deepEqual(emailEnquiries(emailHtmlText(forward + '<p>From: History</p><pre>' + b + '</pre>')), [a]);
+});

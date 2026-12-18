@@ -12,6 +12,7 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const epoch = useRef(0);
+  const loadedPages = useRef(1);
   const active = useRef({ owner, enabled, scope });
   active.current = { owner, enabled, scope };
   const controller = useRef<AbortController | null>(null);
@@ -22,10 +23,23 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
     const request = ++epoch.current;
     setBusy(true); setError('');
     try {
-      const result = await commercialEnquiryApi.page(owner, scope, next, abort.signal, { search });
-      if (request !== epoch.current || !active.current.enabled || active.current.owner !== owner || active.current.scope !== scope) return;
-      setRows(current => next ? [...current, ...result.items.filter(item => !current.some(row => row.id === item.id))] : result.items);
-      setCursor(result.nextCursor);
+      // Rebuild the expanded window with fresh cursors. Commit only after
+      // all pages succeed so a partial refresh cannot truncate the list.
+      const depth = next ? 1 : loadedPages.current;
+      const fresh = new Map<string, CommercialEnquirySummary>();
+      let after = next;
+      let pages = 0;
+      do {
+        const result = await commercialEnquiryApi.page(owner, scope, after, abort.signal, { search });
+        if (request !== epoch.current || !active.current.enabled || active.current.owner !== owner || active.current.scope !== scope) return;
+        for (const item of result.items) fresh.set(item.id, item);
+        after = result.nextCursor ?? undefined;
+        pages++;
+      } while (after && pages < depth);
+      loadedPages.current = next ? loadedPages.current + 1 : pages;
+      const items = [...fresh.values()];
+      setRows(current => next ? [...current, ...items.filter(item => !current.some(row => row.id === item.id))] : items);
+      setCursor(after ?? null);
     } catch (error) {
       if (request === epoch.current && !abort.signal.aborted) setError(error instanceof Error ? error.message : 'Enquiries are unavailable.');
     } finally {
@@ -34,6 +48,7 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
     }
   }, [enabled, owner, scope, search]);
   useEffect(() => {
+    loadedPages.current = 1;
     setRows([]); setCursor(null); setError('');
     setBusy(enabled);
     let timer: number | undefined;
@@ -41,14 +56,13 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
     else if (enabled) void load();
     return () => { clearTimeout(timer); epoch.current++; controller.current?.abort(); };
   }, [load, enabled, search]);
-  const hasMorePagesLoaded = rows.length > 25;
   useEffect(() => {
-    if (!enabled || hasMorePagesLoaded) return;
+    if (!enabled) return;
     const refresh = () => { if (!document.hidden && !controller.current) void load(); };
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
     return () => { window.removeEventListener('focus', refresh); window.removeEventListener('online', refresh); };
-  }, [enabled, load, hasMorePagesLoaded]);
+  }, [enabled, load]);
 
   // Refresh just the in-flight deliveries. Never replace an expanded list or
   // move its cursor when a dispatcher acknowledges a job on another page.

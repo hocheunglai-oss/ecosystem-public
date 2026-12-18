@@ -133,6 +133,7 @@ async function exercisePagedReports(page, shot) {
   }
   const routePattern = '**/api/enquiries/records?**';
   const polls = [];
+  let changed = false, failSecondPage = false;
   const routePages = async route => {
     const params = new URL(route.request().url()).searchParams;
     if (params.get('id') === row(1).id) {
@@ -143,6 +144,18 @@ async function exercisePagedReports(page, shot) {
     if (!params.has('scope')) return route.fallback();
     const lost = params.get('scope') === 'lost-records';
     let items = Array.from({length:51}, (_,i) => row(i+1,lost));
+    if (changed) {
+      items.unshift(row(52,lost));
+      items.splice(7,1);
+      items[30].vessel = 'TEST VESSEL UPDATED';
+      if (!lost) {
+        items.find(item=>item.id===row(1).id).queue.delivery='sent';
+        items.find(item=>item.id===row(26).id).queue.delivery='failed_before_send';
+      }
+      if (failSecondPage && params.has('cursor')) {
+        return route.fulfill({status:503,json:{message:'Refresh interrupted'}});
+      }
+    }
     if (params.has('ids')) {
       const ids = params.get('ids').split(',');
       polls.push(ids);
@@ -169,8 +182,16 @@ async function exercisePagedReports(page, shot) {
     assert.deepEqual(polls,[[row(1).id,row(26).id]]);
     await expect(dialog.locator('[data-commercial-id]')).toHaveCount(50);
     await shot('delivery-refresh');
+    // A change in another session must refresh both pages without folding the list.
+    changed=true;
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await expect(card(52)).toBeVisible();
+    await expect(card(7)).toHaveCount(0);
+    await expect(card(31)).toContainText('TEST VESSEL UPDATED');
+    await expect(dialog.locator('[data-commercial-id]')).toHaveCount(50);
     await dialog.getByRole('button',{name:'Load more',exact:true}).click();
     await expect(card(51)).toBeVisible();
+    changed=false;
     await dialog.getByRole('button',{name:'Close workspace',exact:true}).click();
     const nav=page.getByRole('navigation',{name:'Workspace navigation'});
     const trading=nav.getByRole('button',{name:'Trading',exact:true});
@@ -188,6 +209,18 @@ async function exercisePagedReports(page, shot) {
     await expect(lost.locator('[data-record-id]')).toHaveCount(25);
     await lost.getByRole('button',{name:'LOAD MORE'}).click();
     await expect(lost.locator('[data-record-id]')).toHaveCount(50);
+    changed=true; failSecondPage=true;
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await expect(lost.getByRole('alert')).toContainText('Refresh interrupted');
+    await expect(lost.locator('[data-record-id]')).toHaveCount(50);
+    await expect(lost.getByText('TEST VESSEL 52',{exact:true})).toHaveCount(0);
+    failSecondPage=false;
+    await lost.getByRole('button',{name:'RETRY'}).click();
+    await expect(lost.getByText('TEST VESSEL 52',{exact:true})).toBeVisible();
+    await expect(lost.getByText('TEST VESSEL UPDATED',{exact:true})).toBeVisible();
+    await expect(lost.locator('[data-record-id]')).toHaveCount(50);
+    await lost.getByRole('button',{name:'LOAD MORE'}).click();
+    await expect(lost.locator('[data-record-id]')).toHaveCount(51);
     await search.fill('');
     await expect(lost.locator('[data-record-id]')).toHaveCount(25);
   } finally {

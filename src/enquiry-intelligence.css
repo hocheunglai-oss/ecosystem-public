@@ -3,11 +3,8 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: 10px 14px;
 }
 .workspace-window[data-workspace="enquiry"]:has(.enquiry-center-intelligence) .workspace-module:not([hidden]),
-.enquiry-center.enquiry-center-intelligence,
-.enquiry-center-intelligence .center-main,
 .enquiry-center-intelligence .center-intelligence-panel {
   display: flex;
   flex-direction: column;
@@ -15,13 +12,21 @@
   min-height: 0;
   min-width: 0;
 }
-.enquiry-center-intelligence .center-tabs {
-  flex: 0 0 auto;
-  margin-bottom: 8px;
+/* Keep the tabs in the enquiry column. Only the profile spans the queue column. */
+.workspace-window .enquiry-center.enquiry-center-intelligence {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  row-gap: 0;
 }
+.enquiry-center-intelligence .center-main { display: contents; }
+.enquiry-center-intelligence .center-tabs { margin-bottom: 8px; }
+.enquiry-center-intelligence .center-main > :not(.center-tabs) { grid-column: 1 / -1; }
+.enquiry-center-intelligence .center-intelligence-panel { container: enquiry-profile / size; }
 .enquiry-center-intelligence .center-sidebar { display: none; }
-@media (max-width: 650px) {
-  :root .workspace-window[data-workspace="enquiry"]:has(.enquiry-center-intelligence) .window-content { padding: 8px; }
+/* Let a tall port header scroll with its content in a short workspace. */
+@container enquiry-profile (max-height: 340px) {
+  .knowledge-fixed-layout { display: block; overflow-y: auto; }
 }
 
 /* Keep existing key-info revision comparisons readable on narrow screens. */

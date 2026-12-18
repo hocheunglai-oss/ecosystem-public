@@ -454,23 +454,6 @@
   color: #526c74;
   max-width: 80ch;
 }
-.workspace:not(.is-home) .main-content .tabs {
-  gap: 25px;
-  margin-bottom: 22px;
-}
-.workspace:not(.is-home) .main-content .tabs button {
-  color: #576f77;
-  padding-bottom: 16px;
-  min-height: 44px;
-}
-.workspace:not(.is-home) .main-content .tabs button.active {
-  color: #103448;
-}
-.workspace:not(.is-home) .main-content .tabs button.active::after {
-  height: 4px;
-  background: #a8da43;
-  border-radius: 0;
-}
 .workspace:not(.is-home) .main-content .management-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
   gap: 40px;

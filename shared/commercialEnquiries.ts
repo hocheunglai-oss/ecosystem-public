@@ -2,7 +2,7 @@ import type { ParserSnapshot } from './parserService.ts';
 import type { FixtureAssignment } from './fixtureWorkflow.ts';
 
 export type CommercialEnquiryStatus = 'draft' | 'confirmed';
-export type CommercialEnquiryScope = 'mine' | 'singapore' | 'workbench' | 'lost';
+export type CommercialEnquiryScope = 'mine' | 'singapore' | 'workbench' | 'lost' | 'lost-records';
 export type CommercialEnquiryOutcome = 'postponed' | 'lost' | 'cancelled';
 export const buyerLostReasons = [
   'MINIMUM MARGIN', 'CREDIT OR PAYMENT TERMS', 'COVERAGE (SUPPLIER NOT COVERED)',
@@ -11,6 +11,23 @@ export const buyerLostReasons = [
 export type BuyerLostReason = string;
 export function isBuyerReason(value: unknown): value is BuyerLostReason {
   return typeof value === 'string' && value.length > 0 && value.length <= 160 && value.trim() === value && !/\p{Cc}/u.test(value);
+}
+// Only this projection may cross owners in the Lost Records report.
+const lostRecordFields = new Set(['id', 'reference', 'revision', 'status', 'outcome', 'ownerId', 'ownerName',
+  'vessel', 'imo', 'eta', 'products', 'port', 'lostReason', 'queue', 'createdAt', 'confirmedAt', 'updatedAt']);
+function reportFields(value: unknown, keys: string[]) {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length === keys.length && keys.every(key => typeof (value as Record<string, unknown>)[key] === 'string');
+}
+export function isLostRecordSummary(value: unknown): value is { ownerId: string } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return row.status === 'confirmed' && row.outcome === 'lost' && row.queue === null && isBuyerReason(row.lostReason)
+    && Object.keys(row).length === lostRecordFields.size && typeof row.ownerId === 'string' && Number.isSafeInteger(row.revision)
+    && Object.entries(row).every(([key, item]) => lostRecordFields.has(key)
+      && (['port', 'products', 'queue', 'revision'].includes(key) || typeof item === 'string'))
+    && (row.port === null || reportFields(row.port, ['id', 'countryCode', 'countryName', 'portName']))
+    && Array.isArray(row.products) && row.products.every(item => reportFields(item, ['grade', 'quantityText']));
 }
 export interface CommercialProduct { grade: 'HSFO' | 'VLSFO' | 'LSMGO'; quantityText: string }
 export interface EnquiryVesselQuery {

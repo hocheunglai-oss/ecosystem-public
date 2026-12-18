@@ -109,7 +109,7 @@ export function commercialQuery(url: URL): CommercialEnquiryQuery {
   if (q.id !== undefined) { if (Object.keys(q).length !== 1) return fail(); return {dataMode:'live',id:uuid(q.id)}; }
   if (q.inboxId !== undefined) { if (Object.keys(q).length !== 1) return fail(); return {dataMode:'live',inboxId:uuid(q.inboxId)}; }
   const scope = q.scope ?? 'mine', limit = q.limit === undefined ? 25 : Number(q.limit);
-  if (!['mine','singapore','workbench','lost'].includes(scope) || !Number.isInteger(limit) || limit < 1 || limit > 50 || (q.limit !== undefined && !/^[1-9][0-9]?$/.test(q.limit))) return fail();
+  if (!['mine','singapore','workbench','lost','lost-records'].includes(scope) || !Number.isInteger(limit) || limit < 1 || limit > 50 || (q.limit !== undefined && !/^[1-9][0-9]?$/.test(q.limit))) return fail();
   if (q.cursor !== undefined) {
     const [stamp,id,extra] = q.cursor.split('|');
     if (q.cursor.length > 100 || extra !== undefined || !/^\d{4}-\d\d-\d\d[T ]/.test(stamp) || !Number.isFinite(Date.parse(stamp)) || !UUID.test(id ?? '')) return fail();

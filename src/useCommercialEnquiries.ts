@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CommercialEnquiry, CommercialEnquiryScope, CommercialEnquirySummary } from '../shared/commercialEnquiries';
+import { isLostRecordSummary } from '../shared/commercialEnquiries';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 
 export function useCommercialEnquiries(owner: string, enabled: boolean, scope: CommercialEnquiryScope = 'workbench') {
@@ -48,7 +49,7 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
     return () => clearInterval(timer);
   }, [enabled, waitingForDelivery, load, cursor]);
   function accept(item: CommercialEnquiry) {
-    if (!active.current.enabled || item.ownerId !== active.current.owner) return;
+    if (!active.current.enabled || active.current.scope === 'lost-records' || item.ownerId !== active.current.owner) return;
     if (active.current.scope === 'singapore' && !item.queue) return;
     setRows(current => {
       if (current.some(row => row.id === item.id && row.revision > item.revision)) return current;
@@ -57,7 +58,7 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
       return (scope === 'lost' ? item.outcome === 'lost' : active) ? [item, ...rows] : rows;
     });
   }
-  return { rows: enabled ? rows.filter(item => item.ownerId === owner) : [], cursor: enabled ? cursor : null, busy, error,
+  return { rows: enabled ? rows.filter(item => scope === 'lost-records' ? isLostRecordSummary(item) : item.ownerId === owner) : [], cursor: enabled ? cursor : null, busy, error,
     remove: (id: string) => setRows(current => current.filter(row => row.id !== id)),
     reload: () => load(), more: () => cursor ? load(cursor) : Promise.resolve(), accept };
 }

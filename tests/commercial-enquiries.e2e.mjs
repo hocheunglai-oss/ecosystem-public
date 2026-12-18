@@ -99,7 +99,11 @@ async function fixture(context, records=new Map(), operations=new Map()) {
       } else {
         const scope=url.searchParams.get('scope');
         const visible=[...records.values()].filter(item=>item.ownerId===state.user.id);
-        response={items:visible.filter(item=>scope==='lost'?item.outcome==='lost':!['lost','cancelled'].includes(item.outcome)).map(summary),nextCursor:null};
+        if(scope==='lost-records') {
+          const items=[...records.values()].filter(item=>item.status==='confirmed'&&item.outcome==='lost')
+            .map(item=>{const {workingText,...fields}=summary(item);return {...fields,queue:null};});
+          response={items,nextCursor:null};
+        } else response={items:visible.filter(item=>scope==='lost'?item.outcome==='lost':!['lost','cancelled'].includes(item.outcome)).map(summary),nextCursor:null};
       }
       if(state.hold){const hold=state.hold;state.hold=null;await hold();}
       return route.fulfill({json:response}).catch(()=>{});
@@ -587,6 +591,8 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await loss.getByRole('button',{name:'SAVE',exact:true}).click();
       await expect(dialog.locator('[data-commercial-id="'+id+'"]')).toHaveCount(0);
       assert.equal(state.records.get(id).lostReason,'NOT TIMELY OFFERED');
+      const peerId='40000000-0000-4000-8000-000000000005';
+      state.records.set(peerId,{...state.records.get(id),id:peerId,ownerId:other.id,ownerName:other.displayName,vessel:'SYNTHETIC PEER'});
       await dialog.getByRole('button',{name:'Close workspace',exact:true}).click();
       const navigation=page.getByRole('navigation',{name:'Workspace navigation'});
       const trading=navigation.getByRole('button',{name:'Trading',exact:true});
@@ -594,6 +600,10 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await navigation.getByRole('button',{name:'Lost Records',exact:true}).click();
       const lostRecords=page.getByRole('dialog',{name:'Lost Records',exact:true});
       await expect(lostRecords.locator('[data-record-id="'+id+'"]')).toContainText('NOT TIMELY OFFERED');
+      await expect(lostRecords.locator('[data-record-id="'+id+'"] button')).toHaveCount(1);
+      const peerRow=lostRecords.locator('[data-record-id="'+peerId+'"]');
+      await expect(peerRow).toContainText('SYNTHETIC PEER');
+      await expect(peerRow.locator('button,a')).toHaveCount(0);
 
       state.user=null;await page.reload({waitUntil:'domcontentloaded'});await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
       assert.deepEqual(errors,[]);results.push({engine,width,theme,ok:true});console.log(`PASS ${engine} ${width} ${theme}`);

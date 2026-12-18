@@ -43,7 +43,7 @@ function FixtureRow({ item, supplier, buyer, onEdit, onStem }: {
   const vessel = <>
     <span>{item.vessel}</span>
     {item.imo && <span className="fixture-imo">{item.imo}</span>}
-    {status && <span className={status === 'PENDING' ? 'badge amber fixture-pending-status' : status === 'CANCELLED' ? 'fixture-cancelled' : undefined}>{status}</span>}
+    {status && <span className={status === 'PENDING' ? 'fixture-pending-status' : status === 'CANCELLED' ? 'fixture-cancelled' : undefined}>{status}</span>}
     {missingPrice && <span className="fixture-missing-price">MISSING RECORD · BUY PRICE</span>}
   </>;
   const trader = (party?: FixtureTraderFilter, manage?: () => void) => {
@@ -56,7 +56,7 @@ function FixtureRow({ item, supplier, buyer, onEdit, onStem }: {
   const edit = item.canEdit ? onEdit : undefined;
   return <tr data-record-id={item.id} onDoubleClick={edit}>
     <td className="record-sheet__date">{presentDate(item.date)}
-      {status === 'PENDING' && <span className="badge amber fixture-pending-status">PENDING</span>}
+      {status === 'PENDING' && <span className="fixture-pending-status">PENDING</span>}
     </td>
     {trader(supplier, onStem)}{trader(buyer)}
     <td>{hold ? <span className={vesselClass}>{vessel}<FixtureHoldLink hold={hold} /></span>

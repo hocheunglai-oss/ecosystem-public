@@ -18,7 +18,6 @@
 .enquiry-center-intelligence .center-tabs {
   flex: 0 0 auto;
   margin-bottom: 8px;
-  padding-bottom: 6px;
 }
 .enquiry-center-intelligence .center-sidebar { display: none; }
 @media (max-width: 650px) {

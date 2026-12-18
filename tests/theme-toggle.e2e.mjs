@@ -171,7 +171,12 @@ async function workspacePaint(workspace, name, theme) {
   const idle = workspace.locator(`${tab}:not(${active})`).first();
   await expect(selected).toHaveCSS('background-color', dark ? 'rgb(58, 58, 60)' : 'rgb(253, 253, 253)');
   await expect(idle).toHaveCSS('background-color', dark ? 'rgb(44, 44, 46)' : 'rgb(237, 237, 237)');
-  await expect(selected).toHaveCSS('border-radius', name === 'Settings' ? '12px 12px 0px 0px' : '8px');
+  await expect(selected).toHaveCSS('border-radius', '8px');
+  const strip = workspace.locator(name === 'Settings' ? '.settings-nav' : '.center-tabs');
+  await expect(strip).toHaveCSS('column-gap', '5px');
+  await expect(strip).toHaveCSS('padding-bottom', '9px');
+  await expect(strip).toHaveCSS('border-bottom-width', '1px');
+  await expect(selected).not.toHaveCSS('box-shadow', 'none');
   if (name === 'Settings') await expect(workspace.locator(tab + ' svg')).toHaveCount(0);
 }
 async function activateHalf(page, control, side, mobile) {

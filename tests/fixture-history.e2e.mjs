@@ -337,6 +337,8 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         const buyerLedger = await openTrading('Fixtures');
         const buyerRow = buyerLedger.locator('tr[data-record-id="' + bookingId + '"]');
         await expect(buyerRow).toContainText('PENDING');
+        const buyerHeights = await buyerLedger.locator('tbody tr').evaluateAll(rows => rows.slice(0, 4).map(r => r.getBoundingClientRect().height));
+        assert.ok(Math.max(...buyerHeights) - Math.min(...buyerHeights) <= 1, 'Stem actions must fit the row: ' + buyerHeights);
         await expect(buyerRow).toContainText('10 Oct 2026');
         await expect(buyerRow).toContainText('12 Oct 2026 – 14 Oct 2026');
         await expect(buyerLedger.getByRole('button', { name: /^EDIT STEM / })).toHaveCount(1);
@@ -370,6 +372,10 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         await expect(badge).toHaveText('PENDING');
         await expect(badge).toHaveCSS('color', theme === 'dark' ? 'rgb(243, 212, 151)' : 'rgb(135, 85, 16)');
         await expect(badge).toHaveCSS('font-size', '13px');
+        const rowHeights = await ledger.locator('tbody tr').evaluateAll(rows => rows.slice(0, 4).map(r => r.getBoundingClientRect().height));
+        assert.ok(rowHeights.length === 4 && Math.max(...rowHeights) - Math.min(...rowHeights) <= 1, 'Pending rows must match confirmed rows: ' + rowHeights);
+        await expect(badge).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await expect(badge).toHaveCSS('border-top-width', '0px');
         const divider = pinned.locator('tr').last().locator('td').first();
         await expect(divider).toHaveCSS('border-bottom-width', '2px');
         assert.notEqual(await divider.evaluate(cell => getComputedStyle(cell).borderBottomColor),

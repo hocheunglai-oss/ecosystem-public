@@ -1897,37 +1897,7 @@ td.numeric {
   font-size: 0.69rem;
   margin-top: 9px;
 }
-.tabs {
-  display: flex;
-  gap: 22px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 23px;
-  overflow-x: auto;
-}
-.tabs button {
-  white-space: nowrap;
-  border: 0;
-  background: transparent;
-  padding: 3px 0 14px;
-  font-size: 0.83rem;
-  color: #8c9eac;
-  position: relative;
-  font-weight: 550;
-}
-.tabs button.active {
-  color: #386851;
-  font-weight: 650;
-}
-.tabs button.active:after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  height: 3px;
-  left: 0;
-  right: 0;
-  background: #8ec86a;
-  border-radius: 4px 4px 0 0;
-}
+.tabs { margin-bottom: 23px; }
 .review-list {
   display: grid;
   gap: 18px;
@@ -3253,12 +3223,6 @@ td.numeric {
   }
   .management-grid {
     gap: 18px;
-  }
-  .tabs {
-    gap: 20px;
-  }
-  .tabs button {
-    font-size: 0.78rem;
   }
   .detail-list {
     font-size: 0.8rem;

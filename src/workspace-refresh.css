@@ -201,16 +201,6 @@
   scrollbar-color: #abbdd0 #e6edf5;
 }
 /* Solid controls and panels retain their mint and cyan state accents. */
-.workspace-window .center-tabs {
-  gap: 5px;
-  margin-bottom: 19px;
-  padding-bottom: 9px;
-}
-.workspace-window .center-tabs button {
-  border-radius: 7px;
-  border-bottom: 0;
-  padding: 10px 19px;
-}
 .workspace-window .center-format-heading > label {
   color: #415e76;
   letter-spacing: 0.015em;
@@ -303,12 +293,6 @@
 @media (max-width: 650px) {
   .workspace-window {
     border-radius: 12px;
-  }
-  .workspace-window .center-tabs {
-    gap: 3px;
-  }
-  .workspace-window .center-tabs button {
-    padding-inline: 10px;
   }
   .workspace-window .center-queue-divider {
     margin: 8px 0;

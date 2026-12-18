@@ -4,7 +4,7 @@ import { constants, generateKeyPairSync, verify } from 'node:crypto';
 import { ecoConnections } from '../config/ecoConnections.ts';
 import { emailConfig, emailReceiverPins, EMAIL_IDENTITY_NAMESPACE, EMAIL_PROVIDER, EmailSyncError, type EmailConfig } from '../server/inbox-email/config.ts';
 import { boundedJson, classifyAttachmentMetadata, clientAssertion, deltaUrl, microsoftGraph, retryAfterSeconds, type GraphApi } from '../server/inbox-email/microsoft.ts';
-import { cronAuthorized, handleEmailSync, serveEmailSync } from '../server/inbox-email/node.ts';
+import { cronAuthorized, refreshActiveEmail, handleEmailSync, serveEmailSync } from '../server/inbox-email/node.ts';
 import { pollEmail, trustedSender, type EmailStore, type SourceLease } from '../server/inbox-email/worker.ts';
 const ids={tenantId:'10000000-0000-4000-8000-000000000001',clientId:'20000000-0000-4000-8000-000000000002',mailboxId:'30000000-0000-4000-8000-000000000003',sourceId:'40000000-0000-4000-8000-000000000004'};
 const pair=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -18,7 +18,7 @@ function fixture(){
  const lease:SourceLease={...{sourceId:ids.sourceId},leaseToken:'50000000-0000-4000-8000-000000000005',cursor:null,cutoverAt:'2026-10-15T11:00:00Z',leaseExpiresAt:'2026-10-15T12:02:00Z',provider:EMAIL_PROVIDER,accountId:ids.tenantId,destinationId:ids.mailboxId,identityNamespace:EMAIL_IDENTITY_NAMESPACE};
  const store:EmailStore={async rpc<T>(name,input):Promise<T>{
   calls.push({name,input:structuredClone(input)});
-  if(name==='eco_claim_inbox_source')return {...lease,cursor:storedCursor} as T;
+  if(name==='eco_claim_due_email_sync')return {...lease,cursor:storedCursor} as T;
   if(name==='eco_resolve_inbox_sender')return {approved:true} as T;
   if(name==='eco_get_inbox_receipt'){const old=receipts.get(String(input.messageId));return (old?{id:old.id,status:'accepted'}:null) as T;}
   if(name==='eco_ingest_enquiry'||name==='eco_ingest_email_batch'){
@@ -237,7 +237,7 @@ test('unsupported attachments, irrelevant HTML, blank and oversized UTF8 bodies 
 test('malicious next link, invalid saved cursor, changed source and failed receipt never advance a cursor',async()=>{
  for(const kind of ['next','cursor','source','receipt']){
   const f=fixture();if(kind==='next')f.graph.delta=async()=>({value:[],'@odata.deltaLink':'https://evil.test/steal'});
-  if(kind==='cursor'){const rpc=f.store.rpc;f.store.rpc=async(name,input)=>name==='eco_claim_inbox_source'?{...f.lease,cursor:'https://evil.test/steal'} as never:rpc(name,input);}
+  if(kind==='cursor'){const rpc=f.store.rpc;f.store.rpc=async(name,input)=>name==='eco_claim_due_email_sync'?{...f.lease,cursor:'https://evil.test/steal'} as never:rpc(name,input);}
   if(kind==='source')f.lease.accountId=ids.clientId;
   if(kind==='receipt'){const rpc=f.store.rpc;f.store.rpc=async(name,input)=>{if(name==='eco_ingest_enquiry')throw new EmailSyncError('lease_conflict');return rpc(name,input);};}
   await assert.rejects(()=>pollEmail(config,f.store,f.graph,{now:clock}));assert.equal(f.getCursor(),null);assert.ok(!f.calls.some(c=>c.name==='eco_checkpoint_inbox_source'));assert.equal(f.calls.at(-1)?.name,'eco_release_inbox_source');
@@ -465,4 +465,51 @@ test('Outlook can wrap a whole forward in its signature div, with or without an 
   assert.equal(saved.subject,outer?'FW: Prices':undefined);
   assert.equal((await pollEmail(config,f.store,f.graph,{now:clock})).duplicates,1);
  }
+});
+
+test('coalesced mailbox checks do not contact Graph, release another lease or move a cursor',async()=>{
+ const f=fixture();
+ const store:EmailStore={async rpc<T>(name,input){
+  assert.equal(name,'eco_claim_due_email_sync');
+  assert.equal(input.sourceId,config.sourceId);
+  return null as T;
+ }};
+ assert.deepEqual(await pollEmail(config,store,f.graph,{now:clock}),{pages:0,accepted:0,quarantined:0,duplicates:0,more:false});
+ assert.deepEqual(f.graphCalls,[]);
+});
+
+test('active checks ingest through the scheduled path and leave cron replays idempotent',async t=>{
+ t.mock.method(Date,'now',clock);
+ const f=fixture(),env={ECO_EMAIL_ENABLED:'true',CRON_SECRET:'synthetic-cron-secret-with-more-than-32-characters'};
+ const deps={configure:()=>config,store:()=>f.store,graph:()=>f.graph};
+ await refreshActiveEmail({},deps);
+ assert.deepEqual(f.calls,[]);
+ await refreshActiveEmail(env,deps);
+ assert.equal(f.receipts.size,1);
+ assert.equal(f.getCursor(),cursor());
+ const response=await handleEmailSync(new Request('https://eco.example.test/api/enquiries/email-sync',{
+  headers:{authorization:'Bearer '+env.CRON_SECRET}}),env,deps);
+ assert.equal((await response.json()).duplicates,1);
+ assert.equal(f.graphCalls.filter(c=>c==='body').length,1);
+ const logs:unknown[][]=[];t.mock.method(console,'warn',(...args:unknown[])=>logs.push(args));
+ await refreshActiveEmail(env,{...deps,configure(){throw new Error('private-sentinel')}});
+ assert.deepEqual(logs,[['ECO active email check failed']]);
+});
+
+test('warm mailbox checks reuse a short-lived app token and drop it on rotation, expiry or rejection',async()=>{
+ let now=clock(),issued=0,denied=false;
+ const fetcher=async(url:Parameters<typeof fetch>[0])=>{
+  if(String(url).startsWith('https://login.microsoftonline.com/')){
+   return Response.json({access_token:'synthetic-'+(++issued),token_type:'Bearer',expires_in:3600});
+  }
+  return denied?new Response('',{status:401}):Response.json({id:folder});
+ };
+ const read=(cfg=config)=>microsoftGraph(cfg,fetcher,()=>now).folder();
+ await read();now+=5000;await read();assert.equal(issued,1);
+ now+=600000;await read();assert.equal(issued,2);
+ const rotated={...config,certificateSha256:'cd'.repeat(32)};
+ await read(rotated);assert.equal(issued,3);
+ denied=true;await assert.rejects(read(rotated),/provider_error/);denied=false;
+ await read(rotated);assert.equal(issued,4);
+ await read({...rotated,mailboxId:ids.sourceId});assert.equal(issued,5);
 });

@@ -19,6 +19,19 @@ export function emailStore(config:EmailConfig):EmailStore {
 }
 interface SyncDependencies {configure:(env:NodeJS.ProcessEnv)=>EmailConfig;store:(config:EmailConfig)=>EmailStore;graph:(config:EmailConfig)=>GraphApi}
 const defaults:SyncDependencies={configure:emailConfig,store:emailStore,graph:microsoftGraph};
+// Called in the background only after a successful authenticated LIVE inbox read.
+// No browser headers, query values or session data go to the privileged worker.
+export async function refreshActiveEmail(env:NodeJS.ProcessEnv, deps:SyncDependencies=defaults):Promise<void> {
+  if (env.ECO_EMAIL_ENABLED !== 'true') return;
+  try {
+    const config = deps.configure(env);
+    await pollEmail(config, deps.store(config), deps.graph(config));
+  } catch (error) {
+    if (error instanceof EmailSyncError && ['deferred','lease_conflict'].includes(error.code)) return;
+    console.warn('ECO active email check failed');
+  }
+}
+
 /** Classifies transport metadata only. The cookie is never authentication or JWT-verified here. */
 function cronCookieKind(cookie:string|null):'none'|'platform_jwt'|'rejected' {
   if(cookie===null)return 'none';

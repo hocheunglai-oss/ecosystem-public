@@ -49,9 +49,26 @@ test('shared LIVE inbox SQL on isolated native PostgreSQL17',async t=>{
     assert.equal(await query(`select relrowsecurity from pg_class where oid='eco_private.${table}'::regclass`),'t');
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
-   for(const role of ['anon','authenticated'])for(const name of ['eco_ingest_enquiry','eco_ingest_email_batch','eco_ingest_whatsapp_enquiry','eco_claim_inbox_source','eco_checkpoint_inbox_source','eco_release_inbox_source','eco_resolve_inbox_sender','eco_get_inbox_receipt'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
+   for(const role of ['anon','authenticated'])for(const name of ['eco_ingest_enquiry','eco_ingest_email_batch','eco_ingest_whatsapp_enquiry','eco_claim_inbox_source','eco_claim_due_email_sync','eco_checkpoint_inbox_source','eco_release_inbox_source','eco_resolve_inbox_sender','eco_get_inbox_receipt'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
    for(const name of ['eco_list_enquiry_inbox','eco_mutate_enquiry_inbox'])await assert.rejects(query(`set role anon;select public.${name}('{}')`),/permission denied/);
    await assert.rejects(query("set role service_role;select eco_private.inbox_unread(null)"),/permission denied/);
+  });
+  await t.test('active readers and scheduler share one five-second email gate, lease and provider backoff',async()=>{
+   await seed();
+   const claim=()=>svc('eco_claim_due_email_sync',{sourceId:emailSource,requestId:randomUUID()});
+   await assert.rejects(svc('eco_claim_due_email_sync',{sourceId,requestId:randomUUID()}),/Invalid inbox source/);
+   const leases=(await Promise.all(Array.from({length:10},claim))).filter(Boolean);
+   assert.equal(leases.length,1);
+   const release=lease=>svc('eco_release_inbox_source',{sourceId:emailSource,leaseToken:lease.leaseToken});
+   await release(leases[0]);
+   assert.equal(await claim(),null,'fast empty checks also consume the shared slot');
+   const expire=()=>query(`update eco_private.inbox_sources set email_poll_started_at=clock_timestamp()-interval '5 seconds' where id=${lit(emailSource)}`);
+   await expire();
+   const next=await claim();assert.ok(next.leaseToken);
+   await expire();assert.equal(await claim(),null,'a slow check still owns its lease');
+   await svc('eco_release_inbox_source',{sourceId:emailSource,leaseToken:next.leaseToken,errorCode:'provider_error',retryAfterSeconds:120});
+   await assert.rejects(claim(),/deferred/);
+   assert.equal(await query(`select last_error_code from eco_private.inbox_sources where id=${lit(emailSource)}`),'provider_error');
   });
   await t.test('exact source configuration and explicit live scope fail closed',async()=>{
    await seed();const input=payload();

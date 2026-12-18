@@ -101,8 +101,12 @@ export const commercialEnquiryApi = {
     if (!record(data) || data.requestId !== input.requestId || !Array.isArray(data.ids)
       || data.ids.length !== input.items.length || data.ids.some((id, i) => id !== input.items[i].id)) throw unavailable();
   },
-  page: async (owner: string, scope: CommercialEnquiryScope, cursor?: string, signal?: AbortSignal) =>
-    commercialPage(await request(new URLSearchParams({ scope, limit: '25', ...(cursor ? { cursor } : {}) }), undefined, signal), owner, scope),
+  page: async (owner: string, scope: CommercialEnquiryScope, cursor?: string, signal?: AbortSignal,
+    filters: { search?: string; ids?: string[] } = {}) =>
+    commercialPage(await request(new URLSearchParams({
+      scope, limit: '25', ...(cursor ? { cursor } : {}),
+      ...(filters.search ? { search: filters.search } : {}), ...(filters.ids ? { ids: filters.ids.join(',') } : {}),
+    }), undefined, signal), owner, scope),
   detail: async (owner: string, id: string, signal?: AbortSignal) => {
     const data = await request(new URLSearchParams({ id }), undefined, signal);
     if (!record(data)) throw unavailable();

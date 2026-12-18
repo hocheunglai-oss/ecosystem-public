@@ -571,6 +571,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
         {detailLoading ? <p role="status">Loading enquiry…</p> : detailError ? <div role="alert"><p>{detailError}</p><button className="button secondary" onClick={() => reloadRecord()}>Retry</button></div> : <Composer
           key={[key, epoch, selection.edit ?? 'view'].join(':')}
           initial={initial()}
+          liveRows={commercial.rows}
           incoming={incoming}
           tab={tab}
           open={open}
@@ -670,6 +671,7 @@ function Lifecycle({
 }
 
 function Composer({
+  liveRows,
   initial,
   incoming,
   tab,
@@ -683,6 +685,7 @@ function Composer({
   onSaved,
   onReload,
 }: {
+  liveRows: CommercialEnquirySummary[];
   initial: Draft;
   incoming: IncomingEnquiry | null;
   tab: Tab;
@@ -779,6 +782,7 @@ function Composer({
     (item) => item.id === savedId && item.owner === actor.id,
   ) : undefined;
   const shared = draft.shared;
+  const queue = liveRows.find(row => row.id === shared?.id && row.revision === shared.revision)?.queue ?? shared?.queue;
   const finalWrite = draft.pendingSave && draft.pendingSave.input.action !== 'save';
   const trader = !preview && canTrade(actor);
   const acceptsDraft = trader && !operation &&
@@ -1169,7 +1173,7 @@ function Composer({
             </div>
             {(shared || saveBusy) && <div className="enquiry-terms">
               {saveBusy && <span role="status">Saving…</span>}
-              {shared && <span>{shared.outcome || (shared.queue ? deliveryLabel(shared.queue) : shared.status)}</span>}
+              {shared && <span>{shared.outcome || (queue ? deliveryLabel(queue) : shared.status)}</span>}
             </div>}
             {saveError && <div className="enquiry-format-error" role="alert">
               <p>{saveError}</p>

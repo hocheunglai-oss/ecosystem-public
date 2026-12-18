@@ -126,7 +126,7 @@ async function loadAccount(id) {
           )
           .slice(0, 100)
       : [],
-    seen: Array.isArray(saved.seen) ? saved.seen.filter((id) => uuid.test(id)).slice(0, 250) : [],
+    seen: Array.isArray(saved.seen) ? saved.seen.filter((id) => uuid.test(id)) : [],
     ack: saved.ack || {},
     start: saved.start || Date.now(),
     opening:
@@ -170,11 +170,12 @@ async function feed(query = {}) {
   if (!uuid.test(data.account) || !key.test(data.token)) throw Error('ENQUIRIES UNAVAILABLE');
   return data;
 }
-async function snapshot(oldToken) {
-  let data = await feed(oldToken ? { token: oldToken } : {});
-  if (oldToken && data.account !== account) {
+async function snapshot(oldToken, retry = true) {
+  const initial = { token: '0'.repeat(32), all: '1' };
+  let data = await feed(oldToken ? { token: oldToken, all: '1' } : initial);
+  if (account && data.account !== account) {
     reset('CONNECTING TO ECO');
-    data = await feed();
+    data = await feed(initial);
   }
   if (data.token === oldToken && data.account === account) {
     main.hidden = false;
@@ -182,9 +183,15 @@ async function snapshot(oldToken) {
     return;
   }
   let next = data.items;
-  if (!next && Array.isArray(data.index) && data.index.length <= 250) {
-    const cached = new Map(items.map((i) => [i.id, i]));
-    const missing = data.index.filter(([id, k]) => uuid.test(id) && key.test(k) && cached.get(id)?.key !== k);
+  if (!next && Array.isArray(data.index)) {
+    const ids = new Set();
+    for (const pair of data.index) {
+      if (!Array.isArray(pair) || pair.length !== 2 || !uuid.test(pair[0]) || !key.test(pair[1]) || ids.has(pair[0]))
+        throw Error('ENQUIRIES UNAVAILABLE');
+      ids.add(pair[0]);
+    }
+    const cached = new Map(account === data.account ? items.map((i) => [i.id, i]) : []);
+    const missing = data.index.filter(([id, k]) => cached.get(id)?.key !== k);
     for (let i = 0; i < missing.length; i += 50) {
       const changed = await feed({
         ids: missing
@@ -192,12 +199,17 @@ async function snapshot(oldToken) {
           .map(([id]) => id)
           .join(','),
       });
-      if (changed.account !== data.account || changed.token !== data.token) return snapshot('');
+      if (changed.account !== data.account || changed.token !== data.token) {
+        if (changed.account !== data.account) reset('CONNECTING TO ECO');
+        // Never publish a partial snapshot. After one retry defer to the next poll.
+        if (retry) return snapshot('', false);
+        return;
+      }
       changed.items.forEach((row) => cached.set(row.id, row));
     }
     next = data.index.map(([id, k]) => (cached.get(id)?.key === k ? cached.get(id) : null));
   }
-  if (!Array.isArray(next) || next.length > 250 || !next.every(validItem))
+  if (!Array.isArray(next) || !next.every(validItem))
     throw Error('ENQUIRIES UNAVAILABLE');
   const same = account === data.account;
   if (!same) {
@@ -205,6 +217,8 @@ async function snapshot(oldToken) {
     await loadAccount(data.account);
   }
   const prefix = removalPrefix(account);
+  const present = new Set(next.map(item => item.id));
+  prefs.seen = prefs.seen.filter(id => present.has(id));
   const dismissed = await storage.get(next.map((item) => prefix + item.id));
   for (const item of next) if (dismissed[prefix + item.id]) removed.add(item.id);
   if (same) {
@@ -259,7 +273,7 @@ async function notify(kind, item, required) {
   await call({ action: 'notify', kind, notificationId: id });
 }
 function remember(item) {
-  prefs.seen = [item.id, ...prefs.seen.filter((id) => id !== item.id)].slice(0, 250);
+  prefs.seen = [item.id, ...prefs.seen.filter((id) => id !== item.id)];
 }
 function storeRemovals(owner, ids) {
   const prefix = removalPrefix(owner);

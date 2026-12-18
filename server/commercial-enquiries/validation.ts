@@ -105,14 +105,19 @@ export function commercialWrite(value: unknown): CommercialEnquiryMutation | Com
 
 export function commercialQuery(url: URL): CommercialEnquiryQuery {
   const q = Object.fromEntries(url.searchParams);
-  if (url.searchParams.size !== Object.keys(q).length || Object.keys(q).some(key => !['id','inboxId','scope','limit','cursor'].includes(key))) return fail();
+  if (url.searchParams.size !== Object.keys(q).length || Object.keys(q).some(key => !['id','inboxId','scope','limit','cursor','search','ids'].includes(key))) return fail();
   if (q.id !== undefined) { if (Object.keys(q).length !== 1) return fail(); return {dataMode:'live',id:uuid(q.id)}; }
   if (q.inboxId !== undefined) { if (Object.keys(q).length !== 1) return fail(); return {dataMode:'live',inboxId:uuid(q.inboxId)}; }
   const scope = q.scope ?? 'mine', limit = q.limit === undefined ? 25 : Number(q.limit);
   if (!['mine','singapore','workbench','lost','lost-records'].includes(scope) || !Number.isInteger(limit) || limit < 1 || limit > 50 || (q.limit !== undefined && !/^[1-9][0-9]?$/.test(q.limit))) return fail();
+  const search = q.search === undefined ? undefined : text(q.search, 640).trim();
+  if (search !== undefined && (scope !== 'lost-records' || q.search.length > 160)) return fail();
+  const ids = q.ids?.split(',').map(id => uuid(id).toLowerCase());
+  if (ids && (scope !== 'workbench' || q.cursor !== undefined || ids.length > limit || new Set(ids).size !== ids.length)) return fail();
   if (q.cursor !== undefined) {
     const [stamp,id,extra] = q.cursor.split('|');
     if (q.cursor.length > 100 || extra !== undefined || !/^\d{4}-\d\d-\d\d[T ]/.test(stamp) || !Number.isFinite(Date.parse(stamp)) || !UUID.test(id ?? '')) return fail();
   }
-  return {dataMode:'live',scope:scope as Extract<CommercialEnquiryQuery, { scope: string }>['scope'],limit,...(q.cursor ? {cursor:q.cursor} : {})};
+  return {dataMode:'live',scope:scope as Extract<CommercialEnquiryQuery, { scope: string }>['scope'],limit,
+    ...(q.cursor ? {cursor:q.cursor} : {}), ...(search ? {search} : {}), ...(ids ? {ids} : {})};
 }

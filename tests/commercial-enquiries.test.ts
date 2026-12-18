@@ -136,6 +136,29 @@ test('supplier board guards delta batches and individual reply lookups with real
     assert.equal((await handleCommercialEnquiries(get(suffix),config,f.gateway)).status,400);
   }
 });
+test('only updated Speed Boards opt into the complete ongoing index', async () => {
+  const f=fixture({...user,isSpcTrader:true});
+  const token='a'.repeat(32), index=Array.from({length:265},()=>[randomUUID(),token]);
+  f.gateway.authenticatedRpc=async<T>(name:string,args?:Record<string,unknown>)=>{
+    assert.equal(name,'eco_read_supplier_board');
+    assert.deepEqual(args,{p_token:token});
+    return {token,index} as T;
+  };
+  const read = (suffix:string) => handleCommercialEnquiries(get('?board=2&token='+token+suffix),config,f.gateway);
+  assert.equal((await (await read('')).json()).index.length,250);
+  assert.deepEqual((await (await read('&all=1')).json()).index,index);
+  assert.equal((await read('&all=0')).status,400);
+  assert.equal((await read('&all=1&all=1')).status,400);
+});
+test('delivery reads and historical loss searches are scoped, bounded and independent', () => {
+  const id=randomUUID(), q=(params:string)=>commercialQuery(new URL(url+'?'+params));
+  assert.deepEqual(q('scope=workbench&ids='+id),{dataMode:'live',scope:'workbench',limit:25,ids:[id]});
+  assert.deepEqual(q('scope=lost-records&search=VESSEL+26'),{dataMode:'live',scope:'lost-records',limit:25,search:'VESSEL 26'});
+  for (const query of ['scope=mine&ids='+id,'scope=workbench&ids=','scope=workbench&ids='+id+','+id,
+    'scope=workbench&ids='+id+'&cursor=2026-01-01T00:00:00Z|'+id,'scope=workbench&ids='+id+','+randomUUID()+'&limit=1',
+    'scope=lost-records&ids='+id,'scope=lost-records&search='+'a'.repeat(161),'scope=workbench&search=test'])
+    assert.throws(()=>q(query));
+});
 test('unambiguous query forwards owned detail and receipt lookup without caller ownership',()=>{
  const id=randomUUID();assert.deepEqual(commercialQuery(new URL(url+'?inboxId='+id)),{dataMode:'live',inboxId:id});assert.deepEqual(commercialQuery(new URL(url+'?id='+id)),{dataMode:'live',id});
  for(const q of ['?owner='+id,'?id='+id+'&scope=mine','?inboxId='+id+'&id='+id,'?limit=0','?limit=51','?limit=01','?scope=all','?limit=1&limit=2','?cursor='])assert.throws(()=>commercialQuery(new URL(url+q)));

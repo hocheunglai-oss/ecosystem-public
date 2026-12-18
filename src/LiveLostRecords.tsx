@@ -11,7 +11,7 @@ export function LiveLostRecords({ onOpen }: { onOpen: OpenWorkspace }) {
   const { realUser, preview } = useAccess();
   const [search, setSearch] = useState('');
   const owner = realUser?.id ?? '';
-  const list = useCommercialEnquiries(owner, Boolean(realUser?.isActive && realUser.activated && !preview), 'lost');
+  const list = useCommercialEnquiries(owner, Boolean(realUser?.isActive && realUser.activated && !preview), 'lost-records');
   const query = search.trim().toUpperCase();
   const rows = list.rows.filter(item => [item.vessel, item.imo, item.ownerName, item.port?.portName, item.lostReason]
     .join(' ').toUpperCase().includes(query));
@@ -28,7 +28,9 @@ export function LiveLostRecords({ onOpen }: { onOpen: OpenWorkspace }) {
         <tbody>
           {rows.map(item => <tr key={item.id} data-record-id={item.id}>
             <td>{date(item.updatedAt)}</td>
-            <td className="record-sheet__vessel"><button className="text-button" onClick={() => onOpen('enquiry', { enquiryId: item.id })}>{item.vessel}</button></td>
+            <td className="record-sheet__vessel">{item.ownerId === owner
+              ? <button className="text-button" onClick={() => onOpen('enquiry', { enquiryId: item.id })}>{item.vessel}</button>
+              : item.vessel}</td>
             <td>{item.ownerName}</td><td>{item.port?.portName ?? '—'}</td><td>{item.eta}</td><td>{item.imo || '—'}</td>
             {grades.map(grade => <td className="record-sheet__number" key={grade}>
               {item.products.find(product => product.grade === grade)?.quantityText ?? '—'}</td>)}

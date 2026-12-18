@@ -3,7 +3,7 @@ import type { AdministrationGateway } from '../admin/handler.ts';
 import type { AuthConfig } from '../auth/config.ts';
 import { ApiError } from '../auth/validation.ts';
 import { batchQuery, commercialWrite, commercialQuery, emailBatchWrite, vesselQuery } from './validation.ts';
-import { emailBatchBytes } from '../../shared/commercialEnquiries.ts';
+import { emailBatchBytes, isLostRecordSummary } from '../../shared/commercialEnquiries.ts';
 import { fixtureQuery, fixtureWrite } from './fixtures.ts';
 import { formatSingaporeMessage, type SingaporeEnquiryMessage } from '../../shared/singaporeMessage.ts';
 
@@ -102,7 +102,8 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
     type Owned = { ownerId: string };
     if ('scope' in query) {
       const page = await gateway.authenticatedRpc<{items: Owned[]; nextCursor: string | null}>('eco_get_commercial_enquiries', {p_query:query});
-      if (page.items.some(row => row.ownerId !== actor.id)) throw new ApiError(503, 'Enquiry service unavailable.');
+      if (page.items.some(row => query.scope === 'lost-records' ? !isLostRecordSummary(row) : row.ownerId !== actor.id))
+        throw new ApiError(503, 'Enquiry service unavailable.');
       return respond(page);
     }
     const detail = await gateway.authenticatedRpc<{item: Owned | null}>('eco_get_commercial_enquiries', {p_query:query});

@@ -11,6 +11,8 @@
   --ui-boundary: #878787;
   --ui-accent: #4b4b4b;
   --ui-selection: #e5e5e5;
+  --ui-warning: #875510;
+  --ui-tab-gap: 5px;
   --ui-tab-active: var(--ui-field);
   --ui-tab-shadow: 0 1px 2px #20202020, inset 0 0 0 1px var(--ui-boundary);
   --ui-radius-panel: 12px;
@@ -87,6 +89,7 @@
   --ui-boundary: #6b6b70;
   --ui-accent: #d1d1d6;
   --ui-selection: #3a3a3c;
+  --ui-warning: var(--theme-amber);
   --ui-tab-active: var(--ui-selection);
   --ui-window-shadow: 0 20px 56px #000000a6;
   --ui-menu-shadow: 0 8px 24px #00000080;
@@ -302,7 +305,25 @@ html { background: var(--ui-canvas); }
 #root :is(.workspace-window, .modal, .workspace-module, .access-login) :is(.button, .lime-control, .icon-button, .modal-close, .window-tool, .attachments-trigger) > svg,
 #root :is(.ui-button, .button, .icon-button) > svg { width: 16px; height: 16px; flex-shrink: 0; }
 
-/* Navigation uses compact rounded tabs within the existing button geometry. */
+/* Countries and Ports is the common tab style. Profile tabs retain their
+   scrolling list and management control. Other navigation wraps on phones. */
+:is(.tabs, .center-tabs, .profile-tabs-bar, .credit-workflow-tabs) {
+  min-width: 0;
+  padding-block: 9px;
+  border-bottom: 1px solid var(--ui-line);
+  flex-shrink: 0;
+}
+:is(.tabs, .center-tabs, .profile-tabs-list, .credit-workflow-tabs) { gap: var(--ui-tab-gap); }
+:is(.tabs, .center-tabs) { display: flex; align-items: center; flex-wrap: wrap; width: 100%; }
+:is(.tabs, .center-tabs) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
 #root :is(.workspace-window, .modal, .workspace-module) :is(
   :is(.tabs, .tabs > :where(.settings-nav-group)) > button, .center-tabs > button, .knowledge-tabs > button, .profile-tabs-list > button, .buyer-profile__tabs > button, .segmented > button, .enquiry-terms > button,
   .credit-workflow-tabs > button, .credit-attention-filter, .location-filters > button
@@ -474,7 +495,6 @@ html { background: var(--ui-canvas); }
   .enquiry-terms > button[aria-pressed="true"], .attachment-view > button[aria-pressed="true"],
   .credit-attention-filter[aria-pressed="true"]
 ) { background: var(--ui-tab-active); color: var(--ui-ink); border-color: transparent; box-shadow: var(--ui-tab-shadow); }
-#root :is(.workspace-window, .modal, .workspace-module) :is(.tabs, .tabs > :where(.settings-nav-group)) > button.active::after { background: transparent; }
 #root :is(.workspace-window, .modal, .workspace-module) :is(
   :is(.tabs, .tabs > :where(.settings-nav-group)) > button, .center-tabs > button,
   .profile-tabs-list > button:not([data-visibility="private"]), .buyer-profile__tabs > button,

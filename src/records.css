@@ -92,11 +92,12 @@
 .fixture-imo, .fixture-missing-price { color: var(--ui-muted); }
 #root .fixture-cancelled { color: var(--ui-danger); font-weight: 700; }
 .fixture-history .record-sheet__pagination > div { width: auto; margin-left: auto; }
-#root .fixture-pending-status { display: inline-flex; align-items: center; padding: 2px 8px; border: 1px solid currentColor; font-size: var(--ui-text-label); font-weight: 700; line-height: 1.15; }
+#root .fixture-editor .fixture-pending-status { display: inline-flex; align-items: center; padding: 2px 8px; border: 1px solid currentColor; font-size: var(--ui-text-label); font-weight: 700; line-height: 1.15; }
+#root .fixture-history .fixture-pending-status { color: var(--ui-warning); font-size: var(--ui-text-label); font-weight: 700; line-height: 1.15; }
 #root .record-sheet__date .fixture-pending-status { display: none; }
 @media (max-width: 700px) {
  #root .fixture-vessel .fixture-pending-status { display: none; }
- #root .record-sheet__date .fixture-pending-status { display: flex; width: fit-content; margin: 2px auto 3px; }
+ #root .record-sheet__date .fixture-pending-status { display: block; }
 }
 .fixture-dialog { padding: 16px; overflow-wrap: anywhere; }
 .fixture-dialog fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }

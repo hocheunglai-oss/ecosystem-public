@@ -1,4 +1,4 @@
-import { isBuyerReason, deliveryStates } from '../../shared/commercialEnquiries';
+import { isBuyerReason, isLostRecordSummary, deliveryStates } from '../../shared/commercialEnquiries';
 import type {
   EmailBatchRow, EmailBatchWrite,
   CommercialDeliveryRetry, CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquiryMutationResult,
@@ -51,9 +51,13 @@ export function commercialDetail(value: unknown, owner: string): CommercialEnqui
   return { ...item, source: value.source, reviewed: value.reviewed,
     ...(typeof value.workingText === 'string' ? { workingText: value.workingText } : {}) } as unknown as CommercialEnquiry;
 }
-export function commercialPage(value: unknown, owner: string): CommercialEnquiryPage {
+export function commercialPage(value: unknown, owner: string, scope: CommercialEnquiryScope = 'mine'): CommercialEnquiryPage {
   if (!record(value) || !Array.isArray(value.items) || value.items.length > 100 || value.nextCursor !== null && typeof value.nextCursor !== 'string') throw unavailable();
-  return { items: value.items.map(item => summary(item, owner)), nextCursor: value.nextCursor };
+  return { items: value.items.map(item => {
+    if (scope !== 'lost-records') return summary(item, owner);
+    if (!isLostRecordSummary(item)) throw unavailable();
+    return summary(item, item.ownerId);
+  }), nextCursor: value.nextCursor };
 }
 async function request(query: URLSearchParams, input?: EnquiryVesselQuery | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | EmailBatchWrite | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
   // Reads also stay closed in TEST and VIEW AS; neither mode may reveal LIVE records.
@@ -98,7 +102,7 @@ export const commercialEnquiryApi = {
       || data.ids.length !== input.items.length || data.ids.some((id, i) => id !== input.items[i].id)) throw unavailable();
   },
   page: async (owner: string, scope: CommercialEnquiryScope, cursor?: string, signal?: AbortSignal) =>
-    commercialPage(await request(new URLSearchParams({ scope, limit: '25', ...(cursor ? { cursor } : {}) }), undefined, signal), owner),
+    commercialPage(await request(new URLSearchParams({ scope, limit: '25', ...(cursor ? { cursor } : {}) }), undefined, signal), owner, scope),
   detail: async (owner: string, id: string, signal?: AbortSignal) => {
     const data = await request(new URLSearchParams({ id }), undefined, signal);
     if (!record(data)) throw unavailable();

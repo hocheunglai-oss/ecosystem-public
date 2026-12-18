@@ -383,12 +383,6 @@ body {
 .workspace-module th {
   border-color: #dbe2dc;
 }
-.workspace-module .tabs button.active {
-  color: #2f5643;
-}
-.workspace-module .tabs button.active:after {
-  background: #7da84a;
-}
 .module-settings-toolbar {
   display: flex;
   gap: 12px;
@@ -876,27 +870,7 @@ body {
   background: #c5ed75;
   border-color: #8eae52;
 }
-.center-tabs {
-  display: flex;
-  gap: 0;
-  border-bottom: 1px solid #c5d4c9;
-  margin-bottom: 17px;
-}
-.center-tabs button {
-  font-size: 12px;
-  font-weight: 700;
-  color: #527366;
-  background: transparent;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  padding: 10px 20px;
-  cursor: pointer;
-}
-.center-tabs button[aria-selected="true"] {
-  color: #254b36;
-  border-bottom-color: #355d30;
-  background: #d7ed9e75;
-}
+.center-tabs { margin-bottom: 19px; }
 .center-main > [hidden] {
   display: none !important;
 }
@@ -1054,10 +1028,6 @@ body {
   }
   .center-incoming {
     margin-top: 13px;
-  }
-  .center-tabs button {
-    flex: 1;
-    padding: 10px 8px;
   }
 }
 

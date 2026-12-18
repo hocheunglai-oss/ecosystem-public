@@ -223,15 +223,9 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
             const status = setup.getByRole('status', {includeHidden:true});
             await expect(status).toBeEmpty();
             await expect(setup).not.toContainText('Not detected');
-            const help = setup.getByText('Already installed?', {exact:true});
-            await help.scrollIntoViewIfNeeded();
-            await expect(setup.locator('details')).toHaveJSProperty('open',false);
+            await expect(setup.locator('details')).toHaveCount(0);
+            await link.scrollIntoViewIfNeeded();
             await shot('spc-speed-board-download');
-            await help.click();
-            await expect(setup.locator('details')).toHaveJSProperty('open',true);
-            await expect(setup).toContainText('Chrome profile');
-            await setup.locator('details').scrollIntoViewIfNeeded();
-            await shot('spc-speed-board-help');
             await page.evaluate(() => {
               document.addEventListener('eco-speed-board-check', () => {
                 document.dispatchEvent(new CustomEvent('eco-speed-board-version', {detail:'invalid'}));
@@ -244,7 +238,6 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
             await expect(setup).toContainText('Installed · 1.9.0');
             await expect(setup).toContainText('Update available');
             await expect(link).toHaveText('Download update · 1.10.0');
-            await expect(help).toHaveCount(0);
             await link.scrollIntoViewIfNeeded();
             await shot('spc-speed-board');
             const focus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));

@@ -415,7 +415,11 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.deepEqual((await reports(0,'prices','port-tokyo')).items.map(item=>item.vessel),['REPORT TOKYO']);
    assert.equal((await reports(1,'prices')).total,3);
    assert.equal((await reports(2,'prices')).total,3);
-   assert.equal((await reports(3,'prices')).total,0);
+   for (const actor of [1,3]) {
+    assert.deepEqual(await reports(actor,'prices'),await reports(0,'prices'));
+    assert.deepEqual(await reports(actor,'ranking'),await reports(0,'ranking'));
+    await assert.rejects(reports(actor,'statistics'),/Access denied/);
+   }
    const report = JSON.parse(await query("select eco_private.spc_port_statistics(u,"+port+",'2026-11-25') from eco_private.users u where u.id="+lit(users[0])));
    assert.equal(report.monthly[10].current,180);
    assert.equal(report.estimated,true);
@@ -427,8 +431,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.equal(report.fixturesBySupplier[0].value,1);
    assert.equal(report.bySupplierTrader[0].value,2);
    assert.equal((await reports(0,'ranking')).items.some(item=>item.id===closed),false);
-   assert.equal((await reports(3,'ranking')).personal,true);
-   await assert.rejects(reports(3,'statistics'),/Access denied/);
+   assert.equal((await reports(3,'ranking')).personal,false);
    await assert.rejects(reports(0,'statistics','port-tokyo'),/Invalid port fixture report/);
    await assert.rejects(query("set role anon; select public.eco_read_port_fixtures('prices','port-singapore','',0)"),/permission denied/);
    await as(0,"select public.eco_set_preview('trader','hk')");
@@ -560,6 +563,19 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.equal(last.items.length,2);
    assert.equal(new Set([...compact.items,...last.items].map(item=>item.id)).size,102);
    assert.ok(compact.items.every(item=>!('supplyRows' in item)&&!('price' in item)&&!('buyerTrader' in item)));
+   for (const actor of [1,3]) {
+    const crossOffice=await queryRegister(actor,{view:'register',...filters});
+    assert.equal(crossOffice.total,102);
+    assert.equal((await queryRegister(actor,{view:'register',...filters,search:'synthetic ship'})).total,102);
+    assert.equal((await queryRegister(actor,{view:'register',...filters,search:'old provider label'})).total,0);
+    assert.ok(crossOffice.items.every(row=>!row.canEdit && !('supplyRows' in row) && !('price' in row) && !('account' in row)));
+    assert.equal((await queryRegister(actor,filters)).total,0, 'expanded records stay restricted');
+   }
+   for (const signature of ['fixture_register_rows(eco_private.users,uuid,boolean)','fixture_register_with_review(eco_private.users,boolean)']) {
+    for (const role of ['anon','authenticated','service_role']) {
+     assert.equal(await query(`select has_function_privilege('${role}','eco_private.${signature}','execute')`),'f');
+    }
+   }
    const legacyPage=await queryRegister(2,filters);
    assert.equal(legacyPage.items.length,50);
    assert.ok(legacyPage.filters.supplier.filter(trader=>trader.id===users[2]).length>1);
@@ -858,8 +874,18 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.deepEqual(await op('claim'),{job:null});
     assert.equal((await get(0,{scope:'workbench'})).items.some(row=>row.id===lost.id),false);
     assert.equal((await get(0,{scope:'lost'})).items.find(row=>row.id===lost.id).lostReason,lost.lostReason);
-    assert.deepEqual((await get(2,{scope:'lost'})).items,[]);
-    assert.equal((await get(1,{scope:'lost'})).items.length,0);
+    for(const i of [1,2,3]) {
+     assert.deepEqual((await get(i,{scope:'lost'})).items,[]);
+     const list=await get(i,{scope:'lost-records'});
+     assert.equal(list.items.length,1);
+     const row=list.items[0];
+     assert.equal(row.id,lost.id);
+     assert.equal(row.lostReason,lost.lostReason);
+     assert.equal(row.queue,null);
+     assert.doesNotMatch(JSON.stringify(row),/PRIVATE|rawText|buyer|source|remarks|formattedText|warnings|batchId|delivery|fixture/);
+     await assert.rejects(get(i,{id:row.id}),/not found/);
+     assert.equal((await get(i,{scope:'workbench'})).items.some(item=>item.ownerId!==users[i]),false);
+    }
     const waiting = await confirm(0);
     const attempt = (await op('claim')).job;
     assert.equal(attempt.id,waiting.item.id);

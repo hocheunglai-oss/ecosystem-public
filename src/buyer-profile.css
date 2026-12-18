@@ -111,7 +111,6 @@
 .buyer-profile-directory__selector {display:flex;align-items:center;gap:10px;margin-bottom:8px;}
 .buyer-profile-directory__selector>.search-select {flex:1;min-width:0;max-width:640px;}
 .buyer-profile-directory__selector>.search-select>input {width:100%;min-height:32px;padding:7px 30px 7px 9px;border:1px solid var(--buyer-line);border-radius:4px;background:var(--buyer-surface);color:var(--ink);font:inherit;font-size:11px;}
-.center-tabs button {white-space:normal;}
 .window-theme-toggle {display:inline-flex;align-items:center;gap:5px;border:0;background:transparent;color:inherit;font:inherit;font-size:11px;padding:3px 5px;cursor:pointer;border-radius:4px;}
 .window-theme-toggle:hover {background:var(--line);}
 :root[data-theme="dark"] .buyer-status[data-status="Active"],:root[data-theme="dark"] .buyer-profile__available>dd,:root[data-theme="dark"] .buyer-profile__trend-month b {color:#91d2a0;}
@@ -160,7 +159,6 @@
   .buyer-directory-table {max-height:60dvh;}
   .buyer-table-toolbar .buyer-search {min-width:100%;}
   .buyer-profile-directory .button,.buyer-table-toolbar>select {min-height:36px;}
-  .center-tabs button {min-width:0;flex:1;padding:10px 7px;font-size:11px;}
 }
 @media(pointer:coarse) {
   .buyer-profile__section-header select {max-width:190px;}

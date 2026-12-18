@@ -64,9 +64,5 @@ export default function SpeedBoardSetup() {
     </div>
     {release !== undefined && copies.size <= 1 &&
       <a className="ui-button" href={spcSpeedBoardInstallPath} target="_blank" rel="noopener noreferrer">{action}</a>}
-    {release !== undefined && !installed && <details>
-      <summary>Already installed?</summary>
-      Refresh ECO in the Chrome profile you use for WhatsApp Web. Older copies may not report a version.
-    </details>}
   </div>;
 }

@@ -18,6 +18,17 @@ test('commercial list projections discard source/private fields; own detail fail
   assert.throws(() => commercialDetail(row, 'another-owner'));
   assert.deepEqual(commercialDetail(row, owner).source, row.source);
 });
+test('only the report accepts a peer loss, without access to the original record or nested private fields', () => {
+  const {source, reviewed, ...fields} = row;
+  const loss = { ...fields, ownerId: row.id, status: 'confirmed', confirmedAt: row.createdAt, outcome: 'lost', lostReason: 'UNKNOWN' };
+  const page = {items: [loss], nextCursor: null};
+  assert.equal(commercialPage(page, owner, 'lost-records').items[0].ownerId, row.id);
+  for (const scope of ['mine', 'workbench', 'singapore', 'lost'] as const) assert.throws(() => commercialPage(page, owner, scope));
+  assert.throws(() => commercialDetail({...loss, source, reviewed}, owner));
+  for (const change of [{source}, {reviewed}, {status:'draft'}, {outcome:'postponed'}, {queue:{}},
+    {products:[{grade:'HSFO', quantityText:'100', source}]}, {port:{id:'a', countryCode:'b', countryName:'c', portName:'d', source}}])
+    assert.throws(() => commercialPage({...page, items:[{...loss, ...change}]}, owner, 'lost-records'));
+});
 test('LIVE legacy commercial actions cannot save, confirm or change outcomes while TEST is retained', () => {
   for (const type of ['confirm-enquiry', 'send-enquiry', 'amend-enquiry', 'postpone-enquiry', 'cancel-enquiry'] as const) {
     assert.throws(() => assertLocalCommercialAction({ type, id: row.id }, 'live'), /shared enquiry/);

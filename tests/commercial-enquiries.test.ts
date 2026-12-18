@@ -76,6 +76,21 @@ test('Singapore queue requires admin or SPC, never manager/CREDIT membership; ow
  for(const actor of [user,{...user,isManager:true}]){const f=fixture(actor);assert.equal((await handleCommercialEnquiries(get('?scope=singapore'),config,f.gateway)).status,403);assert.deepEqual(f.calls,[]);assert.equal((await handleCommercialEnquiries(post(payload()),config,f.gateway)).status,200);}
  for(const actor of [{...user,isAdmin:true},{...user,isSpcTrader:true}]){const f=fixture(actor);assert.equal((await handleCommercialEnquiries(get('?scope=singapore'),config,f.gateway)).status,200);}
 });
+test('traders and managers receive only confirmed loss summaries in the report scope', async () => {
+  const stamp = '2026-12-01T00:00:00Z';
+  const loss = {id:randomUUID(), ownerId:randomUUID(), revision:1, reference:'ECO-1', ownerName:'Synthetic', status:'confirmed',
+    outcome:'lost', lostReason:'UNKNOWN', queue:null, vessel:'Sample', imo:'9876543', eta:'20 OCT', port:null,
+    products:[{grade:'HSFO', quantityText:'100'}], createdAt:stamp, updatedAt:stamp, confirmedAt:stamp};
+  for (const actor of [user, {...user,isManager:true}]) {
+    const {gateway} = fixture(actor);
+    for (const extra of [{}, {source:'PRIVATE'}, {queue:{}}, {outcome:'postponed'}, {status:'draft'}, {products:[{...loss.products[0], note:'PRIVATE'}]}]) {
+      gateway.authenticatedRpc = async<T>() => ({items:[{...loss,...extra}],nextCursor:null} as T);
+      const response = await handleCommercialEnquiries(get('?scope=lost-records'),config,gateway);
+      assert.equal(response.status,Object.keys(extra).length ? 503 : 200);
+      assert.doesNotMatch(await response.text(),/PRIVATE/);
+    }
+  }
+});
 test('the speed board requires a real SPC role and presents only standard trade fields', async () => {
   for (const [actor, mode, status] of [[null, 'live', 401], [user, 'live', 403], [{ ...user, isManager: true }, 'live', 403],
     [{ ...user, isSpcTrader: true }, 'test', 403]] as const) {
@@ -217,7 +232,7 @@ test('personal endpoints never forward a mismatched RPC response, including to a
     const {gateway}=fixture(actor);
     const foreign={ownerId:randomUUID(),vessel:'PRIVATE VESSEL'};
     gateway.authenticatedRpc=async<T>()=>({items:[{ownerId:actor.id},foreign],item:foreign,nextCursor:null} as T);
-    for(const suffix of ['?scope=mine','?scope=workbench','?scope=lost','?scope=singapore','?id='+randomUUID(),'?inboxId='+randomUUID()]){
+    for(const suffix of ['?scope=mine','?scope=workbench','?scope=lost','?scope=lost-records','?scope=singapore','?id='+randomUUID(),'?inboxId='+randomUUID()]){
       const response=await handleCommercialEnquiries(get(suffix),config,gateway);
       assert.equal(response.ok,false);
       assert.doesNotMatch(await response.text(),/PRIVATE VESSEL/);

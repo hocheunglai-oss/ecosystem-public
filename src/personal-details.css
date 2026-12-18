@@ -1,12 +1,4 @@
-.tabs.settings-nav { flex-wrap: wrap; gap: 3px; padding: 5px 5px 0; border-radius: 14px 14px 0 0; background: var(--ui-raised); }
 .settings-nav-group { display: contents; }
-#root .workspace-window .module-settings-toolbar .settings-nav.tabs .settings-nav-group > button {
-  position: relative; min-width: 0; border-radius: 12px 12px 0 0; background: var(--ui-raised); border-color: transparent; box-shadow: none;
-}
-#root .workspace-window .module-settings-toolbar .settings-nav.tabs .settings-nav-group > button.active {
-  color: var(--ink); background: var(--ui-tab-active); border-color: var(--ui-line); border-bottom-color: var(--ui-tab-active);
-}
-#root .workspace-window .module-settings-toolbar .settings-nav.tabs button:not(.active):hover { background: var(--ui-control-surface); }
 .phone-request[aria-current] { border-color: var(--ui-focus); box-shadow: inset 3px 0 var(--ui-focus); }
 .personal-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 440px)); gap: 16px; max-width: 920px; }
 .personal-settings > section { min-width: 0; padding: clamp(14px, 2vw, 22px); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-control); background: var(--ui-surface); }
@@ -38,16 +30,14 @@
 .personal-phone-form label { display: grid; gap: 6px; color: var(--ink); font-size: var(--ui-text-label); font-weight: var(--ui-weight-label); }
 .personal-phone-form :is(input,select) { width: 100%; min-width: 0; min-height: var(--ui-field-height); padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--ui-radius-control); background: var(--ui-control-surface); color: var(--ink); font-family: var(--ui-font); font-size: var(--ui-text-body); }
 .personal-board { display: grid; justify-items: start; gap: 10px; font-size: var(--ui-text-body); }
-.personal-board :is([role="status"], details) { color: var(--ui-muted); font-size: var(--ui-text-label); line-height: 1.5; overflow-wrap: anywhere; }
+.personal-board [role="status"] { color: var(--ui-muted); font-size: var(--ui-text-label); line-height: 1.5; overflow-wrap: anywhere; }
 .personal-board [role="status"]:empty { display: none; }
-.personal-board summary { cursor: pointer; font-weight: var(--ui-weight-label); padding-block: 8px; }
 .personal-board-warning { display: block; color: var(--ui-danger); }
 .personal-board .ui-button { max-width: 100%; white-space: normal; }
 .personal-phone-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .personal-phone-error { margin-top: 10px; color: var(--ui-danger); font-size: var(--ui-text-body); }
 .personal-phone-error p { margin: 0 0 6px; }
 @media (max-width: 760px) {
-  .personal-board summary { min-height: 44px; padding-block: 12px; }
   .personal-settings, .personal-preferences > div { grid-template-columns: minmax(0, 1fr); }
   .personal-details dl > div { grid-template-columns: 34% minmax(0, 1fr); column-gap: 8px; }
   .personal-phone-actions > button { flex: 1; }

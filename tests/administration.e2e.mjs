@@ -631,6 +631,10 @@ for (const [engine, type] of [
             .getByLabel("Page (optional)", { exact: true })
             .selectOption("enquiry");
           const feedbackTabs = page.locator(".eco-feedback-portal > .tabs");
+          await expect(feedbackTabs).toHaveCSS("column-gap", "5px");
+          await expect(feedbackTabs).toHaveCSS("padding-bottom", "9px");
+          await expect(feedbackTabs.locator("button.active")).toHaveCSS("border-radius", "8px");
+          await expect(feedbackTabs.locator("button.active")).not.toHaveCSS("box-shadow", "none");
           await feedbackTabs
             .getByRole("button", { name: "My feedback", exact: true })
             .click();

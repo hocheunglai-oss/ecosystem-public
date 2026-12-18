@@ -24,6 +24,7 @@ test("audit wording preserves the distinction between requests, outcomes and ret
 test("legacy actions and unknown future events remain readable without guessing an outcome", () => {
   assert.equal(describe("feedback.triaged"), describe("feedback-triaged"));
   assert.equal(describe("feedback_triaged"), "Sample Trader reviewed feedback.");
+  assert.equal(describe("email_synthetic_pilot_started", ""), "System started a test of email intake.");
   assert.equal(describe("future.autoSync_started", ""), "System — future auto Sync started");
   assert.equal(describe("constructor"), "Sample Trader — constructor");
 });

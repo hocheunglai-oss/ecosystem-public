@@ -119,6 +119,24 @@ async function openEnquiry(page){
   await nav.getByRole('button',{name:'Enquiries',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Enquiries',exact:true});await expect(dialog).toBeVisible();return dialog;
 }
+async function checkEnquiryTabs(dialog) {
+  const tabs = dialog.getByRole('tablist', { name: 'Enquiries', exact: true });
+  const positions = () => tabs.getByRole('tab').evaluateAll(buttons =>
+    buttons.map(button => [button.offsetLeft, button.offsetTop, button.offsetWidth, button.offsetHeight]));
+  const expected = await positions();
+  for (const name of ['Ports & Suppliers', 'Buyers and Credit', 'Enquiries']) {
+    await tabs.getByRole('tab', { name, exact: true }).click();
+    const panel = dialog.getByRole('tabpanel', { name, exact: true });
+    await expect(panel).toBeVisible();
+    if (name === 'Ports & Suppliers') {
+      await expect(panel).toContainText(/Singapore/i);
+      await expect(dialog.locator('.center-sidebar')).toBeHidden();
+      assert.equal((await panel.boundingBox()).width, (await dialog.locator('.enquiry-center').boundingBox()).width,
+        'The port profile still spans the full workspace');
+    }
+    assert.deepEqual(await positions(), expected, `The enquiry tabs moved on ${name}`);
+  }
+}
 async function exercisePagedReports(page, shot) {
   const stamp = '2026-12-18T02:00:00Z';
   function row(n, lost = false) {
@@ -371,6 +389,9 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await newQueue.locator(`[data-incoming-id="${receipt.id}"]`).getByRole('button',{name:'Open SHARED FIXTURE',exact:true}).click();
       const rawInput=dialog.getByLabel('Raw enquiry',{exact:true});
       await expect(rawInput).toHaveValue(raw);await expect(rawInput).toBeEditable();
+      await page.evaluate(() => document.fonts.ready);
+      await checkEnquiryTabs(dialog);
+      await expect(rawInput).toHaveValue(raw);
       await expect(dialog.getByLabel('ETA',{exact:true})).toHaveValue('25 OCT');
       await expect(dialog.getByRole('textbox',{name:'Remarks',exact:true})).toHaveValue('');
       await expect(dialog.getByRole('button',{name:'COQ REQUIRED',exact:true})).toHaveAttribute('aria-pressed','false');

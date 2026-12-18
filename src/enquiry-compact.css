@@ -1,5 +1,5 @@
 /* Keep the enquiry list compact on wide screens. */
-.workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr) clamp(360px,28%,510px); gap: 18px; }
+.workspace-window .enquiry-center { grid-template-columns: minmax(0,1fr) clamp(360px,28%,510px); gap: 18px; }
 .workspace-window .enquiry-buyer-field { display: block; }
 .workspace-window .center-detail-grid { grid-template-columns: minmax(0,1fr); }
 .workspace-window .center-credit-indicator { padding: 11px 12px 9px; }
@@ -33,10 +33,10 @@
 #root .workspace-window .enquiry-fields input.enquiry-release-field:disabled { --ui-field: var(--ui-raised); --ui-ink: var(--ui-muted); opacity: 1; -webkit-text-fill-color: currentColor; }
 :root[data-theme="dark"] #root .workspace-window .enquiry-fields input.enquiry-release-field:disabled { --ui-raised: var(--ui-canvas); }
 @media(max-width:1120px) {
-  .workspace-window .enquiry-center:not(.enquiry-center-intelligence) { gap: 14px; }
+  .workspace-window .enquiry-center { gap: 14px; }
 }
 @media(max-width:850px) {
-  .workspace-window .enquiry-center:not(.enquiry-center-intelligence) { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .workspace-window .enquiry-center { grid-template-columns: minmax(0,1fr); gap: 12px; }
   .workspace-window .center-sidebar { padding-top: 10px; }
 }
 

@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { waitUntil } from '@vercel/functions';
+import { refreshActiveEmail } from '../inbox-email/node.ts';
 import { authConfig } from '../auth/config.ts';
 import { createAuthGateway } from '../auth/gateway.ts';
 import { handleInbox } from './handler.ts';
@@ -30,7 +32,8 @@ export async function serveInbox(req: IncomingMessage & { body?: unknown }, res:
   try {
     const config = authConfig(environment);
     const request = await inboxNodeRequest(req, config.origin);
-    const response = await handleInbox(request, config, createAuthGateway(request, config));
+    const response = await handleInbox(request, config, createAuthGateway(request, config),
+      () => waitUntil(refreshActiveEmail(environment)));
     res.statusCode = response.status;
     response.headers.forEach((value, key) => { if (key !== 'set-cookie') res.setHeader(key, value); });
     const cookies = response.headers.getSetCookie(); if (cookies.length) res.setHeader('Set-Cookie', cookies);

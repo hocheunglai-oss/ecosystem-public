@@ -34,3 +34,21 @@ test('inbox writes enforce CSRF, strict schema and bounded body before calling S
 test('inbox preserves refreshed cookies and safe errors without leaking provider internals',async()=>{
  for(const error of [new Error('PRIVATE SENTINEL'),new ApiError(409,'Request conflict.')]){const f=fixture();f.gateway.cookies.push('eco=synthetic; Secure; HttpOnly');f.gateway.authenticatedRpc=async()=>{throw error;};const response=await handleInbox(get(),config,f.gateway);assert.equal(response.status,error instanceof ApiError?409:503);noStore(response);assert.match(response.headers.get('set-cookie')??'',/HttpOnly/);assert.doesNotMatch(await response.text(),/PRIVATE SENTINEL/);}
 });
+
+test('only successful first-page LIVE reads wake shared email intake',async()=>{
+ let wakes=0;
+ const wake=()=>{wakes++};
+ const preview={role:'trader' as const,officeId:'hk',officeName:'Hong Kong',readOnly:true as const};
+ for(const r of [get('?cursor=older'),get('?owner=invalid'),get('',{'X-Eco-Data-Mode':'test'}),post({requestId:randomUUID(),action:'dismiss-all'})]){
+  await handleInbox(r,config,fixture().gateway,wake);
+ }
+ for(const f of [fixture(null),fixture({...user,isActive:false}),fixture({...user,activated:false}),fixture(user,preview)]){
+  await handleInbox(get(),config,f.gateway,wake);
+ }
+ const failed=fixture();failed.gateway.authenticatedRpc=async()=>{throw new Error('unavailable')};
+ await handleInbox(get(),config,failed.gateway,wake);
+ assert.equal(wakes,0);
+ const response=await handleInbox(get('?limit=25'),config,fixture().gateway,wake);
+ assert.equal(wakes,1);
+ assert.deepEqual(await response.json(),{items:[],nextCursor:null,unreadCount:0});
+});

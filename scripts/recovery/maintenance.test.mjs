@@ -23,7 +23,7 @@ function fixture(count=40){
     trashVerified:async({candidateReceipt,beforeDelete})=>{await beforeDelete();events.push(['trash',destination,candidateReceipt.sha256]);
       states[destination].add(candidateReceipt.sha256);return {sha256:candidateReceipt.sha256,recoverable:true,permanentDeletionUsed:false};},
   });
-  const drive=api('drive'),nextcloud={...api('nextcloud'),
+  const drive={...api('drive'),refreshRetentionReceipt:async receipt=>receipt},nextcloud={...api('nextcloud'),
     readLedger:async name=>ledger.has(name)?{value:structuredClone(ledger.get(name))}:null,
     writeLedger:async(name,value)=>{events.push(['ledger',name,value.kind]);if(ledger.has(name))assert.deepEqual(ledger.get(name),value);
       else ledger.set(name,structuredClone(value));return value;},
@@ -42,6 +42,30 @@ test('persist plan and mutation intents before bounded cleanup; preserve all ret
     const entry=result.plan.entries.find(value=>value.sha256===event[2]);assert.equal(entry[event[1]].retain,false);
   }
   assert.ok(!f.states.drive.has(f.points[0].sha256)&&!f.states.nextcloud.has(f.points[0].sha256));
+});
+test('long secondary checks require fresh current Drive evidence before recording intent',async()=>{
+  for (const changed of [false,true]) {
+    const f=fixture(30),{drive,nextcloud,current}=f.args;
+    const trash=nextcloud.trashVerified,assertReceipt=drive.assertRetentionReceipt;
+    let expired=false,rechecks=0;
+    nextcloud.trashVerified=async input=>{expired=true;return trash(input);};
+    drive.assertRetentionReceipt=async receipt=>{
+      if(expired&&!receipt.renewed)throw Error('CURRENT_VERIFICATION_REQUIRED');
+      await assertReceipt(receipt);
+    };
+    drive.refreshRetentionReceipt=async receipt=>{
+      assert.equal(receipt.sha256,current.sha256);
+      if(!receipt.renewed)rechecks++;
+      if(changed)throw Error('RETENTION_FILE_CHANGED');
+      return {...receipt,renewed:true};
+    };
+    const result=await f.run();
+    assert.equal(result.publicStatus.status,changed?'attention':'healthy');
+    assert.equal(rechecks,1);
+    const intents=[...f.ledger.values()].filter(value=>value.kind==='retention-intent'&&value.destination==='nextcloud');
+    assert.equal(intents.length,changed?0:f.states.nextcloud.size);
+    if(!changed)assert.ok(intents.length>1);
+  }
 });
 test('same-night reuse keeps first snapshot/source provenance, unknown legacy capture never relabelled',async()=>{
   const f=fixture(1),later={...source,commit:'b'.repeat(40),runId:'124'};

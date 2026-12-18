@@ -173,6 +173,10 @@ remains protected. It need not retain an active Drive twin forever.
 
 Cleanup mints authority from new full readbacks, rechecks private scope and stable
 identity immediately before each operation, and writes a durable intent first.
+If the current Drive proof reaches ten minutes during secondary maintenance,
+read the entire ciphertext again and compare its fingerprint to the original
+before recording intent. The old proof still expires. A failed readback or
+changed identity stops maintenance for review.
 Drive is retired first while its secondary twin is still active. The Nextcloud
 trash endpoint, assigned quota and headroom are checked before each ordinary file
 DELETE; the exact resulting trash entry is streamed and hashed. Permanent-delete

@@ -121,6 +121,31 @@ async function retentionFixture(){
   }
   return{drive,api,receipts,input:{candidateReceipt:receipts[15],retainedReceipts:receipts.slice(0,14),protectedHashes:[],beforeDelete:async()=>{}}};
 }
+test('expired Drive proof requires a fresh matching readback and never extends the old receipt',async()=>{
+  for(const variant of ['stable','changed','corrupt']){
+    const drive=new FakeDrive(),record=drive.add('current','2026-10-21');
+    let time=Date.parse(NOW);
+    const api=createDriveBackupClient({authorizedFetch:drive.fetch.bind(drive),config,now:()=>new Date(time),sleep:async()=>{}});
+    const proof=await api.verifyForRetention({fileId:record.meta.id,sha256:hash(record.bytes),
+      size:record.bytes.length,snapshotAt:record.meta.appProperties.ecoBackupSnapshotAt});
+    const downloads=()=>drive.calls.filter(c=>new URL(c.url).searchParams.get('alt')==='media').length;
+    assert.equal(await api.refreshRetentionReceipt(proof),proof);
+    await assert.rejects(api.refreshRetentionReceipt({...proof}),{code:'CURRENT_VERIFICATION_REQUIRED'});
+    assert.equal(downloads(),1);
+    time+=600_001;
+    await assert.rejects(api.assertRetentionReceipt(proof),{code:'CURRENT_VERIFICATION_REQUIRED'});
+    if(variant==='changed')record.meta.version='2';
+    if(variant==='corrupt')drive.corruptDownload=record.meta.id;
+    if(variant==='stable'){
+      const renewed=await api.refreshRetentionReceipt(proof);
+      assert.notEqual(renewed,proof);
+      await api.assertRetentionReceipt(renewed);
+    }else await assert.rejects(api.refreshRetentionReceipt(proof));
+    assert.equal(downloads(),2);
+    await assert.rejects(api.assertRetentionReceipt(proof),{code:'CURRENT_VERIFICATION_REQUIRED'});
+    assert.equal(drive.writes.length,0);
+  }
+});
 test('dual retention requires fourteen distinct newer full readbacks and uses recoverable trash only',async()=>{
   const f=await retentionFixture();let intent=false;
   const result=await f.api.trashVerified({...f.input,beforeDelete:async()=>{intent=true;assert.equal(f.drive.writes.length,0);}});

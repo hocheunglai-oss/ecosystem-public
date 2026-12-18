@@ -133,8 +133,8 @@ export function SpcTools() {
   const { realUser, preview } = useAccess();
   const { dataMode } = useTestWorkspace();
   if (preview || dataMode !== 'live' || !realUser?.isActive || !realUser.isSpcTrader) return null;
-  return <section className="personal-spc" aria-label="SPC Trader">
-    <h2>SPC Trader</h2>
+  return <section className="personal-spc" aria-labelledby="board-heading">
+    <h2 id="board-heading">Speed Board for Chrome</h2>
     <Suspense fallback={null}><SpeedBoardSetup /></Suspense>
   </section>;
 }

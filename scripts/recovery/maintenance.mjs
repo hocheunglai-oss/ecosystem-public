@@ -134,6 +134,10 @@ export async function maintainVerifiedPair({config,drive,nextcloud,current,runne
         const intent={schemaVersion:1,kind:'retention-intent',destination,sha256:point.sha256,snapshotAt:point.snapshotAt,
           source:point[destination],policyVersion:1};
         const beforeDelete=async()=>{
+          if(destination==='nextcloud'){
+            const fresh=await drive.refreshRetentionReceipt(verified.drive.get(current.sha256));
+            verified.drive.set(current.sha256,fresh);
+          }
           await drive.assertRetentionReceipt(verified.drive.get(current.sha256));
           await nextcloud.assertRetentionReceipt(verified.nextcloud.get(current.sha256));
           if(destination==='drive')await nextcloud.assertRetentionReceipt(verified.nextcloud.get(candidate.sha256));

@@ -443,3 +443,26 @@ test('unreadable documents quarantine the whole mail; transient PDF fetch failur
  const saved=f.calls.find(c=>c.name==='eco_ingest_enquiry')!.input;
  assert.equal(saved.quarantineReason,'unsupported_attachment');assert.equal(saved.rawText,'');assert.equal(saved.subject,undefined);
 });
+
+test('Outlook can wrap a whole forward in its signature div, with or without an outer cover', async () => {
+ const headers = '<div><b>From:</b> Customer<br><b>Sent:</b> Wednesday<br><b>To:</b> Desk<br>' +
+  '<b>Cc:</b> Agent<br><b>Subject:</b> Prices</div>';
+ const table = '<table>' + [
+  ['ALPHA','SPORE','02.Nov','100','MGO 0.1%'],
+  ['BRAVO','SPORE','03.Nov','200','MGO 0.1%'],
+  ['ALPHA','SPORE','02.Nov','150','VLSFO 0.5%'],
+ ].map(row => '<tr><td>' + row.join('</td><td>') + '</td></tr>').join('') + '</table>';
+ for (const outer of [false,true]) {
+  const f=fixture();
+  const cover=outer ? '<div id="Signature">Best regards<br>Contact details</div>'+headers : '';
+  const content=cover+'<div id="'+(outer?'x_x_Signature':'Signature')+'"><p>&nbsp;</p>'+headers+
+   '<div>Please quote:</div>'+table+'<p>Kind regards</p><p>Contact details</p></div>';
+  f.graph.body=async id=>({id,subject:outer?'FW: Prices':'',body:{contentType:'html',content}});
+  assert.equal((await pollEmail(config,f.store,f.graph,{now:clock})).accepted,1);
+  const saved=f.calls.find(c=>c.name==='eco_ingest_email_batch')!.input;
+  assert.deepEqual(saved.items,['VESSEL: ALPHA\nPORT: singapore\nETA: 02.Nov\nMGO 0.1%: 100\nVLSFO 0.5%: 150',
+   'VESSEL: BRAVO\nPORT: singapore\nETA: 03.Nov\nMGO 0.1%: 200']);
+  assert.equal(saved.subject,outer?'FW: Prices':undefined);
+  assert.equal((await pollEmail(config,f.store,f.graph,{now:clock})).duplicates,1);
+ }
+});

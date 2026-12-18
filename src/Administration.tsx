@@ -28,6 +28,7 @@ import type {
   FeedbackStatus,
 } from "../shared/admin";
 import type { SystemHealth, SystemInformation } from "../shared/system";
+import { auditDescription } from "./lib/auditDescription";
 import { useAccess } from "./auth";
 import {
   adminApi,
@@ -756,17 +757,30 @@ export function FeedbackAdmin() {
   );
 }
 
+function auditSubject(item: AuditItem) {
+  if (!item.targetName || (item.actorId && item.actorId === item.targetId)) return null;
+  if (item.source === "access" || item.action.startsWith("profile-change-")) return "Account";
+  if (item.action.startsWith("feedback-")) return "Feedback";
+  if (item.action.startsWith("fixture-") || item.action.startsWith("commercial-enquiry-")) return "Vessel";
+  return "Related item";
+}
+
 function auditChanges(item: AuditItem): [string, string][] {
   const d = item.details;
   const fields: [string, string][] = [];
+  const subject = auditSubject(item);
+  if (subject && item.targetName) fields.push([subject, item.targetName]);
   const display = (v: unknown) => typeof v === 'boolean' ? v ? 'Yes' : 'No'
     : typeof v === 'string' || typeof v === 'number' ? human(String(v)) : '—';
   const change = (key: string, value: unknown, old?: unknown) => {
     if (value !== old) fields.push([key, old === undefined ? display(value) : display(old) + ' → ' + display(value)]);
   };
   if (d.status !== undefined) change("Status", d.status, d.previousStatus);
-  for (const key of ['field','outcome','shortName','targetKind','count','queued','revision']) {
-    if (d[key] != null) change(human(key), d[key]);
+  for (const [key, label] of Object.entries({
+    field: "Field", outcome: "Result", shortName: "Short name", targetKind: "Record type",
+    count: "Count", queued: "Queued", revision: "Version",
+  })) {
+    if (d[key] != null) change(label, d[key]);
   }
   const before = d.before as Record<string, unknown> | undefined;
   const after = d.after as Record<string, unknown> | undefined;
@@ -810,11 +824,10 @@ export function AuditLog() {
                   onClick={() => setSelected(item)}
                 >
                   <div className="admin-record-top">
-                    <strong>{human(item.action)}</strong>
-                    {item.targetName && <span>{item.targetName}</span>}
+                    <strong>{auditDescription(item)}</strong>
                   </div>
                   <div className="admin-meta">
-                    <span>{item.actorName || "System"}</span>
+                    {auditSubject(item) && <span>{item.targetName}</span>}
                     <span>{formatTime(item.occurredAt)} HKT</span>
                   </div>
                 </button>
@@ -828,7 +841,7 @@ export function AuditLog() {
         {selected && (
           <aside className="admin-detail" aria-label="Audit event details">
             <header>
-              <h3>{human(selected.action)}</h3>
+              <h3>{auditDescription(selected)}</h3>
               <button
                 type="button"
                 className="ui-button ui-button--icon"
@@ -840,15 +853,13 @@ export function AuditLog() {
             </header>
             <Facts
               values={[
-                ["Actor", selected.actorName || "System"],
                 ["Time", `${formatTime(selected.occurredAt)} HKT`],
-                ...(selected.targetName ? [["Target", selected.targetName] as [string, string]] : []),
                 ...auditChanges(selected),
               ]}
             />
             <details className="audit-reference">
               <summary>Reference</summary>
-              <Facts values={[["Event", selected.id], ["Target", selected.targetId ?? "—"]]} />
+              <Facts values={[["Event ID", selected.id], ["Action", selected.action], ["Target ID", selected.targetId ?? "—"]]} />
             </details>
           </aside>
         )}

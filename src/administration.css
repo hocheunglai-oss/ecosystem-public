@@ -170,6 +170,7 @@
   font-size: var(--ui-text-section);
   margin: 0 0 8px;
 }
+.admin-detail > header h3 { overflow-wrap: anywhere; }
 .admin-detail .field,
 .admin-feedback-form .field {
   margin: 0 0 14px;

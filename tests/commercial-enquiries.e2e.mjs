@@ -677,6 +677,12 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       const lostRecords=page.getByRole('dialog',{name:'Lost Records',exact:true});
       await expect(lostRecords.locator('[data-record-id="'+id+'"]')).toContainText('NOT TIMELY OFFERED');
       await expect(lostRecords.locator('[data-record-id="'+id+'"] button')).toHaveCount(1);
+      assert.ok(await lostRecords.getByRole('textbox',{name:'Search records'}).evaluate(input=>{
+        const field=input.getBoundingClientRect();
+        const icon=input.closest('label').querySelector('svg').getBoundingClientRect();
+        const grid=input.closest('.record-sheet').querySelector('.record-sheet__grid').getBoundingClientRect();
+        return icon.top>=field.top && icon.bottom<=field.bottom && field.bottom<=grid.top;
+      }), 'The complete search input and its icon must fit above the lost records table');
       const peerRow=lostRecords.locator('[data-record-id="'+peerId+'"]');
       await expect(peerRow).toContainText('SYNTHETIC PEER');
       await expect(peerRow.locator('button,a')).toHaveCount(0);

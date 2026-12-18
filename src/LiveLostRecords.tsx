@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAccess } from './auth';
-import { date, SearchBox } from './ui';
+import { Search } from 'lucide-react';
+import { date } from './ui';
 import { useCommercialEnquiries } from './useCommercialEnquiries';
 import type { CommercialProduct } from '../shared/commercialEnquiries';
 import type { OpenWorkspace } from './workspaceNavigation';
@@ -16,7 +17,11 @@ export function LiveLostRecords({ onOpen }: { onOpen: OpenWorkspace }) {
 
   return <section className="record-sheet" aria-label="Lost records">
     <div className="record-sheet__toolbar">
-      <SearchBox value={search} onChange={value => setSearch(value.slice(0, 160))} placeholder="Search records" />
+      <label className="record-sheet__search">
+        <Search size={15} aria-hidden="true" />
+        <input aria-label="Search records" placeholder="Search records" maxLength={160}
+          value={search} onChange={event => setSearch(event.target.value)} />
+      </label>
     </div>
     {list.error && <div role="alert">{list.error} <button type="button" className="ui-button ui-button--secondary" onClick={() => void list.reload()}>RETRY</button></div>}
     <div className="record-sheet__grid" role="region" aria-label="Record table" tabIndex={0} aria-busy={list.busy}>

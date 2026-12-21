@@ -233,7 +233,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    const line={grade:'VLSFO',quantity:500,supplierId:supplierA,accountId:'sg',buyPrice:510};
    const confirm={action:'confirm',requestId:randomUUID(),id:booking.id,expectedRevision:2,
      lines:[line,{...line,quantity:250,supplierId:supplierB,accountId:'hk',buyPrice:490}],quantityReviewed:false};
-   await assert.rejects(write(1,confirm),/Assigned SPC supplier trader required/);
+   await assert.rejects(write(1,confirm),/SPC trader or administrator required/);
    await assert.rejects(write(2,{...confirm,expectedRevision:1}),/revision conflict/);
    await assert.rejects(write(2,{...confirm,lines:[line,{...line,quantity:'100-200'}]}),/agreed quantity/);
    await assert.rejects(write(2,{...confirm,lines:[{...line,accountId:'UNKNOWN'}]}),/office account/);
@@ -308,17 +308,31 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.equal(draftEditor.item.status,'pending');
    assert.deepEqual(draftEditor.fields,fields);
    const complete = {...saveDraft,action:'complete',version:draftEditor.version};
-   await assert.rejects(edit(0,complete),/Assigned SPC supplier trader required/);
+   assert.equal((await editor(0)).canConfirm,true);
+   await assert.rejects(edit(1,complete),/editing is unavailable/);
+   await query(`update eco_private.users set is_spc_trader=true where id=${lit(users[3])}`);
+   const other=await editor(3);
+   assert.equal(other.canConfirm,true);
+   assert.equal(other.item.canDelete,false);
+   assert.equal((await read(3,{id:draft.id})).canConfirm,true);
+   assert.ok((await list(3)).items.some(row=>row.id===draft.id && row.canEdit));
+   await assert.rejects(edit(3,{action:'delete',version:other.version}),/deletion or recovery is unavailable/);
    for (const patch of [{supplierId:''},{accountId:''},{price:''},{price:'0'},{quantity:'10-20'}]) {
     await assert.rejects(edit(2,{...complete,quantityReviewed:true,
       fields:{...fields,lines:[{...fields.lines[0],...patch}]}}),/agreed/);
    }
    await assert.rejects(edit(2,complete),/Review unusually/);
    assert.equal((await read(2,{id:draft.id})).lines.length,0);
-   await edit(2,{...complete,quantityReviewed:true});
+   await edit(0,{...complete,quantityReviewed:true});
+   assert.equal((await editor(3)).canCancel,false);
+   await assert.rejects(change(3,{action:'cancel',version:(await editor(3)).version}),/cancellation is unavailable/);
+   await assert.rejects(edit(3,{...complete,quantityReviewed:true}),/Fixture changed/);
+   await query(`update eco_private.users set is_spc_trader=false where id=${lit(users[3])}`);
+   await assert.rejects(editor(3),/editing is unavailable/);
    let finished = await editor(2);
    assert.equal(finished.item.status,'confirmed');
-   assert.equal(await query(`select confirmed_by from eco_private.fixture_bookings where id=${lit(draft.id)}`),users[2]);
+   assert.equal(await query(`select confirmed_by from eco_private.fixture_bookings where id=${lit(draft.id)}`),users[0]);
+   assert.equal(await query(`select supplier_trader_id from eco_private.fixture_bookings where id=${lit(draft.id)}`),users[2]);
    assert.equal(finished.item.vlsfo,'25');
    assert.equal((await read(1,{id:draft.id})).lines[0].barging,'1,500');
    await change(2,{action:'cancel',version:finished.version});
@@ -340,6 +354,21 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    await edit(0,{action:'restore',version:(await editor(0)).version});
    assert.equal((await boardItem()).status,'stem');
    assert.equal((await read(1,{id:draft.id})).lines[0].quantity,25);
+   const handoff = await write(1,{...assign,enquiryId:(await mutate(1,payload({action:'confirm'}))).item.id,requestId:randomUUID()});
+   await query(`update eco_private.users set is_spc_trader=true where id=${lit(users[3])}`);
+   const handoffEditor = async () => JSON.parse(await as(3,`select public.eco_get_fixture_editor(${lit(handoff.id)})`));
+   const sharedEditor = await handoffEditor();
+   const sharedChange = {dataMode:'live',id:handoff.id,action:'complete',version:sharedEditor.version,quantityReviewed:true,
+     fields:{...fields,lines:[{...fields.lines[0],barging:''}]}};
+   await call(3,'eco_mutate_fixture_register',{...sharedChange,requestId:randomUUID()});
+   const recorded = await handoffEditor();
+   assert.equal(recorded.item.status,'confirmed');
+   assert.equal(recorded.fields.lines[0].barging,'');
+   assert.equal(await query(`select confirmed_by from eco_private.fixture_bookings where id=${lit(handoff.id)}`),users[3]);
+   await call(3,'eco_mutate_fixture_register',{...sharedChange,requestId:randomUUID(),action:'update',version:recorded.version,
+     fields:{...fields,lines:[{...fields.lines[0],barging:'0'}]}});
+   assert.equal((await handoffEditor()).fields.lines[0].barging,'0');
+   await assert.rejects(query(`update eco_private.fixture_bookings set confirmed_by=null where id=${lit(handoff.id)}`),/fixture_confirmation_actor/);
    for(const table of ['fixture_bookings','fixture_supply_lines']) {
     assert.equal(await query(`select relrowsecurity from pg_class where oid='eco_private.${table}'::regclass`),'t');
     await assert.rejects(as(2,`select * from eco_private.${table}`),/permission denied/);
@@ -572,13 +601,16 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    const firstEdit = await editor(1);
    assert.equal(firstEdit.item.canEdit,true);
    assert.deepEqual(firstEdit.fields.lines.map(line=>[line.grade,line.quantity,line.price]),[['VLSFO','100–200','110'],['LSMGO','40–50','120']]);
-   await assert.rejects(editor(2),/editing is unavailable/);
+   assert.equal((await editor(2)).item.canDelete,false);
+   assert.equal((await editor(2)).canCancel,false);
+   await assert.rejects(editor(3),/editing is unavailable/);
    assert.equal((await editor(0)).item.id,group);
    const changed = {action:'update',version:firstEdit.version,requestId:randomUUID(),quantityReviewed:false,fields:{...firstEdit.fields,
      imo:'9876543',eta:'2025-09-09',etaEnd:'2025-09-10',etaKind:'range',lines:firstEdit.fields.lines.map(line=>({...line,price:'130'}))}};
-   await assert.rejects(edit(2,changed),/editing is unavailable/);
+   await assert.rejects(edit(3,changed),/editing is unavailable/);
+   await assert.rejects(edit(2,{action:'delete',version:firstEdit.version}),/deletion or recovery is unavailable/);
    await assert.rejects(edit(1,{...changed,fields:{...changed.fields,etaEnd:'2025-09-08'}}),/Invalid ETA range/);
-   assert.deepEqual(await Promise.all([edit(1,changed),edit(1,changed)]),[{id:group},{id:group}]);
+   assert.deepEqual(await Promise.all([edit(2,changed),edit(2,changed)]),[{id:group},{id:group}]);
    const revised = await editor(1);
    assert.deepEqual([revised.item.imo,revised.item.etaEnd,revised.fields.lines[0].price],['9876543','2025-09-10','130']);
    await assert.rejects(edit(1,{...changed,requestId:randomUUID()}),/Fixture changed/);
@@ -665,7 +697,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    const extracted = await loadCrossedOut(1);
    assert.equal(extracted.canReinstate,true);
    const reinstate = {dataMode:'live',id:crossedOut,requestId:randomUUID(),action:'reinstate',version:extracted.version};
-   await assert.rejects(call(2,'eco_change_fixture_cancellation',reinstate),/editing is unavailable/);
+   await assert.rejects(call(2,'eco_change_fixture_cancellation',reinstate),/cancellation is unavailable/);
    await call(1,'eco_change_fixture_cancellation',reinstate);
    const reinstated = await loadCrossedOut(1);
    assert.equal(reinstated.item.cancelled,false);

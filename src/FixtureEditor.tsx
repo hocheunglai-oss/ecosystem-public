@@ -61,7 +61,7 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
     const base = { dataMode: 'live' as const, id: item.id, version: editor.version };
     let write: FixtureRegisterChange | Extract<FixtureCancellationChange, { version: string }>;
     if (operation === 'update' || operation === 'complete') {
-      if (!range || scheduleInvalid || (publishing && publishingBlocked)) return;
+      if (!range || scheduleInvalid || (pending && !editor.canConfirm) || (publishing && publishingBlocked)) return;
       write = { ...base, action: operation, fields: { ...fields, ...range, vessel: fields.vessel.trim(),
         lines: lines.map(({ key: _key, ...line }) => line) }, quantityReviewed: reviewed };
     } else write = { ...base, action: operation };
@@ -144,13 +144,12 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
               {action === 'delete' ? 'CONFIRM DELETE' : 'CONFIRM CANCELLATION'}
             </button>
           </> : <>
-            <button type="button" className="ui-button ui-button--danger fixture-editor__delete" disabled={busy} onClick={() => stage('delete')}>DELETE FIXTURE</button>
+            {item.canDelete && <button type="button" className="ui-button ui-button--danger fixture-editor__delete" disabled={busy} onClick={() => stage('delete')}>DELETE FIXTURE</button>}
             {editor.canCancel && <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={() => stage('cancel')}>MARK AS CANCELLED</button>}
             {editor.canReinstate && <button type="button" className="ui-button ui-button--secondary" disabled={busy}
               onClick={() => submit('reinstate')}>REINSTATE</button>}
-            {pending && !editor.canConfirm && <span>{item.supplierTrader} TO CONFIRM</span>}
-            <button className="ui-button ui-button--primary" disabled={busy || scheduleInvalid || !fields.vessel.trim() || (publishing && publishingBlocked)}>
-              {editor.canConfirm ? 'CONFIRM' : pending ? 'SAVE DRAFT' : 'SAVE'}
+            <button className="ui-button ui-button--primary" disabled={busy || scheduleInvalid || (pending && !editor.canConfirm) || !fields.vessel.trim() || (publishing && publishingBlocked)}>
+              {pending ? 'CONFIRM' : 'SAVE'}
             </button>
           </>}
       </footer>

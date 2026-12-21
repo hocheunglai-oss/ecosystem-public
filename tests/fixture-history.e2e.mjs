@@ -86,7 +86,7 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
           const rows = booking && (!booking.deleted || actor.isAdmin) ? [{
             id: booking.id, vessel: booking.vessel, imo: booking.imo, date: booking.date, eta: booking.eta, etaEnd: booking.etaEnd,
             buyerTraderId: member.id, supplierTraderId: booking.supplierTraderId, status: booking.status, deleted: booking.deleted,
-            cancelled: booking.cancelled, canEdit: actor.id === seller.id || actor.isAdmin, vlsfo: booking.status === 'pending'
+            cancelled: booking.cancelled, canEdit: actor.isSpcTrader || actor.isAdmin, vlsfo: booking.status === 'pending'
               ? enquiry.products[0].quantityText : String(booking.lines.reduce((sum, line) => sum + line.quantity, 0)),
           }, ...records] : records;
           if (booking?.status === 'pending' && !booking.cancelled) {
@@ -125,15 +125,15 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
               return route.fulfill({ json: booking });
             }
             if (url.searchParams.has('edit')) {
-              assert.ok(actor.id === administrator.id || (!booking.deleted && actor.id === seller.id));
+              assert.ok(actor.id === administrator.id || (!booking.deleted && actor.isSpcTrader));
               assert.equal(url.searchParams.get('edit'), bookingId);
               const fields = draft ?? {
                 vessel: booking.vessel, imo: booking.imo, date: booking.date, eta: booking.eta, etaEnd: booking.etaEnd,
                 etaKind: booking.etaKind, etaReviewed: false,
                 lines: [{ grade: 'VLSFO', quantity: '200-300', supplierId: '', accountId: '', price: '', barging: '', cancelled: false }],
               };
-              return route.fulfill({ json: { item: booking, fields, version: bookingVersion(), accounts, suppliers, quantityReview, reference: booking.reference,
-                canConfirm: actor.id === seller.id && booking.status === 'pending' && !booking.deleted && !booking.cancelled,
+              return route.fulfill({ json: { item: { ...booking, canDelete: actor.isAdmin || actor.id === seller.id }, fields, version: bookingVersion(), accounts, suppliers, quantityReview, reference: booking.reference,
+                canConfirm: (actor.isSpcTrader || actor.isAdmin) && booking.status === 'pending' && !booking.deleted && !booking.cancelled,
                 canCancel: booking.status === 'confirmed' && !booking.cancelled && !booking.deleted, canReinstate: booking.cancelled && !booking.deleted } });
             }
             removedPreviewRequests++;
@@ -366,9 +366,14 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         const adminLedger = await openTrading('Fixtures');
         await adminLedger.getByRole('button', { name: 'EDIT SYNTHETIC SPLIT', exact: true }).click();
         const adminEditor = page.getByRole('dialog', { name: 'EDIT FIXTURE', exact: true });
-        await expect(adminEditor.getByRole('button', { name: 'SAVE DRAFT' })).toBeVisible();
-        await expect(adminEditor.getByRole('button', { name: 'CONFIRM', exact: true })).toHaveCount(0);
-        await expect(adminEditor).toContainText('TO CONFIRM');
+        await expect(adminEditor.getByRole('button', { name: 'CONFIRM', exact: true })).toBeDisabled();
+        await expect(adminEditor.getByRole('button', { name: /^SAVE/ })).toHaveCount(0);
+        actor = { ...seller, id: italianTrader.id, displayName: italianTrader.name };
+        await page.reload();
+        const otherLedger = await openTrading('Fixtures');
+        await otherLedger.getByRole('button', { name: 'EDIT SYNTHETIC SPLIT', exact: true }).click();
+        await expect(adminEditor.getByRole('button', { name: 'CONFIRM', exact: true })).toBeDisabled();
+        await expect(adminEditor.getByRole('button', { name: 'DELETE FIXTURE' })).toHaveCount(0);
         actor = seller;
         await page.reload();
         const ledger = await openTrading('Fixtures');

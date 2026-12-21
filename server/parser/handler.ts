@@ -89,7 +89,7 @@ export async function handleParser(request: Request, config: AuthConfig, gateway
     catch (error) {
       const code = error instanceof ParserProviderError ? error.code.toUpperCase() : error instanceof ApiError ? 'CONFIGURATION_UNAVAILABLE' : 'PROVIDER_FAILED';
       try { await services.finish(actor.id, input.requestId, null, code); } catch { return respond({ message: 'AI FIX outcome is unconfirmed. Retry the same request.', operationState: 'pending' }, 503); }
-      return respond({ message: 'AI suggestions are unavailable. Your enquiry is unchanged.', operationState: 'failed' }, 503);
+      return respond({ message: 'AI suggestions are unavailable. Your enquiry is unchanged.', operationState: 'failed' }, code === 'PROVIDER_RATE_LIMIT' ? 429 : 503);
     }
     try {
       const completed = await services.finish(actor.id, input.requestId, result, null);

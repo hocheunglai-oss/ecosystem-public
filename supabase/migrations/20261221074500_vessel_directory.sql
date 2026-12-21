@@ -72,3 +72,5 @@ begin
 end;$$;
 revoke all on function public.eco_lookup_vessels(text[]) from public,anon,authenticated,service_role;
 grant execute on function public.eco_lookup_vessels(text[]) to authenticated;
+
+insert into eco_private.platform_versions(component,migration_head) values('vessel-directory','20261221074500');

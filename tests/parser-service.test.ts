@@ -255,3 +255,13 @@ test('a live vessel-only miss uses a single direct source search with no extract
   await produceSuggestions(provider,{...bare,dataMode:'test'});
   assert.deepEqual(calls,['ALPHA','extract']);
 });
+
+test('search throttling is retryable rather than a remembered negative match', async () => {
+  const f=fixture();
+  f.services.provider=()=>createParserProvider({OPENAI_API_KEY:'fixture',OPENAI_PARSER_MODEL:'fixture'},
+    async ()=>new Response('',{status:429}));
+  const result=await handleParser(request('fix',{...input,rawText:'Vessel: ALPHA',current:{...emptyParserFields(),vessel:'ALPHA'}}),config,f.gateway,f.services);
+  assert.equal(result.status,429);
+  assert.equal(result.headers.get('retry-after'),'60');
+  assert.equal(f.finishes.length,1);
+});

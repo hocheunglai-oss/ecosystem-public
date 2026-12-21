@@ -136,6 +136,8 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(supplierRow.locator('[data-role="SPC Trader"]')).toHaveText('Edit');
         await expect(access.getByRole('row').filter({hasText:'User Management'}).locator('[data-role="Manager"]')).toHaveText('No access');
         assert.ok(await access.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+        await expect(access.getByRole('row').filter({hasText:'SPC statistics'}).locator('td')).toHaveText(Array(7).fill('View'));
+        await expect(access.getByRole('row').filter({hasText:'Fixtures · supply lines'}).locator('[data-role="SPC Trader"]')).toHaveText('Edit assigned');
         await shot('access-table');
         await access.locator('summary').click();
         await account.getByRole('navigation',{name:'Offices'}).getByRole('button',{name:/^CREDIT/}).click();

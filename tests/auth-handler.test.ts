@@ -472,7 +472,8 @@ test('port reports enforce the active session and use bounded, non-cacheable req
   assert.equal(read.status, 200);
   assert.match(read.headers.get('cache-control')!, /private, no-store/);
   assert.deepEqual(ordinary.calls, ['port-fixtures:{"view":"prices","portId":"port-singapore","search":"VESSEL","page":2}']);
-  assert.equal((await handleAuth(request(stats, undefined, live), config, ordinary.gateway)).status, 403);
+  assert.equal((await handleAuth(request(stats, undefined, live), config, ordinary.gateway)).status, 200);
+  assert.equal((await handleAuth(request(stats, undefined, live), config, fixture(null).gateway)).status, 401);
   assert.equal((await handleAuth(request(stats, undefined, live), config, admin.gateway)).status, 200);
   assert.equal((await handleAuth(request(price, undefined, live), config, fixture(null).gateway)).status, 401);
   const deniedModes: Record<string, string>[] = [{}, { 'x-eco-data-mode': 'test' }, { ...live, 'sec-fetch-site': 'cross-site' }];

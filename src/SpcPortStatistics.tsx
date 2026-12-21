@@ -83,12 +83,16 @@ export default function SpcPortStatistics() {
         <Rankings title="FIXTURES BY SUPPLIER" detail={recent} rows={data.fixturesBySupplier} />
         <Rankings title="VOLUME BY OFFICE" detail={recent + ' · MT'} rows={data.volumeByOffice} />
         <Rankings title="FIXTURES BY OFFICE" detail={recent} rows={data.fixturesByOffice} />
-        <ReportTable title="SPC WORKLOAD" detail={recent} columns={['ENQUIRIES', 'DAYS', 'AVG / DAY']}
-          rows={[[number(data.enquiries), '90', number(data.enquiries / 90)]]} />
-        <ReportTable title="BUYER OFFICE HIT RATE" detail={recent} columns={hitRateColumns} rows={hitRateRows(data.byBuyerOffice)} />
-        <ReportTable title="BUYER TRADER HIT RATE" detail={recent} columns={hitRateColumns} rows={hitRateRows(data.byBuyerTrader)} />
-        <ReportTable title="FIXTURES BY SUPPLIER TRADER" detail={recent} columns={['SUPPLIER TRADER', 'FIXTURES']}
-          rows={data.bySupplierTrader.map(row => [row.label, number(row.value)])} />
+        <div className="port-stat-stack">
+          <ReportTable title="SPC WORKLOAD" detail={recent} columns={['ENQUIRIES', 'DAYS', 'AVG / DAY']}
+            rows={[[number(data.enquiries), '90', number(data.enquiries / 90)]]} />
+          <ReportTable title="FIXTURES BY SUPPLIER TRADER" detail={recent} columns={['SUPPLIER TRADER', 'FIXTURES']}
+            rows={data.bySupplierTrader.map(row => [row.label, number(row.value)])} />
+        </div>
+        <div className="port-stat-stack">
+          <ReportTable title="BUYER OFFICE HIT RATE" detail={recent} columns={hitRateColumns} rows={hitRateRows(data.byBuyerOffice)} />
+          <ReportTable title="BUYER TRADER HIT RATE" detail={recent} columns={hitRateColumns} rows={hitRateRows(data.byBuyerTrader)} />
+        </div>
       </div>
     </>}
   </section>;

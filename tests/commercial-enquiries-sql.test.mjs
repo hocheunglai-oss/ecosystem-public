@@ -309,11 +309,16 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.deepEqual(draftEditor.fields,fields);
    const complete = {...saveDraft,action:'complete',version:draftEditor.version};
    await assert.rejects(edit(0,complete),/Assigned SPC supplier trader required/);
+   for (const patch of [{supplierId:''},{accountId:''},{price:''},{price:'0'},{quantity:'10-20'}]) {
+    await assert.rejects(edit(2,{...complete,quantityReviewed:true,
+      fields:{...fields,lines:[{...fields.lines[0],...patch}]}}),/agreed/);
+   }
    await assert.rejects(edit(2,complete),/Review unusually/);
    assert.equal((await read(2,{id:draft.id})).lines.length,0);
    await edit(2,{...complete,quantityReviewed:true});
    let finished = await editor(2);
    assert.equal(finished.item.status,'confirmed');
+   assert.equal(await query(`select confirmed_by from eco_private.fixture_bookings where id=${lit(draft.id)}`),users[2]);
    assert.equal(finished.item.vlsfo,'25');
    assert.equal((await read(1,{id:draft.id})).lines[0].barging,'1,500');
    await change(2,{action:'cancel',version:finished.version});
@@ -456,7 +461,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    for (const actor of [1,3]) {
     assert.deepEqual(await reports(actor,'prices'),await reports(0,'prices'));
     assert.deepEqual(await reports(actor,'ranking'),await reports(0,'ranking'));
-    await assert.rejects(reports(actor,'statistics'),/Access denied/);
+    assert.deepEqual(await reports(actor,'statistics'),await reports(0,'statistics'));
    }
    const report = JSON.parse(await query("select eco_private.spc_port_statistics(u,"+port+",'2026-11-25') from eco_private.users u where u.id="+lit(users[0])));
    assert.equal(report.monthly[10].current,180);

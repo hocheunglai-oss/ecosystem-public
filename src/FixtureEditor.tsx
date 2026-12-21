@@ -13,16 +13,18 @@ type EditorLine = FixtureRegisterLine & { key: string };
 type EditorAction = Exclude<FixtureRegisterChange['action'], 'restore'> | 'cancel' | 'reinstate';
 const hongKongTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Hong_Kong', dateStyle: 'medium', timeStyle: 'short' });
 const lineColumns = ['GRADE', 'QUANTITY (MT)', 'SUPPLIER', 'ACCOUNT', 'BUY PRICE', 'BARGING'] as const;
-const newLine = (): EditorLine => ({ key: crypto.randomUUID(), grade: 'VLSFO',
-  quantity: '', supplierId: '', accountId: '', price: '', barging: '', cancelled: false });
+const newLine = (accountId: string): EditorLine => ({ key: crypto.randomUUID(), grade: 'VLSFO',
+  quantity: '', supplierId: '', accountId, price: '', barging: '', cancelled: false });
 
 function FixtureEditorForm({ editor, onClose, onChanged }: {
   editor: FixtureRegisterEditor; onClose: () => void; onChanged: (action: EditorAction) => void;
 }) {
   const { item } = editor;
+  const pending = item.status === 'pending' && !item.cancelled;
+  const defaultAccount = pending ? editor.accounts.find(account => account.name.trim().toUpperCase() === 'SINGAPORE')?.id ?? '' : '';
   const [fields, setFields] = useState(() => editor.fields);
   const [etaTo, setEtaTo] = useState(() => fixtureEtaTo(editor.fields));
-  const [lines, setLines] = useState<EditorLine[]>(() => editor.fields.lines.map(line => ({ ...line, key: crypto.randomUUID() })));
+  const [lines, setLines] = useState<EditorLine[]>(() => editor.fields.lines.map(line => ({ ...line, accountId: line.accountId || defaultAccount, key: crypto.randomUUID() })));
   const [action, setAction] = useState<EditorAction>('update');
   const [reviewed, setReviewed] = useState(false);
   const { busy, error, save, clearError } = useFixtureWrite();
@@ -36,12 +38,17 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
     const { min, max } = editor.quantityReview[lines[index].grade];
     return amount && amount.min === amount.max && (amount.min < min || amount.max > max);
   });
-  const incomplete = !lines.length || lines.some((line, index) => {
+  const checks = lines.map((line, index) => {
     const quantity = quantities[index];
     const price = Number(line.price.replaceAll(',', ''));
-    return !quantity || quantity.min !== quantity.max || quantity.max > 1_000_000 ||
-      !line.supplierId || !line.accountId || !(price > 0 && price <= 1_000_000);
+    return {
+      quantity: !quantity || quantity.min !== quantity.max || quantity.max > 1_000_000,
+      supplier: !editor.suppliers.some(supplier => supplier.id === line.supplierId),
+      account: !editor.accounts.some(account => account.id === line.accountId),
+      price: !/^(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?$/.test(line.price.trim()) || !(price > 0 && price <= 1_000_000),
+    };
   });
+  const incomplete = !lines.length || checks.some(check => Object.values(check).some(Boolean));
   const publishingBlocked = incomplete || (unusual && !reviewed);
   const change = (patch: Partial<FixtureRegisterFields>) => setFields(current => ({ ...current, ...patch }));
   function updateLine(key: string, patch: Partial<FixtureRegisterLine>) {
@@ -92,7 +99,7 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
         </div>
         {early && <label className="fixture-dialog__check"><input type="checkbox" checked={fields.etaReviewed}
           onChange={event => change({ etaReviewed: event.target.checked })} /> CONFIRM ETA BEFORE FIXTURE DATE</label>}
-        <table className="fixture-editor__lines" aria-label="SUPPLY LINES">
+        <table data-pending={pending || undefined} className="fixture-editor__lines" aria-label="SUPPLY LINES">
           <thead><tr>{lineColumns.map(label => <th key={label} scope="col">{label}</th>)}<th scope="col" aria-label="Remove line" /></tr></thead>
           <tbody>{lines.map((line, index) => {
             const num = index + 1;
@@ -101,16 +108,16 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
               <td><Field label="GRADE"><select aria-label={`Grade ${num}`} value={line.grade} onChange={event => updateLine(line.key, { grade: event.target.value as FixtureRegisterLine['grade'] })}>
                 {fixtureGrades.map(grade => <option key={grade}>{grade}</option>)}
               </select></Field>{line.cancelled && !item.cancelled && !item.sourceReinstated && <small className="fixture-cancelled">CANCELLED</small>}</td>
-              <td><Field label="QUANTITY (MT)"><input aria-label={`Quantity ${num}`} inputMode="decimal" maxLength={80} value={line.quantity}
+              <td><Field label="QUANTITY (MT)"><input aria-label={`Quantity ${num}`} required={publishing} aria-invalid={publishing && checks[index].quantity} inputMode="decimal" maxLength={80} value={line.quantity}
                 onChange={event => updateLine(line.key, { quantity: event.target.value })} /></Field></td>
-              <td><Field label="SUPPLIER"><select aria-label={`Supplier ${num}`} value={line.supplierId} onChange={event => updateLine(line.key, { supplierId: event.target.value })}>
+              <td><Field label="SUPPLIER"><select aria-label={`Supplier ${num}`} required={publishing} aria-invalid={publishing && checks[index].supplier} value={line.supplierId} onChange={event => updateLine(line.key, { supplierId: event.target.value })}>
                 <option value="">SELECT SUPPLIER</option>{editor.suppliers.map(supplier => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
               </select></Field></td>
-              <td><Field label="ACCOUNT"><select aria-label={`Account ${num}`} value={line.accountId} onChange={event => updateLine(line.key, { accountId: event.target.value })}>
+              <td><Field label="ACCOUNT"><select aria-label={`Account ${num}`} required={publishing} aria-invalid={publishing && checks[index].account} value={line.accountId} onChange={event => updateLine(line.key, { accountId: event.target.value })}>
                 <option value="">SELECT ACCOUNT</option>{legacyAccount && <option value={line.accountId}>{legacyAccount}</option>}
                 {editor.accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}
               </select></Field></td>
-              <td><Field label="BUY PRICE"><input aria-label={`Buy price ${num}`} inputMode="decimal" maxLength={120} value={line.price}
+              <td><Field label="BUY PRICE"><input aria-label={`Buy price ${num}`} required={publishing} aria-invalid={publishing && checks[index].price} inputMode="decimal" maxLength={120} value={line.price}
                 onChange={event => updateLine(line.key, { price: event.target.value })} /></Field></td>
               <td><Field label="BARGING"><input aria-label={`Barging ${num}`} inputMode="decimal" maxLength={120} value={line.barging}
                 onChange={event => updateLine(line.key, { barging: event.target.value })} /></Field></td>
@@ -122,7 +129,7 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
           })}</tbody>
         </table>
         <button type="button" className="ui-button ui-button--secondary" disabled={lines.length >= 30}
-          onClick={() => setLines(current => [...current, newLine()])}>ADD LINE</button>
+          onClick={() => { setReviewed(false); setLines(current => [...current, newLine(defaultAccount)]); }}>ADD LINE</button>
         {unusual && <label className="fixture-dialog__check"><input type="checkbox" checked={reviewed}
           onChange={event => setReviewed(event.target.checked)} /> CONFIRM UNUSUAL QUANTITIES</label>}
       </fieldset>
@@ -141,8 +148,9 @@ function FixtureEditorForm({ editor, onClose, onChanged }: {
             {editor.canCancel && <button type="button" className="ui-button ui-button--secondary" disabled={busy} onClick={() => stage('cancel')}>MARK AS CANCELLED</button>}
             {editor.canReinstate && <button type="button" className="ui-button ui-button--secondary" disabled={busy}
               onClick={() => submit('reinstate')}>REINSTATE</button>}
-            <button className="ui-button ui-button--primary" disabled={busy || scheduleInvalid || (publishing && publishingBlocked)}>
-              {editor.canConfirm ? 'CONFIRM' : 'SAVE'}
+            {pending && !editor.canConfirm && <span>{item.supplierTrader} TO CONFIRM</span>}
+            <button className="ui-button ui-button--primary" disabled={busy || scheduleInvalid || !fields.vessel.trim() || (publishing && publishingBlocked)}>
+              {editor.canConfirm ? 'CONFIRM' : pending ? 'SAVE DRAFT' : 'SAVE'}
             </button>
           </>}
       </footer>

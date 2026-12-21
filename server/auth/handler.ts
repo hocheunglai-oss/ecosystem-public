@@ -75,7 +75,6 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
         throw new ApiError(403, 'Access denied.');
       }
       const query = portFixtureQuery(url);
-      if (query.view === 'statistics' && !user.isAdmin && !user.isSpcTrader) throw new ApiError(403, 'Access denied.');
       return response(await gateway.readPortFixtures(query));
     }
     if (path === spcSpeedBoardInstallPath) {

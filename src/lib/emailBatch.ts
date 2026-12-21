@@ -13,6 +13,12 @@ export type BatchDraft = CommercialEnquiryMutation & {
   suggestion?: { value: string; url: string };
   lookupError?: string;
 };
+// Owned by the live enquiry workspace. Never persist vessel lookups across accounts.
+export type BatchLookups = {
+  results: Map<string, Map<string, Pick<BatchDraft, 'suggestion' | 'lookupError'>>>;
+  starts: number[];
+};
+
 export const vesselKey = (name: string) => name.trim().replace(/\s+/g, ' ').toUpperCase();
 
 export function batchDraft(row: EmailBatchRow, ports: (ParserPort & { country: string })[]): BatchDraft {
@@ -43,9 +49,16 @@ export function batchDraft(row: EmailBatchRow, ports: (ParserPort & { country: s
   };
 }
 
+// Accept a deliberately pasted vessel/IMO pair, never infer a number from free-form text.
+export function vesselAndImo(text: string) {
+  const match = text.trim().match(/^([\p{L}\d][\p{L}\d .'-]*?)\s+(?:\((?:IMO\s*)?(\d{7})\)|IMO\s*:?\s*(\d{7}))$/iu);
+  if (!match || !/\p{L}/u.test(match[1]) || /\d{7}/.test(match[1])) return;
+  return { vessel: vesselKey(match[1]), imo: match[2] ?? match[3] };
+}
+
 export function batchFields(row: BatchDraft, changes: Partial<BatchDraft['reviewed']>): BatchDraft {
   const reviewed = { ...row.reviewed, ...changes };
-  if (vesselKey(reviewed.vessel) !== vesselKey(row.reviewed.vessel)) reviewed.imo = '';
+  if (changes.imo === undefined && vesselKey(reviewed.vessel) !== vesselKey(row.reviewed.vessel)) reviewed.imo = '';
   if (!row.previewConflict) reviewed.formattedText = formatEnquiry({ ...reviewed, vlsfoMaxRemarks: reviewed.viscosity,
     buyerName: '', portName: supplierPortById(reviewed.portId ?? '')?.portName ?? '' });
   return { ...row, reviewed, suggestion: undefined, lookupError: undefined };

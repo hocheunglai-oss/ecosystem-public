@@ -62,7 +62,8 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await workspace.getByRole('button', { name: 'Public holidays', exact: true }).focus();
       const hint = workspace.locator('.public-holidays-hint');
       await expect(hint).toBeVisible();
-      await expect(hint).toHaveCSS('pointer-events', 'none');
+      const parent = await workspace.locator('.location-parent-path').boundingBox();
+      assert.ok(parent.y + parent.height <= (await hint.boundingBox()).y, 'Holiday hint stays below the country link');
       await workspace.locator('.location-parent-path').getByRole('button', { name: 'Japan', exact: true }).click(); await workspace.getByRole('tab', { name: /^Ports$/i }).click(); await expect(workspace.getByRole('region', { name: 'Ports in this country' })).toContainText('Chiba'); await shot('country');
       await openLocationSettings(workspace);
       await workspace.locator('.knowledge-header .attachments-trigger').click(); const attachments = page.getByRole('dialog', { name: 'Attachments', exact: true }); await attachments.locator('.attachment-folder-tile').filter({ hasText: /Tokyo Bay/i }).click(); await expect(attachments.locator('.attachment-file-tile').filter({ hasText: 'ORIGINAL SOURCE.txt' })).toBeVisible(); await expect(attachments.getByText('(Area)', { exact: false })).toHaveCount(0); await shot('preserved-files');

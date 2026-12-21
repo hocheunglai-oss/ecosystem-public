@@ -17,8 +17,9 @@
 .public-holidays-trigger:is(:hover,:focus-visible) span { text-decoration: underline; text-underline-offset: 3px; }
 .public-holidays-trigger svg{flex-shrink:0}
 .public-holidays-today{color:var(--ui-danger)}
-.public-holidays-hint{pointer-events:none;position:absolute;inset:100% 0 auto;z-index:5;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:var(--ui-radius-control);background:var(--surface);color:var(--ink);font-size:var(--ui-text-meta);line-height:1.5;overflow-wrap:anywhere;visibility:hidden}
+.public-holidays-hint{position:absolute;inset:100% 0 auto;z-index:5;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:var(--ui-radius-control);background:var(--surface);color:var(--ink);font-size:var(--ui-text-meta);line-height:1.5;overflow-wrap:anywhere;visibility:hidden}
 .public-holidays-control:not([data-hint-hidden]):is(:hover,:focus-within) .public-holidays-hint{visibility:visible}
+@media (hover:none){.public-holidays-hint{pointer-events:none}}
 .public-holidays-next{margin:0 0 16px;font-size:var(--ui-text-meta);color:var(--ink)}
 .public-holidays{max-width:760px;width:100%;margin:0 auto;padding:16px;box-sizing:border-box;color:var(--ink)}
 .public-holidays-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}

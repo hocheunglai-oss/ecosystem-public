@@ -415,9 +415,8 @@ export function KnowledgePanel({
           )}
           {isLocation && editAction && <div className="knowledge-content-toolbar">{editAction}</div>}
           {port && <PortCurrentTime port={port} />}
-          {port && countryTarget && holidayCountry && holidayCountry.toLowerCase() !== port.name.toLowerCase() && <span className="knowledge-profile-country">{holidayCountry}</span>}
+          {navigation ?? (port && countryTarget && holidayCountry && holidayCountry.toLowerCase() !== port.name.toLowerCase() && <span className="knowledge-profile-country">{holidayCountry}</span>)}
           {isLocation && holidayCountry && <CountryPublicHolidays country={holidayCountry} port={port} />}
-          {navigation}
         </div>
         <label className="knowledge-profile-search">
           <Search size={14} aria-hidden="true" />

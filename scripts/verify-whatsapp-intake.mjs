@@ -121,7 +121,7 @@ async function newContext(browser, options = {}) {
 }
 async function login(context, identity, password) {
   const result = await json(await post(context, '/api/access/login', { email: identity.email, password }));
-  assert.equal(result.user.id, identity.id); assert.equal(result.preview ?? null, null); return result;
+  assert.equal(result.user.id, identity.id); return result;
 }
 function sourceMetadata() {
   return rows(`select id,provider,account_id,destination_id,channel,identity_namespace,sender_authority,enabled,provisioned_at,scopes_verified_at,cutover_at from eco_private.inbox_sources where id=${quote(manifest.sourceId)}::uuid`)[0];
@@ -221,7 +221,6 @@ async function cleanup() {
     ${legacyBindings.length ? `delete from eco_private.inbox_sender_bindings where id in (${legacyBindingIds}) and source_id=${quote(manifest.sourceId)}::uuid;` : ''}
     delete from eco_private.administration_requests where actor_id in (${knownIds});
     delete from eco_private.admin_operations where actor_id in (${knownIds}) or target_id in (${knownIds});
-    delete from eco_private.role_previews where user_id in (${knownIds});
     delete from eco_private.revoked_sessions where user_id in (${knownIds});
     delete from eco_private.users where id in (${knownIds});commit;`);
   for (const user of users) { const deleted = await service.auth.admin.deleteUser(user.id); if (deleted.error) assert.equal(rows(`select id from auth.users where id=${quote(user.id)}::uuid`).length, 0, 'Auth cleanup outcome unresolved.'); }
@@ -391,11 +390,6 @@ async function verify() {
     const requestId = randomUUID(); manifest.requests.push(requestId); save();
     await json(await post(other, '/api/enquiries/inbox', { requestId, action: 'read', id: ownerReceiptId }, { 'x-eco-data-mode': 'live' }), 404);
     await json(await get(owner, '/api/enquiries/inbox?limit=50', { 'x-eco-data-mode': 'test' }), 403);
-    await json(await post(owner, '/api/access/preview', { role: 'trader', officeId: 'HONG KONG' }));
-    assert.deepEqual(await json(await getResponse(owner)), { items: [], nextCursor: null, unreadCount: 0 });
-    const previewRequest = randomUUID(); manifest.requests.push(previewRequest); save();
-    await json(await post(owner, '/api/enquiries/inbox', { requestId: previewRequest, action: 'read', id: ownerReceiptId }, { 'x-eco-data-mode': 'live' }), 403);
-    await json(await post(owner, '/api/access/preview/end'));
     checks.push('other-owner-read-denied', 'test-mode-denied', 'view-as-denied', 'anonymous-read-denied');
     mark('real-owner-notification-to-parser');
     for (const [engine, kind, width, theme] of [['chromium', chromium, 1440, 'light'], ['webkit', webkit, 320, 'dark']]) {

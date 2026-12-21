@@ -169,7 +169,6 @@ export async function verify(args = process.argv.slice(2)) {
     assert.equal(rows(`select id from eco_private.intelligence_snapshots where operator_id in (${ownedIds()})`).length, 0, 'Fixtures must never import data.');
     assert.equal(rows(`select owner_id from eco_private.owner_capabilities where owner_id in (${ownedIds()})`).length, 0, 'Fixtures must never receive owner grants.');
     rows(`begin;
-      delete from eco_private.role_previews where user_id in (${ownedIds()});
       delete from eco_private.revoked_sessions where user_id in (${ownedIds()});
       delete from eco_private.users where id in (${ownedIds()});
       commit;`);
@@ -254,9 +253,6 @@ export async function verify(args = process.argv.slice(2)) {
       assert.deepEqual(await json(await get(ctx, '/api/enquiries/test-policy')), { enabled: false, generation: '' });
     }
     checks.push('three-real-sessions-private-import-parity', 'nonowner-capabilities-denied');
-    const preview = await json(await post(admin, '/api/access/preview', { role: 'trader', officeId: 'HONG KONG' }));
-    assert.equal(preview.preview?.readOnly, true); assert.deepEqual(preview.effectiveUser.capabilities, noCapabilities); await parity(admin);
-    await json(await post(admin, '/api/access/preview/end')); checks.push('preview-shared-read');
     const forbiddenWrite = await post(member, '/api/intelligence/snapshot', {}); await json(forbiddenWrite, 405);
     await denied(member, { origin: 'https://example.invalid', 'sec-fetch-site': 'cross-site' });
     const invalidQuery = await get(member, '/api/intelligence/snapshot?ownerId=' + manifest.identities[2].id); await json(invalidQuery, 400);

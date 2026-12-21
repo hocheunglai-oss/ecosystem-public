@@ -11,7 +11,7 @@ import { ApiError, password } from '../server/auth/validation';
 import { authConfig } from '../server/auth/config';
 import type { AuthConfig } from '../server/auth/config';
 import type { AuthGateway } from '../server/auth/gateway';
-import type { AccessUser, AccessSession } from '../shared/access';
+import type { AccessUser } from '../shared/access';
 
 const config: AuthConfig = { origin: 'https://eco.example.test', supabaseUrl: 'https://example.supabase.co',
   publishableKey: 'fixture-key', secretKey: 'fixture-secret', rateLimitSecret: 'fixture-rate-secret-not-a-real-secret', secureCookies: true };
@@ -21,8 +21,6 @@ function fixture(current: AccessUser | null = user) {
   const calls: string[] = [];
   const gateway: AuthGateway = {
     cookies: [], currentUser: async () => current,
-    getPreview: async () => null, previewOptions: async () => ({offices:[{id:'hk',name:'Hong Kong'}]}),
-    setPreview: async input => input ? {...input,officeName:input.officeId,readOnly:true} : null,
     consumeLoginAttempt: async () => { calls.push('limit'); },
     signIn: async () => { calls.push('login'); }, signOut: async () => { calls.push('logout'); },
     listFixtureHistory: async query => { calls.push('fixtures:' + JSON.stringify(query)); return { items: [], total: 0 }; },
@@ -57,9 +55,6 @@ test('Speed Board installation requires active SPC Trader access and delivers th
     assert.equal(result.status, denied ? 403 : 401);
     assert.equal((await handleAuth(request(path + '?status=1'), config, fixture(denied).gateway)).status, result.status);
   }
-  const preview = fixture({ ...spc, isAdmin: true });
-  preview.gateway.getPreview = async () => ({ role: 'spc-trader', officeId: 'sg', officeName: 'Singapore', readOnly: true });
-  assert.equal((await handleAuth(request(path), config, preview.gateway)).status, 403);
   const trader = fixture(spc).gateway;
   const crossSite = request(path, undefined, { 'sec-fetch-site': 'cross-site' });
   assert.equal((await handleAuth(crossSite, config, trader)).status, 403);
@@ -68,7 +63,6 @@ test('Speed Board installation requires active SPC Trader access and delivers th
   const listing = 'https://chromewebstore.google.com/detail/eco-spc-speed-board/' + 'a'.repeat(32);
   const status = request(path + '?status=1', undefined, { 'x-eco-data-mode': 'live' });
   assert.equal((await handleAuth(request(path + '?status=1', undefined, { 'x-eco-data-mode': 'test' }), config, trader)).status, 403);
-  assert.equal((await handleAuth(status, config, preview.gateway)).status, 403);
   assert.equal((await handleAuth(request(path + '?status=2'), config, trader)).status, 400);
   const approved = { ...config, speedBoardStoreUrl: listing, speedBoardStoreVersion: '1.3.9' };
   const metadata = await handleAuth(status, approved, trader);
@@ -139,18 +133,14 @@ test('fixture history is authenticated, private and bounded to live filters', as
   assert.equal(invalid.status, 400);
   assert.deepEqual(await invalid.json(), { message: 'Invalid fixture filters.' });
   assert.deepEqual(guest.calls, []);
-  f.gateway.getPreview = async () => ({ role: 'admin', officeId: 'hk', officeName: 'Hong Kong', readOnly: true });
-  assert.equal((await handleAuth(request(table, undefined, live), config, f.gateway)).status, 403);
-  assert.deepEqual(f.calls, []);
 });
 
-test('account privacy guidance requires a live member and is readable by traders and read-only previews', async () => {
+test('account privacy guidance requires a live member and is readable by traders and administrators', async () => {
   const anonymous = await handleAuth(request('privacy'), config, fixture(null).gateway);
   assert.equal(anonymous.status, 401);
   assert.doesNotMatch(await anonymous.text(), /Information and access|Private profile tabs/);
-  for (const preview of [false, true]) {
-    const f = fixture(preview ? { ...user, isAdmin: true } : user);
-    if (preview) f.gateway.getPreview = async () => ({ role: 'trader', officeId: 'hk', officeName: 'Hong Kong', readOnly: true });
+  for (const isAdmin of [false, true]) {
+    const f = fixture(isAdmin ? { ...user, isAdmin: true } : user);
     const response = await handleAuth(request('privacy'), config, f.gateway);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('cache-control')!, /private, no-store/);
@@ -385,44 +375,24 @@ test('only durable admin operation failure is marked safe for starting a new req
   const retry=await handleAuth(request('users/reset-password',adminReset),config,f.gateway);assert.equal(Object.hasOwn(await retry.json() as object,'operationState'),false);
 });
 
-test('preview preserves real identity and projects only the selected role and office', async () => {
-  const admin={...user,isAdmin:true,isManager:true,isSpcTrader:true};
-  for (const role of ['credit', 'manager']) {
-    const f=fixture(admin);
-    const response=await handleAuth(request('preview',{role,officeId:'CREDIT'}),config,f.gateway);
-    assert.equal(response.status,200);const result=await response.json() as AccessSession;
-    assert.deepEqual(result.user,admin);assert.equal(result.effectiveUser.id,admin.id);assert.equal(result.effectiveUser.email,admin.email);
-    assert.equal(result.effectiveUser.isAdmin,false);assert.equal(result.effectiveUser.isManager,role==='manager');
-    assert.equal(result.effectiveUser.isSpcTrader,false);assert.equal(result.effectiveUser.officeId,'CREDIT');
-    assert.equal(result.preview!.readOnly,true);assert.equal(result.preview!.role,role);
+test('only authenticated identity is returned and legacy role selection is unavailable', async () => {
+  const retiredRoutes = ['preview', 'preview/options', 'preview/end'];
+  for (const path of retiredRoutes) {
+    await assert.rejects(readFile('api/access/' + path + '.ts'), { code: 'ENOENT' });
+  }
+  for (const isAdmin of [false, true]) {
+    const member = { ...user, isAdmin }, f = fixture(member);
+    const session = await handleAuth(request('session'), config, f.gateway);
+    assert.deepEqual(await session.json(), { user: member });
+    for (const path of retiredRoutes) {
+      const r = await handleAuth(request(path, path.endsWith('options') ? undefined : { role: 'admin' }), config, f.gateway);
+      assert.equal(r.status, isAdmin ? 404 : 403);
+    }
+    assert.equal((await handleAuth(request('logout',{}),config,f.gateway)).status,200);
+    assert.deepEqual(f.calls,['logout']);
   }
 });
-test('preview rejects trader access, unknown roles, identity injection and invalid credit office', async () => {
-  for(const path of ['preview','preview/options']){
-    const f=fixture();assert.equal((await handleAuth(request(path,path==='preview'?{role:'admin',officeId:'hk'}:undefined),config,f.gateway)).status,403);
-  }
-  for(const body of [{role:'root',officeId:'hk'},{role:'admin',officeId:'hk',id:user.id},{role:'credit',officeId:'hk'},{role:'trader',officeId:''}]){
-    const f=fixture({...user,isAdmin:true});assert.equal((await handleAuth(request('preview',body),config,f.gateway)).status,400);
-  }
-});
-test('all mutation routes reject preview before throttling or provider calls, including ADMIN preview',async()=>{
-  for(const role of ['admin','trader','spc-trader','manager','credit'] as const)for(const path of ['password','password-prompt','users','users/create','users/reset-password','users/delete','login','activate','future-write']){
-    const f=fixture({...user,isAdmin:true});f.gateway.getPreview=async()=>({role,officeId:role==='credit'?'CREDIT':'hk',officeName:'Office',readOnly:true});
-    const req=request(path,{}, {cookie:'eco-auth=synthetic-cookie'});
-    const result=await handleAuth(req,config,f.gateway);assert.equal(result.status,403,`${role}/${path}`);assert.match((await result.json() as {message:string}).message,/read only/i);assert.deepEqual(f.calls,[]);
-  }
-});
-test('preview sessions expose real and effective user separately, hide admin directory and allow end/logout',async()=>{
-  const admin={...user,isAdmin:true};const f=fixture(admin);
-  f.gateway.getPreview=async()=>({role:'trader',officeId:'hk',officeName:'Hong Kong',readOnly:true});
-  const session=await handleAuth(request('session'),config,f.gateway);const body=await session.json() as AccessSession;
-  assert.deepEqual(body.user,admin);assert.equal(body.effectiveUser.isAdmin,false);
-  assert.equal((await handleAuth(request('users'),config,f.gateway)).status,403);
-  assert.equal((await handleAuth(request('preview/options'),config,f.gateway)).status,200);
-  const end=await handleAuth(request('preview/end',{}),config,f.gateway);assert.deepEqual(await end.json(),{user:admin,effectiveUser:admin,preview:null});
-  assert.equal((await handleAuth(request('logout',{}),config,f.gateway)).status,200);assert.deepEqual(f.calls,['logout']);
-});
-test('a signed-in cookie cannot be replaced by login or activation during a preview race',async()=>{
+test('a signed-in cookie cannot be replaced by login or activation',async()=>{
   for(const path of ['login','activate']){
     const f=fixture({...user,isAdmin:true});const res=await handleAuth(request(path,{}, {cookie:'eco-auth=synthetic'}),config,f.gateway);
     assert.equal(res.status,409);assert.deepEqual(f.calls,[]);
@@ -457,10 +427,6 @@ test('personal changes bind to the signed-in account and never accept a target, 
     assert.equal((await handleAuth(request('profile-requests',{...input,...extra}),config,invalid.gateway)).status,400);
     assert.deepEqual(invalid.calls,[]);
   }
-  const view=fixture({...user,isAdmin:true});
-  view.gateway.getPreview=async()=>({role:'admin',officeId:'hk',officeName:'Hong Kong',readOnly:true});
-  assert.equal((await handleAuth(request('profile-requests',input),config,view.gateway)).status,403);
-  assert.deepEqual(view.calls,[]);
 });
 test('active members can read and request a normalized phone change without editing access or needing an admin password',async()=>{
   for(const isAdmin of [false,true]){
@@ -480,12 +446,10 @@ test('phone request rejects identity overrides, malformed numbers and missing re
     const f=fixture();assert.equal((await handleAuth(request('phone-requests',input),config,f.gateway)).status,400);assert.deepEqual(f.calls,[]);
   }
 });
-test('phone request and review are denied without authentication and while previewing',async()=>{
+test('phone request and review are denied without authentication',async()=>{
   for(const path of ['phone-requests','phone-requests/review']){
     const body=path.endsWith('review')?{id:phoneRequestId,decision:'approve'}:{requestId:phoneRequestId,phone:'+6591815902'};
     const unauth=fixture(null);assert.equal((await handleAuth(request(path,body),config,unauth.gateway)).status,401);assert.deepEqual(unauth.calls,[]);
-    const preview=fixture({...user,isAdmin:true});preview.gateway.getPreview=async()=>({role:'admin',officeId:'hk',officeName:'Hong Kong',readOnly:true});
-    assert.equal((await handleAuth(request(path,body),config,preview.gateway)).status,403);assert.deepEqual(preview.calls,[]);
   }
 });
 test('only actual administrators can review phone requests; actions are strict',async()=>{

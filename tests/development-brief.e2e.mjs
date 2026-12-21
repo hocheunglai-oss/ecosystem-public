@@ -34,11 +34,11 @@ await mkdir(out, { recursive: true });
 async function fixtures(context) {
   await installTestWorkspacePolicy(context);
   await installEmptyLiveInbox(context);
-  const state = { user: { ...admin }, preview: null, privateReads: [], documentReads: 0, privateStatus: 200, writes: [] };
+  const state = { user: { ...admin }, privateReads: [], documentReads: 0, privateStatus: 200, writes: [] };
   await context.route('**/api/access/**', route => {
     const request = route.request(), path = new URL(request.url()).pathname.split('/api/access/')[1];
     if (request.method() !== 'GET') state.writes.push(path);
-    if (path === 'session') return state.user?.isActive && state.user.activated ? route.fulfill({ json: { user: state.user, preview: state.preview } }) : route.fulfill({ status: 401, json: { message: 'SIGN IN REQUIRED.' } });
+    if (path === 'session') return state.user?.isActive && state.user.activated ? route.fulfill({ json: { user: state.user } }) : route.fulfill({ status: 401, json: { message: 'SIGN IN REQUIRED.' } });
     return route.fulfill({ json: { users: [state.user], requests: [], offices: [{ id: 'HK', name: 'HONG KONG' }] } });
   });
   await context.route('**/api/admin/**', route => route.fulfill({ json: { items: [], count: 0 } }));
@@ -52,7 +52,7 @@ async function fixtures(context) {
     if (state.privateStatus !== 200) return route.fulfill({ status: 503, headers: denyHeaders, contentType: 'application/json', body: JSON.stringify({ message: 'Brief unavailable.' }) });
     if (!packetRoot) return route.fulfill({ contentType: 'text/html', body: documentFixture });
     const response = await packetHandler.handlePlatformBrief(new Request(request.url(), { method: request.method() }), { origin: new URL(base).origin }, {
-      cookies: [], currentUser: async () => state.user, getPreview: async () => state.preview,
+      cookies: [], currentUser: async () => state.user,
     }, { read: async objectPath => {
       const name = objectPath.slice(packetManifest.prefix.length + 1);
       if (!Object.hasOwn(packetManifest.assets, name)) throw Error('Unpinned private asset.');
@@ -160,7 +160,7 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await dialog.getByRole('button', { name: 'Close workspace', exact: true }).click();
 
       state.user = { ...admin, id: '10000000-0000-4000-8000-000000000002', email: 'second-brief-admin@example.test', displayName: 'SECOND BRIEF ADMIN' };
-      await invalidateFixtureAuthority(page, { user: state.user, preview: null });
+      await invalidateFixtureAuthority(page, { user: state.user });
       await expect(page.locator('.hud-identity')).toContainText('SECOND BRIEF ADMIN');
       await expect(page.locator('iframe')).toHaveCount(0);
       await launcher.click();
@@ -171,26 +171,17 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
 
       for (const change of [{ isAdmin: false }, { isActive: false }, { activated: false }]) {
         state.user = { ...admin };
-        await invalidateFixtureAuthority(page, { user: state.user, preview: null });
+        await invalidateFixtureAuthority(page, { user: state.user });
         await expect(launcher).toBeVisible(); await launcher.click(); await expect(dialog).toBeVisible();
         state.user = { ...admin, ...change, displayName: `BRIEF ${Object.keys(change)[0].toUpperCase()}` };
         const deniedSession = !state.user.isActive || !state.user.activated;
-        await invalidateFixtureAuthority(page, { user: deniedSession ? null : state.user, preview: null });
+        await invalidateFixtureAuthority(page, { user: deniedSession ? null : state.user });
         if (deniedSession) await expect(page.locator('.access-login')).toBeVisible();
         else await expect(page.locator('.hud-identity')).toContainText(state.user.displayName);
         await expect(launcher).toHaveCount(0); await expect(page.locator('iframe')).toHaveCount(0);
       }
       state.user = { ...admin };
-      await invalidateFixtureAuthority(page, { user: state.user, preview: null }); await launcher.click();
-      for (const role of ['admin', 'trader', 'spc-trader', 'manager', 'credit']) {
-        state.user = { ...admin, displayName: `PREVIEW ${role.toUpperCase()}` };
-        state.preview = { role, officeId: role === 'credit' ? 'CREDIT' : 'HK', officeName: role === 'credit' ? 'CREDIT' : 'HONG KONG', readOnly: true };
-        await invalidateFixtureAuthority(page, { user: state.user, preview: state.preview });
-        await expect(page.locator('.hud-identity')).toContainText(state.user.displayName);
-        await expect(launcher).toHaveCount(0); await expect(page.locator('iframe')).toHaveCount(0);
-      }
-      state.preview = null;
-      await invalidateFixtureAuthority(page, { user: state.user, preview: null });
+      await invalidateFixtureAuthority(page, { user: state.user });
       state.privateStatus = 503;
       const blockedResponse = page.waitForResponse(response => new URL(response.url()).search === '?embed=1' && response.status() === 503);
       await launcher.click();
@@ -217,13 +208,13 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       assert.equal(state.documentReads, beforeRecovery + 1, 'A recovered ready reader is retained without another request');
       await dialog.getByRole('button', { name: 'Close workspace', exact: true }).click();
       state.user = null;
-      await invalidateFixtureAuthority(page, { user: null, preview: null });
+      await invalidateFixtureAuthority(page, { user: null });
       await expect(launcher).toHaveCount(0); await expect(page.locator('iframe')).toHaveCount(0);
       await expect(page.locator('.access-login')).toBeVisible();
       assert.deepEqual(state.writes, [], 'The new workflow must not mutate business records');
       assert.deepEqual(errors, []);
       results.push({ engine, width, theme, passed: true });
-      console.log(`PASS ${engine} ${width} ${theme}: on-demand read, centered launcher, resize, close/reopen, second administrator isolation, keyboard, message validation, actual access changes, all VIEW AS, failed-frame recovery, signed out`);
+      console.log(`PASS ${engine} ${width} ${theme}: on-demand read, centered launcher, resize, close/reopen, second administrator isolation, keyboard, message validation, actual access changes, failed-frame recovery, signed out`);
     } catch (error) { await shot('failure'); throw error; }
     finally { await context.close(); }
   } } finally { await browser.close(); }

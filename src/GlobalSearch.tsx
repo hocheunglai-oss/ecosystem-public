@@ -49,10 +49,10 @@ export function GlobalSearch({ open, onOpen }: { open: OpenModal; onOpen: OpenWo
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setExpanded(true); setActive(value => results.length ? (value + (event.key === 'ArrowDown' ? 1 : results.length - 1)) % results.length : 0); }
       if (event.key === 'Enter' && visible && !busy && results[focused]) { event.preventDefault(); choose(results[focused]); }
     }}/>{query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(''); input.current?.focus(); }}><X size={14}/></button>}</div>
-    {visible && <div className="main-search-results" role="listbox" id={`${id}-results`} aria-label="Search results" aria-busy={busy}>
+    {visible && <div className="main-search-popover"><div className="main-search-results" role="listbox" id={`${id}-results`} aria-label="Search results" aria-busy={busy}>
       {results.map((result, index) => <button key={result.id} id={`${id}-${index}`} type="button" role="option" aria-selected={index === focused} tabIndex={-1} onMouseDown={event => event.preventDefault()} onMouseMove={() => setActive(index)} onClick={() => choose(result)}><span className="main-search-type">{result.category}</span><strong>{result.title}</strong><small>{result.detail}</small></button>)}
       {!results.length && <p role="status">{busy ? 'Searching…' : 'No results'}</p>}
       {supplierResults.error && <p role="status">Supplier search unavailable.</p>}
-    </div>}
+    </div></div>}
   </div>;
 }

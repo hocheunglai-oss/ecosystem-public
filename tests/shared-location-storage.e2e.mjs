@@ -27,7 +27,7 @@ function database() {
   return {history,contributions:[],publications:[],historyRequests:[],detailReads:[],envelope:{revision:1,snapshot,importedSources:[]},receipts:new Map(),requests:[],dropNextReply:false,rejectWriteStatus:null,unavailable:false,commits:0};
 }
 async function fixture(context,db,theme,initialUser=admin,legacy) {
-  const state={user:initialUser,preview:null};
+  const state={user:initialUser};
   await context.addInitScript(({theme,legacy,id})=>{
     localStorage.setItem('ecosystem.theme.v1',theme);
     if(legacy&&!localStorage.getItem(`ecosystem.live.v1:${id}:state`))localStorage.setItem(`ecosystem.live.v1:${id}:state`,JSON.stringify(legacy));
@@ -37,7 +37,7 @@ async function fixture(context,db,theme,initialUser=admin,legacy) {
   await context.route('**/api/access/**',route=>{
     if(!state.user)return route.fulfill({status:401,json:{message:'Sign in required.'}});
     const path=new URL(route.request().url()).pathname.split('/').at(-1);
-    return route.fulfill({json:path==='session'?{user:state.user,preview:state.preview}:path==='users'?{users:[admin,colleague],offices:[{id:'HK',name:'HONG KONG'}]}:{requests:[]}});
+    return route.fulfill({json:path==='session'?{user:state.user}:path==='users'?{users:[admin,colleague],offices:[{id:'HK',name:'HONG KONG'}]}:{requests:[]}});
   });
   await installTestWorkspacePolicy(context);
   await context.route('**/api/admin/**',route=>route.fulfill({json:{items:[],count:0,source:'shared-feedback'}}));
@@ -52,7 +52,7 @@ async function fixture(context,db,theme,initialUser=admin,legacy) {
     const req=route.request(),input=req.method()==='POST'?req.postDataJSON():null;
     if(input)db.requests.push(structuredClone(input));
     if(input&&db.rejectWriteStatus){const status=db.rejectWriteStatus;db.rejectWriteStatus=null;return route.fulfill({status,json:{message:status===401?'Sign in again.':'Access denied.'}});}
-    const gateway={cookies:[],currentUser:async()=>state.user,getPreview:async()=>state.preview,
+    const gateway={cookies:[],currentUser:async()=>state.user,
       authenticatedRpc:async(name,args)=>{
         if(name==='eco_location_knowledge_contribution'){db.detailReads.push(args.p_id);const item=db.contributions.find(row=>row.id===args.p_id);if(!item)throw new domain.ApiError(404,'Contribution not found.');return {item:structuredClone(item)};}
         if(name==='eco_location_knowledge_pending'){const all=db.contributions.filter(row=>row.status==='pending').sort((a,b)=>a.id.localeCompare(b.id)),rows=all.filter(row=>!args.p_cursor||row.id>args.p_cursor),items=rows.slice(0,20);return {items,nextCursor:rows.length>items.length?items.at(-1).id:null,total:all.length};}
@@ -213,8 +213,6 @@ for(const engine of (process.env.ECO_SHARED_LOCATION_ENGINES||'chromium,webkit')
       // refresh, allowing its effects to abort old activity reads before the
       // account view unmounts. Reloads above still verify persisted data; tearing
       // down the document here would bypass the cleanup this assertion covers.
-      session.preview={role:'trader',officeId:'HK',officeName:'HONG KONG',readOnly:true};await invalidateFixtureAuthority(page,session);({workspace,profile}=await openProfile(page));
-      await expect(button(profile.locator('.knowledge-content-toolbar'),'EDIT')).toHaveCount(0);await shot('preview-read-only');
       session.user=null;await invalidateFixtureAuthority(page,session);await expect(page.getByRole('main',{name:'ECOSYSTEM workspace'})).toHaveCount(0);await expect(page.locator('.access-login')).toBeVisible();await shot('signed-out');
       assert.deepEqual(errors,[]);
       // Each archive fits independently, while their safe combined import does

@@ -164,7 +164,6 @@ async function cleanup() {
     delete from eco_private.commercial_enquiries where owner_id in (${ids()});
     delete from eco_private.administration_requests where actor_id in (${ids()});
     delete from eco_private.admin_operations where actor_id in (${ids()}) or target_id in (${ids()});
-    delete from eco_private.role_previews where user_id in (${ids()});
     delete from eco_private.revoked_sessions where user_id in (${ids()});
     delete from eco_private.users where id in (${ids()});
     commit;`);
@@ -283,12 +282,9 @@ async function verify() {
     mark('mode-origin-and-revocation');
     await result(await post(owner, '/api/enquiries/records', input('TEST'), { 'x-eco-data-mode': 'test' }), 403);
     await result(await post(owner, '/api/enquiries/records', input('ORIGIN'), { origin: 'https://example.invalid' }), 403);
-    await result(await post(admin, '/api/access/preview', { role: 'trader', officeId: 'HONG KONG' }));
-    await result(await post(admin, '/api/enquiries/records', input('PREVIEW')), 403);
-    await result(await get(admin), 403);
     rows(`update eco_private.users set is_active=false where id=${quote(manifest.identities[1].id)}::uuid`);
     const denied = await get(other); assert.ok([401, 403].includes(denied.status()));
-    checks.push('test-write-denied', 'cross-origin-denied', 'preview-write-denied', 'preview-live-data-hidden', 'deactivated-user-denied');
+    checks.push('test-write-denied', 'cross-origin-denied', 'deactivated-user-denied');
     manifest.completed = true; save();
   } catch (error) {
     manifest.failure = { name: error?.name, code: error?.code, step: manifest.step };

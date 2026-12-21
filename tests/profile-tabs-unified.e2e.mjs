@@ -39,19 +39,19 @@ function knowledgeDocument(kind) {
 }
 
 async function fixture(context) {
-  const state = { user: structuredClone(user), preview: null, private: new Map(), shared: new Map(), requests: [], supplierWrites: [], unexpectedWrites: [], receipts: new Map(), conflict: false, dropResponse: false, failSharedOnce: false, record: structuredClone(supplier) };
+  const state = { user: structuredClone(user), private: new Map(), shared: new Map(), requests: [], supplierWrites: [], unexpectedWrites: [], receipts: new Map(), conflict: false, dropResponse: false, failSharedOnce: false, record: structuredClone(supplier) };
   // Every API request is intercepted. An omitted fixture cannot reach a live service.
   await context.route('**/api/**', route => {
     if (!['GET', 'HEAD'].includes(route.request().method())) state.unexpectedWrites.push(new URL(route.request().url()).pathname);
     return route.fulfill({ status: 404, json: { message: 'Unconfigured isolated fixture endpoint.' } });
   });
   await installEmptyLiveInbox(context);
-  await installSharedLocations(context, { user: () => state.user, preview: () => state.preview });
+  await installSharedLocations(context, { user: () => state.user });
   await context.route('**/api/enquiries/test-policy', route => route.fulfill({ json: { enabled: true, generation: '10000000-0000-4000-8000-000000000010' } }));
   await context.route('**/api/access/**', route => {
     const path = new URL(route.request().url()).pathname.split('/api/access/')[1];
     if (!state.user) return route.fulfill({ status: 401, json: { message: 'Sign in required.' } });
-    if (path === 'session') return route.fulfill({ json: { user: state.user, preview: state.preview } });
+    if (path === 'session') return route.fulfill({ json: { user: state.user } });
     if (path === 'users') return route.fulfill({ json: { users: [state.user], offices: [{ id: 'HONG KONG', name: 'HONG KONG' }] } });
     if (path === 'phone-requests') return route.fulfill({ json: { requests: [] } });
     return route.fulfill({ status: 403, json: { message: 'Unexpected access operation.' } });
@@ -67,7 +67,7 @@ async function fixture(context) {
     if (path === 'pic-options') return route.fulfill({ json: { options: ['FIXTURE ADMIN'] } });
     if (path === 'list') return route.fulfill({ json: { items: [{ ...state.record, contactCount: state.record.contacts.length, bargeCount: state.record.barges.length }], total: 1, page: 1, pageSize: 50 } });
     if (request.method() === 'POST') state.supplierWrites.push(request.postDataJSON());
-    if (path === 'update' && !state.preview && (state.user?.isAdmin || state.user?.isSpcTrader)) {
+    if (path === 'update' && (state.user?.isAdmin || state.user?.isSpcTrader)) {
       const body = request.postDataJSON();
       state.record = { ...state.record, ...body, revision: state.record.revision + 1 };
       return route.fulfill({ json: { item: structuredClone(state.record) } });
@@ -82,7 +82,7 @@ async function fixture(context) {
         { id: `b0000000-0000-4000-8000-${String(kinds.indexOf(target.kind) + 1).padStart(12, '0')}`, title: secondTitle(target.kind), visibility: 'private', content: 'UNCHANGED PRIVATE SIBLING' },
       ] });
     }
-    return { target, shared: structuredClone(state.shared.get(key) || { revision: 0, tabs: [] }), private: structuredClone(state.preview ? { revision: 0, tabs: [] } : state.private.get(owner) || { revision: 0, tabs: [] }) };
+    return { target, shared: structuredClone(state.shared.get(key) || { revision: 0, tabs: [] }), private: structuredClone(state.private.get(owner) || { revision: 0, tabs: [] }) };
   };
   await context.route('**/api/profile-tabs/**', route => {
     const request = route.request(), url = new URL(request.url());
@@ -92,7 +92,6 @@ async function fixture(context) {
     if (!body) return route.fulfill({ json: state.getTabs(target) });
     state.requests.push(structuredClone(body));
     assert.equal(request.headers()['x-eco-request'], '1');
-    if (state.preview) return route.fulfill({ status: 403, json: { message: 'Read only.' } });
     if (state.receipts.has(body.requestId)) return route.fulfill({ json: structuredClone(state.receipts.get(body.requestId)) });
     if (body.visibility === 'shared' && state.failSharedOnce) {
       state.failSharedOnce = false;
@@ -425,13 +424,13 @@ async function verifyNavigationDiscard(page, state, shot) {
 
 async function verifyGates(page, state, shot) {
   const refreshAuthority = async () => {
-    const expected = structuredClone({ user: state.user, preview: state.preview });
+    const expected = structuredClone({ user: state.user });
     const response = page.waitForResponse(async response => {
       if (new URL(response.url()).pathname !== '/api/access/session') return false;
       if (!expected.user) return response.status() === 401;
       if (response.status() !== 200) return false;
       const session = await response.json().catch(() => null);
-      return session?.user?.id === expected.user.id && JSON.stringify(session.preview) === JSON.stringify(expected.preview);
+      return session?.user?.id === expected.user.id;
     });
     // Authority changes invalidate pending refreshes; focus remains appropriate
     // for the data-only refresh cases elsewhere in this suite.
@@ -457,19 +456,6 @@ async function verifyGates(page, state, shot) {
   await button(profile.locator('.profile-tab-content'), 'EDIT').click();
   await profile.getByLabel('Block 1 text').fill('UNSAVED OWNER SECRET');
   const beforeWrites = state.requests.length + state.supplierWrites.length;
-  state.preview = { role: 'trader', officeId: 'HONG KONG', officeName: 'HONG KONG', readOnly: true };
-  await refreshAuthority();
-  await expect(page.getByRole('status', { name: 'Role preview' }).first()).toBeVisible();
-  profile = await singaporeProfile();
-  await expect(await tab(profile, privateTitle('port'))).toHaveCount(0);
-  await expect(profile.locator('.knowledge-editor')).toHaveCount(0);
-  await expect(profile.getByText('UNSAVED OWNER SECRET', { exact: true })).toHaveCount(0);
-  await expect(profile.getByRole('button', { name: 'EDIT', exact: true })).toHaveCount(0);
-  await shot('preview-singapore');
-  state.preview = null; await refreshAuthority();
-  await expect(page.getByRole('status', { name: 'Role preview' })).toHaveCount(0);
-  profile = await singaporeProfile();
-  await button(profile, 'Manage tabs').click();
   state.user = { ...user, capabilities: { testWorkspace: false, appearancePreview: false }, id: '10000000-0000-4000-8000-000000000002', email: 'another@example.test', displayName: 'OTHER ADMIN' };
   await refreshAuthority();
   await expect(page.locator('.hud-identity')).toContainText('OTHER ADMIN');
@@ -506,7 +492,7 @@ async function verifyGates(page, state, shot) {
   await expect(page.locator('.profile-tab-content')).toHaveCount(0);
   await expect(manager(page)).toHaveCount(0);
   await shot('signed-out');
-  assert.equal(state.requests.length + state.supplierWrites.length, beforeWrites, 'Owner/preview/TEST/signed-out transitions send no writes');
+  assert.equal(state.requests.length + state.supplierWrites.length, beforeWrites, 'Owner/TEST/signed-out transitions send no writes');
 }
 
 for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]) {

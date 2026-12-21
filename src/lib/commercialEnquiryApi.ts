@@ -4,7 +4,7 @@ import type {
   CommercialDeliveryRetry, CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquiryMutationResult,
   CommercialEnquiryPage, CommercialEnquiryScope, CommercialEnquirySummary, VesselHistoryRow, EnquiryVesselQuery,
 } from '../../shared/commercialEnquiries';
-import { assertPreviewWritable } from './previewGuard';
+import { assertSessionAvailable } from './sessionGuard';
 import { assertLiveDataWritable } from './testWorkspaceGuard';
 import {
   fixtureGrades, isFixtureDate, type FixtureAssignment, type FixtureMutation, type FixtureOptions,
@@ -60,8 +60,8 @@ export function commercialPage(value: unknown, owner: string, scope: CommercialE
   }), nextCursor: value.nextCursor };
 }
 async function request(query: URLSearchParams, input?: EnquiryVesselQuery | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | EmailBatchWrite | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
-  // Reads also stay closed in TEST and VIEW AS; neither mode may reveal LIVE records.
-  assertPreviewWritable(); assertLiveDataWritable();
+  // Keep LIVE records out of TEST.
+  assertSessionAvailable(); assertLiveDataWritable();
   const path = resource === 'fixture-history' ? '/api/access/fixture-history' : `/api/enquiries/${resource}`;
   const response = await fetch(path + (query.size ? `?${query}` : ''), {
     method: input ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',

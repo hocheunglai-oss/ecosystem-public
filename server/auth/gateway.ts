@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { createServerClient, parseCookieHeader, serializeCookieHeader } from '@supabase/ssr';
 import { createClient, isAuthSessionMissingError } from '@supabase/supabase-js';
-import type { AccessOffice, AccessUser, UserAccessUpdate, UserAccessCreate, UserPasswordReset, UserAccessDelete, RolePreview, PreviewInput, PhoneChangeRequest, ProfileChangeInput, PhoneChangeInput, PhoneChangeReview } from '../../shared/access.ts';
+import type { AccessOffice, AccessUser, UserAccessUpdate, UserAccessCreate, UserPasswordReset, UserAccessDelete, PhoneChangeRequest, ProfileChangeInput, PhoneChangeInput, PhoneChangeReview } from '../../shared/access.ts';
 import type { FixtureHistoryPage, FixtureHistoryQuery } from '../../shared/fixtureHistory.ts';
 import type { PortFixtureQuery, PortFixtureReports } from '../../shared/portFixtureReports.ts';
 import type { AuthConfig } from './config.ts';
@@ -14,9 +14,6 @@ const authCookieMaxAge = 400 * 24 * 60 * 60;
 export interface AuthGateway {
   cookies: string[];
   currentUser(): Promise<AccessUser | null>;
-  getPreview(): Promise<RolePreview | null>;
-  previewOptions(): Promise<{ offices: AccessOffice[] }>;
-  setPreview(input: PreviewInput | null): Promise<RolePreview | null>;
   consumeLoginAttempt(email: string): Promise<void>;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
@@ -87,15 +84,12 @@ export function createAuthGateway(request: Request, config: AuthConfig): AuthGat
     }
     return data as T;
   }
-  async function getPreview(): Promise<RolePreview | null> {
-    const state = await rpc<{preview: RolePreview | null; sessionId: string}>('eco_preview_state');
-    if (typeof state.sessionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(state.sessionId)) throw new ApiError(401, 'Sign in again.');
-    originSessionId ??= state.sessionId;
-    return state.preview;
-  }
   async function incomingSession(): Promise<string> {
-    if (!originSessionId) await getPreview();
-    return originSessionId!;
+    if (originSessionId) return originSessionId;
+    const id = await rpc<string>('eco_origin_session_id');
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(401, 'Sign in again.');
+    originSessionId = id;
+    return id;
   }
   async function reauthenticate(address: string, secret: string) {
     return proof.auth.signInWithPassword({email:address,password:secret});
@@ -203,9 +197,6 @@ export function createAuthGateway(request: Request, config: AuthConfig): AuthGat
       return data as T;
     },
     cookies,
-    getPreview,
-    previewOptions: () => rpc('eco_preview_options'),
-    setPreview: input => rpc('eco_set_preview', {p_role: input?.role ?? null, p_office_id: input?.officeId ?? null}),
     async currentUser() {
       const { data, error } = await client.auth.getUser();
       if (error) {

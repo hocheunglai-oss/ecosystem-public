@@ -15,7 +15,7 @@ import {
   ArrowUpRight,
   ArrowRight,
   X,
-  Settings2,
+  Settings,
   CheckCircle2,
   AlertCircle,
   Maximize2,
@@ -54,7 +54,6 @@ import { PhoneChangeRequestsProvider } from './PhoneChangeRequests';
 import { AccessLogin } from './AccessLogin';
 import { PasswordSuggestion } from './PasswordSettings';
 import { roleLabel } from '../shared/access';
-import { RolePreview, RolePreviewBanner } from './RolePreview';
 import Modals from "./Modals";
 import type { ModalSpec, OpenModal } from "./types";
 import { trapDialogFocus } from "./dialogFocus";
@@ -123,12 +122,12 @@ function TraderHud({
   onSignOut: () => void;
 }) {
   const { actor, state } = useDemo();
-  const { user, realUser } = useAccess();
+  const { user } = useAccess();
   const { developerMode } = useTestWorkspace();
   const [accountPanel, setAccountPanel] = useState<"inbox" | "hats" | "activity" | null>(null);
   const [contributionPreview, setContributionPreview] = useState<ContributionStatusKey | null>(null);
   const [hatsPreview, setHatsPreview] = useState<HatsAppearancePreview | null>(null);
-  const canPreview = canPreviewAppearance(realUser);
+  const canPreview = canPreviewAppearance(user);
   const [panelTarget, setPanelTarget] = useState<HTMLDivElement | null>(null);
   const panelToggle = useRef<HTMLButtonElement | null>(null);
   const closePanel = useCallback(() => { setAccountPanel(null); setContributionPreview(null); setHatsPreview(null); panelToggle.current?.focus({ preventScroll: true }); }, []);
@@ -176,7 +175,7 @@ function TraderHud({
       aria-label="Settings"
       onClick={() => { setAccountPanel(null); onOpen("settings"); }}
     >
-      <Settings2 size={18} />
+      <Settings size={18} />
     </button>
   </>;
   return (
@@ -352,7 +351,6 @@ function WorkspaceWindow({
           </button>
         </div>
       </header>
-      <div className="workspace-preview-banner"><RolePreviewBanner /></div>
       <div ref={contentRef} className="window-content">
         {visited.map((id) => (
           <section className="workspace-module" key={id} hidden={active !== id}>
@@ -366,7 +364,7 @@ function WorkspaceWindow({
           <MessageSquare size={13} aria-hidden="true" /> Feedback for ecosystem
         </KnowledgeUpdateButton>
         <ThemeToggle className="window-theme-toggle" theme={themeControl.requested} onToggle={themeControl.toggle} pending={themeControl.pending} error={themeControl.error} />
-        <TestWorkspaceControl pending={Boolean(pendingAdminRequest)} /><RolePreview pending={Boolean(pendingAdminRequest)} />
+        <TestWorkspaceControl pending={Boolean(pendingAdminRequest)} />
         </div>
       </div>
     </dialog>
@@ -378,8 +376,8 @@ function Workspace() {
   const { background } = useWaterBackground();
   const { requested, toggleTheme, pending: themePending, error: themeError } = useTheme({ marine: false, background: 'flowing' });
   const { actor, state, toast, storageWarning, notify } = useDemo();
-  const { user: session, realUser, preview, signOut: logOut } = useAccess();
-  const briefAvailable = canOpenDevelopmentBrief(realUser, preview);
+  const { user: session, signOut: logOut } = useAccess();
+  const briefAvailable = canOpenDevelopmentBrief(session);
   const { unreadCount: inboxUnreadCount } = useInbox();
   const unreadCount = canTrade(actor) ? inboxUnreadCount : 0;
   const buyerCreditAvailable = useBuyerCreditAvailable();
@@ -391,7 +389,7 @@ function Workspace() {
   }, [active, briefAvailable]);
   const [workspaceContexts, setWorkspaceContexts] = useState<Partial<Record<WorkspaceId, WorkspaceNavigationContext | undefined>>>({});
   useEffect(() => {
-    if (!session?.isAdmin || preview) return;
+    if (!session?.isAdmin) return;
     function openReview() {
       const reviewId = /^#\/settings\/requests\/([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.exec(location.hash)?.[1];
       if (!reviewId) return;
@@ -402,7 +400,7 @@ function Workspace() {
     openReview();
     window.addEventListener("hashchange", openReview);
     return () => window.removeEventListener("hashchange", openReview);
-  }, [session?.isAdmin, preview]);
+  }, [session?.isAdmin]);
   const [modal, setModal] = useState<ModalSpec | null>(null);
   const [pendingAdminRequest, setPendingAdminRequest] = useState<string | null>(null);
   const [motionEnabled, setMotionEnabled] = useState(
@@ -470,7 +468,6 @@ function Workspace() {
         <Login />
       ) : (
         <main className="world-interface" aria-label="ECOSYSTEM workspace">
-          {!active && <div className="home-preview-banner"><RolePreviewBanner /></div>}
           <div className="world-left">
             <header className="world-identity">
               <Brand />
@@ -562,7 +559,7 @@ function Workspace() {
         </KnowledgeUpdateButton>}
         {!session && <a className="entry-privacy-link" href="/privacy.html">Privacy</a>}
         <ThemeToggle className="theme-toggle" theme={requested} onToggle={toggleTheme} pending={themePending} error={themeError} />
-        {session && <><TestWorkspaceControl pending={Boolean(pendingAdminRequest)} /><RolePreview pending={Boolean(pendingAdminRequest)} /></>}
+        {session && <TestWorkspaceControl pending={Boolean(pendingAdminRequest)} />}
       </div>
       </footer>
       {storageWarning && (
@@ -589,11 +586,9 @@ export default function App() {
 
 function AuthenticatedWorkspace() {
   const { namespace } = useTestWorkspace();
-  const { user, realUser, preview, previewPerson } = useAccess();
-  // Drop mounted dialogs, cached administrator tables, selections and in-flight
-  // effects whenever the effective view or real access authority changes.
-  const viewKey = realUser ? [realUser.id, realUser.isAdmin, realUser.isManager, realUser.isSpcTrader, realUser.officeId,
-    preview?.role ?? 'real', preview?.officeId ?? '', previewPerson?.id ?? ''].join(':') : 'signed-out';
+  const { user } = useAccess();
+  // Discard cached private data whenever account or permission scope changes.
+  const viewKey = user ? [user.id, user.isAdmin, user.isManager, user.isSpcTrader, user.officeId].join(':') : 'signed-out';
   return (
     <DemoProvider key={namespace} user={user}>
       <IntelligenceProvider>

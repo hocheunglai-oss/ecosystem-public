@@ -7,7 +7,7 @@ type TestWorkspace = { dataMode: WorkspaceDataMode; namespace: string; policy: T
   available: boolean; developerMode: boolean; toggleDeveloperMode(): void; toggleTestData(): void };
 const Context = createContext<TestWorkspace | null>(null);
 export function TestWorkspaceProvider({ children }: { children: ReactNode }) {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const eligible = canUseTestWorkspace(realUser);
   const ownerId = eligible ? realUser.id : null;
   const [verified, setVerified] = useState<{ ownerId: string; policy: TestWorkspacePolicy } | null>(null);
@@ -39,9 +39,8 @@ export function TestWorkspaceProvider({ children }: { children: ReactNode }) {
     window.addEventListener('focus', onFocus);
     return () => { request.current++; controller.abort(); clearInterval(interval); window.removeEventListener('focus', onFocus); };
   }, [ownerId]);
-  useEffect(() => { if (preview) setSelection(null); }, [preview]);
   const policy = eligible && verified?.ownerId === realUser.id ? verified.policy : null;
-  const available = Boolean(policy?.enabled) && !preview;
+  const available = Boolean(policy?.enabled);
   const active = available && selection?.ownerId === ownerId && selection.generation === policy?.generation ? selection : null;
   const developerMode = active !== null;
   const dataMode = active?.dataMode ?? 'live';

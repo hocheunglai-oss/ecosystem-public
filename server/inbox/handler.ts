@@ -30,11 +30,6 @@ export async function handleInbox(request: Request, config: AuthConfig, gateway:
     const query = request.method === 'GET' ? inboxQuery(url) : null;
     const user = await gateway.currentUser();
     if (!user?.isActive || !user.activated) throw new ApiError(401, 'Sign in required.');
-    const preview = await gateway.getPreview();
-    if (preview) {
-      if (request.method === 'POST') throw new ApiError(403, 'Preview is read only.');
-      return respond({ items: [], nextCursor: null, unreadCount: 0 } satisfies InboxPage);
-    }
     if (query) {
       const page = await gateway.authenticatedRpc<InboxPage>('eco_list_enquiry_inbox', { p_query: query });
       if (!query.cursor) onInboxRead?.();

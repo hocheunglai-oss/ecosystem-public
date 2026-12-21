@@ -27,7 +27,7 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
   const state={user:structuredClone(user),snapshot:{feedId:'mpa-singapore-alternative-fuels',status:'current',checkedAt:new Date().toISOString(),updatedAt:new Date().toISOString(),rows:structuredClone(rows)},fail:false,writes:[],reads:0};
   await context.route('**/api/**',route=>{if(route.request().method()!=='GET')state.writes.push(route.request().url());return route.fulfill({status:404,json:{message:'Synthetic fixture only.'}});});
   await installEmptyLiveInbox(context); await installSharedLocations(context, { user: () => state.user }); await installProfileTabMocks(context,{ownerId:()=>state.user?.id});
-  await context.route('**/api/access/**',route=>route.fulfill(state.user?{json:{user:state.user,preview:null,users:[],requests:[],offices:[]}}:{status:401,json:{message:'Sign in required.'}}));
+  await context.route('**/api/access/**',route=>route.fulfill(state.user?{json:{user:state.user,users:[],requests:[],offices:[]}}:{status:401,json:{message:'Sign in required.'}}));
   await context.route('**/api/admin/**',route=>route.fulfill({json:{count:0,items:[]}}));
   await context.route('**/api/enquiries/test-policy',route=>route.fulfill({json:{enabled:false}}));
   await context.route('**/api/suppliers/**',route=>route.fulfill({json:{items:[],total:0,page:1,pageSize:50}}));
@@ -56,7 +56,7 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
    const titles=workspace.locator('.knowledge-outline-select').filter({hasText:'Current alternative-fuel supply position'});await expect(titles).toHaveCount(2);await titles.last().click();await expect(workspace.getByRole('group',{name:'Table controls'})).toBeVisible();await expect(workspace.getByLabel('Row 1, Commercial implication',{exact:true})).toHaveValue('SECOND TABLE REMAINS MANUAL');await btn(workspace.locator('.knowledge-editor'),'Cancel').click();
    assert.equal(await count(),before+1);
    assert.equal(state.writes.length,0);assert.deepEqual(errors,[]);
-   state.user=null;await invalidateFixtureAuthority(page,{user:null,preview:null});await expect(page.getByRole('main',{name:'ECOSYSTEM workspace'})).toHaveCount(0);await expect(page.locator('.official-fuel-table')).toHaveCount(0);
+   state.user=null;await invalidateFixtureAuthority(page,{user:null});await expect(page.getByRole('main',{name:'ECOSYSTEM workspace'})).toHaveCount(0);await expect(page.locator('.official-fuel-table')).toHaveCount(0);
    reports.push({engine,width,theme,status:'passed'});console.log(`PASS official table ${engine} ${width} ${theme}`);
   }finally{await context.close();}
  }}finally{await browser.close();}

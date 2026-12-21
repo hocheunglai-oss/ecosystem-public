@@ -23,7 +23,7 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
     const errors = [], unexpected = [], mutations = [];
     let mode = 'unavailable', requests = 0, held = null, sessionRevision = 0;
     let passwordChangeSuggested = false;
-    const session = () => ({ user: { ...member, passwordChangeSuggested, revision: ++sessionRevision, displayName: `${member.displayName} SESSION ${sessionRevision}` }, preview: null });
+    const session = () => ({ user: { ...member, passwordChangeSuggested, revision: ++sessionRevision, displayName: `${member.displayName} SESSION ${sessionRevision}` } });
     await context.route('**/api/**', async route => {
       const request = route.request(), path = new URL(request.url()).pathname;
       if (path === '/api/access/session') {

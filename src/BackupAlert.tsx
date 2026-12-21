@@ -8,8 +8,8 @@ import './backup-alert.css';
 
 /** Mounted only inside the open notification panel; no extra enquiry records or permissions. */
 export default function BackupAlert({ enabled = true }: { enabled?: boolean }) {
-  const { realUser, user, preview } = useAccess();
-  const owner = enabled && realUser?.isAdmin && realUser.isActive && user?.id === realUser.id && !preview ? realUser.id : null;
+  const { user } = useAccess();
+  const owner = enabled && user?.isAdmin && user.isActive ? user.id : null;
   const [result, setResult] = useState<{ owner: string; health: SystemHealth | null } | null>(null);
   const [loading, setLoading] = useState(false);
   const refresh = useRef<() => void>(() => {});

@@ -107,8 +107,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.equal((await get(1,{id:draft.item.id})).item.status,'draft');
    for(const quantityText of ['1,000 MT','500/700','500–700','500—700','500 to 700 MTS','500 ~ 700 metric tonnes','100.12345',' 100 MT ','100\tMT','\t100 MT','\n100 MT\n','\u00a0100\u00a0MT\u00a0','\ufeff500\u2009to\u2009700\u3000MT']){const p=payload({action:'confirm'});p.reviewed.products[0].quantityText=quantityText;assert.equal((await mutate(1,p)).item.products[0].quantityText,quantityText);}
   });
-  await t.test('no preview, revoked/inactive/unconfirmed/expired/access-hold sessions or missing MFA can read or write',async()=>{
-   await seed();await as(0,"select public.eco_set_preview('admin','hk')");for(const run of [()=>get(0),()=>mutate(0,payload())])await assert.rejects(run(),/read.only/);
+  await t.test('no revoked/inactive/unconfirmed/expired/access-hold sessions or missing MFA can read or write',async()=>{
    for(const sql of [`update eco_private.users set is_active=false where id=${lit(users[1])}`,`update auth.sessions set not_after=now()-interval '1 second' where id=${lit(sessions[1])}`,`insert into eco_private.revoked_sessions(session_id,user_id) values(${lit(sessions[1])},${lit(users[1])})`,`update eco_private.users set mfa_required=true where id=${lit(users[1])}`,`update auth.users set email_confirmed_at=null where id=${lit(users[1])}`,`update eco_private.users set access_hold_request=${lit(randomUUID())} where id=${lit(users[1])}`]){await seed();await query(sql);await assert.rejects(get(1),/Unauthorized/);await assert.rejects(mutate(1,payload()),/Unauthorized/);}
    await seed();await assert.rejects(as(1,`select public.eco_get_commercial_enquiries(${json({dataMode:'live'})})`,{session_id:randomUUID()}),/Unauthorized/);
   });
@@ -372,10 +371,6 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     await assert.rejects(register(actor,{search:'',missing:true}),/Access denied/);
    }
    await assert.rejects(register(0,{deleted:true,missing:true}),/Invalid fixture filters/);
-   await as(0,"select public.eco_set_preview('trader','hk')");
-   await assert.rejects(register(0),/unavailable in preview/);
-   await assert.rejects(vesselHistory(0),/Preview is read only/);
-   await as(0,"select public.eco_set_preview(null,null)");
    const supplier = randomUUID();
    await query(`insert into eco_private.suppliers (id,source_key,record) values
      (${lit(supplier)},'synthetic-hold-publication','{"countryCode":"SG","legalName":"Synthetic Hold Supplier","shortName":"SYNTHETIC"}');
@@ -477,9 +472,6 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.equal((await reports(3,'ranking')).personal,false);
    await assert.rejects(reports(0,'statistics','port-tokyo'),/Invalid port fixture report/);
    await assert.rejects(query("set role anon; select public.eco_read_port_fixtures('prices','port-singapore','',0)"),/permission denied/);
-   await as(0,"select public.eco_set_preview('trader','hk')");
-   await assert.rejects(reports(0,'prices'),/unavailable in preview/);
-   await as(0,"select public.eco_set_preview(null,null)");
    // More than one page of live prices must leave older unit-bearing imports searchable.
    const sourceId = (await mutate(1,payload({action:'confirm'}))).item.id;
    await query(`
@@ -679,9 +671,6 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.equal(reopened.item.cancelled,true);
    assert.notEqual(reopened.version,reinstated.version);
    await assert.rejects(call(1,'eco_change_fixture_cancellation',{...reinstate,requestId:randomUUID(),version:reinstated.version}),/Fixture changed/);
-   await as(0, "select public.eco_set_preview('admin','hk')");
-   await assert.rejects(list(0), /unavailable in preview/);
-   await assert.rejects(editor(0),/read.only/);
    await query(`update eco_private.suppliers set archived_at=now() where id=${lit(supplier)}`);
    assert.equal((await list(1, "0,0,'replacement ship',0")).items[0].supplierAvailable, false);
    await query(`insert into eco_private.revoked_sessions(session_id,user_id) values(${lit(sessions[1])},${lit(users[1])})`);
@@ -824,9 +813,6 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     await query(`set role service_role;select public.eco_whatsapp_dispatch(${lit(key)},'heartbeat')`);
     assert.equal((await alerts(0)).dispatcherStalled,true);
     for(const i of [1,2,3])assert.equal((await alerts(i)).dispatcherStalled,undefined);
-    await as(0,"select public.eco_set_preview('spc-trader','sg')");
-    assert.equal((await alerts(0)).dispatcherStalled,undefined);
-    await as(0,'select public.eco_set_preview(null,null)');
     await query("update eco_private.whatsapp_deliveries set updated_at=now()-interval '90 seconds'");
     await query(`update eco_private.whatsapp_deliveries set status='sent',updated_at=now() where enquiry_id=${lit(first.item.id)}`);
     assert.equal((await alerts(0)).dispatcherStalled,undefined);
@@ -857,10 +843,6 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.deepEqual(visibleRoute.routes,[{ centre:'singapore',groupName:'Fixture Pilot',enabled:true,canConnect:true,connected:true }]);
     assert.equal((await as(1,'select public.eco_whatsapp_route()').then(JSON.parse)).routes[0].groupName,'Fixture Existing');
     assert.equal((await as(2,'select public.eco_whatsapp_route()').then(JSON.parse)).routes.length,0);
-    await as(0,"select public.eco_set_preview('spc-trader','sg')");
-    await assert.rejects(as(0,'select public.eco_whatsapp_route()'),/read only/i);
-    await assert.rejects(as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(replacement)})`),/read only/i);
-    await as(0,'select public.eco_set_preview(null,null)');
     await assert.rejects(as(0,`select public.eco_whatsapp_dispatch(${lit(credential)},'claim')`),/permission denied/i);
     await confirm(1); await confirm(0,'port-tokyo');
     assert.deepEqual(await op('claim'),{job:null});
@@ -1001,9 +983,6 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.deepEqual(await op('claim',null,replacement),{job:null});
     assert.equal(await query(`select details->>'previousDelivery' from eco_private.commercial_enquiry_history where enquiry_id=${lit(toRetry.id)} and action='confirm-not-sent'`),'manual_review');
     await assert.rejects(as(1,'select public.eco_get_spc_speed_board()'),/denied/i);
-    await as(0,"select public.eco_set_preview('spc-trader','sg')");
-    await assert.rejects(as(0,'select public.eco_get_spc_speed_board()'),/denied/i);
-    await assert.rejects(as(0,'select public.eco_read_supplier_board()'),/denied/i);
   });
 
  }finally{if(started)await exec(join(bin,'pg_ctl'),['-D',data,'-m','immediate','-w','stop'],{env}).catch(()=>{});await rm(root,{recursive:true,force:true});}

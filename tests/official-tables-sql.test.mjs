@@ -50,11 +50,10 @@ test('official tables publish privately on isolated native PostgreSQL', async t 
       await assert.rejects(as(0, 'select public.eco_official_table_refresh_context()', { role: 'service_role' }), /permission denied/);
       await assert.rejects(as(0, `select public.eco_publish_official_table(${json({ checkedAt: stamp(0), rows: [] })})`, { role: 'service_role' }), /permission denied/);
     });
-    await t.test('service publication is shared with ordinary/VIEW AS readers, privately versioned, and earns no contribution', async () => {
+    await t.test('service publication is shared with ordinary readers, privately versioned, and earns no contribution', async () => {
       await seed(); const time = stamp(0), input = rows(time);
       assert.equal((await publish(time, input)).status, 'updated');
       assert.deepEqual((await read(1)).snapshot.rows, input);
-      await as(0, "select public.eco_set_preview('trader','hk')"); assert.deepEqual(await read(0), await read(1));
       assert.equal(await query('select count(*) from eco_private.official_table_snapshots'), '1');
       for (const table of ['supplier_contributions', 'profile_tab_contributions', 'feedback_contributions']) assert.equal(await query(`select count(*) from eco_private.${table}`), '0');
       assert.equal(await query("select migration_head from eco_private.platform_versions where component='official-tables'"), '20261021073027');

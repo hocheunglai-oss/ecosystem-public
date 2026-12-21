@@ -20,7 +20,7 @@ import { useAccess } from './auth';
 import { isCurrentWorkspace } from './lib/testWorkspaceGuard';
 import type { AccessUser } from '../shared/access';
 import { actorFromAccess } from './lib/accessActor';
-import { assertPreviewWritable, isPreviewReadOnly } from './lib/previewGuard';
+import { assertSessionAvailable, isSessionUnavailable } from './lib/sessionGuard';
 import { assertLocalCommercialAction } from './lib/commercialLocalGuard';
 import { isLocationAction, useSharedLocationKnowledge } from './lib/useSharedLocationKnowledge';
 import { initialLocationSnapshot, locationStateWithSnapshot, readLegacyLocationCandidate } from './lib/sharedLocationKnowledge';
@@ -38,7 +38,7 @@ type Store = {
 };
 const Context = createContext<Store | null>(null);
 export function DemoProvider({ children, user }: { children: ReactNode; user?: AccessUser | null }) {
-  const { realUser } = useAccess();
+  const { user: realUser } = useAccess();
   const { namespace, dataMode, policy, developerMode } = useTestWorkspace();
   // The original LIVE state remains untouched as a recovery source. New local
   // state excludes the authoritative location slice, which is loaded per session.
@@ -76,7 +76,7 @@ export function DemoProvider({ children, user }: { children: ReactNode; user?: A
     return JSON.stringify(dataMode === 'live' ? locationStateWithSnapshot(value, initialLocationSnapshot()) : value);
   }
   useEffect(() => {
-    if (!realUser || !isCurrentWorkspace(namespace) || isPreviewReadOnly()) return;
+    if (!realUser || !isCurrentWorkspace(namespace) || isSessionUnavailable()) return;
     try {
       localStorage.setItem(KEY, persisted(state));
       setStorageWarning(false);
@@ -94,7 +94,7 @@ export function DemoProvider({ children, user }: { children: ReactNode; user?: A
   }
   function run(action: Action, success?: string, references?: ActionReferences) {
     try {
-      assertPreviewWritable();
+      assertSessionAvailable();
       if (!isCurrentWorkspace(namespace)) throw new Error('Workspace changed. Try again.');
       if (!accessRef.current?.isActive || !accessRef.current.activated) throw new Error('Sign in with an active account.');
       assertLocalCommercialAction(action, dataMode);

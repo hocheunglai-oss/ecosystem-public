@@ -22,9 +22,9 @@ async function fixture(context) {
     return route.fulfill({ status: 404, json: { message: 'Synthetic fixture only.' } });
   });
   await installEmptyLiveInbox(context);
-  await installSharedLocations(context, { user: () => state.user, preview: () => state.preview });
+  await installSharedLocations(context, { user: () => state.user });
   await installProfileTabMocks(context, { ownerId: () => state.user?.id });
-  await context.route('**/api/access/**', route => route.fulfill(state.user ? { json: { user: state.user, preview: null } } : { status: 401, json: { message: 'Sign in required.' } }));
+  await context.route('**/api/access/**', route => route.fulfill(state.user ? { json: { user: state.user } } : { status: 401, json: { message: 'Sign in required.' } }));
   await context.route('**/api/access/port-fixtures?**', route => route.fulfill({ json: { items: [], total: 0, pageSize: 50, supplierCount: 0 } }));
   await context.route('**/api/admin/**', route => route.fulfill({ json: { count: 0, items: [] } }));
   await context.route('**/api/enquiries/test-policy', route => route.fulfill({ json: { enabled: false } }));
@@ -103,7 +103,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       await expect(workspace.getByText('No results', { exact: true })).toBeVisible(); await expect(workspace.getByRole('alert')).toHaveCount(0);
       await btn(workspace, 'Clear information search').click(); await workspace.getByRole('tab', { name: 'SUPPLIERS', exact: true }).click();
       await expect(workspace.getByRole('table', { name: 'Supplier results', exact: true })).toContainText('ALPHA');
-      state.user = null; await invalidateFixtureAuthority(page, { user: null, preview: null });
+      state.user = null; await invalidateFixtureAuthority(page, { user: null });
       await expect(page.getByRole('main', { name: 'ECOSYSTEM workspace' })).toHaveCount(0);
       assert.deepEqual(errors, []); assert.deepEqual(state.writes, []);
       results.push({ engine, width, theme, passed: true }); console.log(`PASS knowledge supplier search ${engine} ${width} ${theme}`);

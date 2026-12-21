@@ -60,15 +60,13 @@ export interface UserPasswordReset {
   administratorPassword: string;
 }
 
-export type PreviewRole = 'admin' | 'trader' | 'spc-trader' | 'manager' | 'credit';
+export type AccessRole = 'admin' | 'trader' | 'spc-trader' | 'manager' | 'credit';
 const roleLabels = { admin: 'Admin', trader: 'Normal trader', 'spc-trader': 'SPC Trader', manager: 'Manager', credit: 'Credit' };
-export function roleLabel(role: PreviewRole, officeId?: string) {
+export function roleLabel(role: AccessRole, officeId?: string) {
   return role === 'manager' && officeId === 'CREDIT' ? 'Credit Manager' : roleLabels[role];
 }
 
-export interface RolePreview { role: PreviewRole; officeId: string; officeName: string; readOnly: true }
-export interface PreviewInput { role: PreviewRole; officeId: string }
-export interface AccessSession { user: AccessUser; effectiveUser: AccessUser; preview: RolePreview | null }
+export interface AccessSession { user: AccessUser }
 
 export const profileFields = ['Name', 'Office', 'Email', 'SPC WhatsApp group'] as const;
 export type ProfileField = typeof profileFields[number];

@@ -13,7 +13,6 @@ export async function handleSuppliers(request:Request,config:AuthConfig,gateway:
    const raw=await request.text();if(Buffer.byteLength(raw)>262144)throw new ApiError(413,'Request too large.');try{body=JSON.parse(raw);}catch{throw new ApiError(400,'Invalid request.');}
   }
   const actor=await gateway.currentUser();if(!actor?.isActive)throw new ApiError(401,'Sign in required.');
-  if(request.method==='POST'&&await gateway.getPreview())throw new ApiError(403,'Preview is read only.');
   if(url.pathname==='/api/suppliers/pic-options'&&request.method==='GET'){if(url.search)throw new ApiError(400,'Invalid request.');return respond(await gateway.authenticatedRpc('eco_supplier_pic_options'));}
   if(url.pathname==='/api/suppliers/list'&&request.method==='GET')return respond(await gateway.authenticatedRpc('eco_list_suppliers',{p_query:supplierListQuery(url)}));
   if(url.pathname==='/api/suppliers/detail'&&request.method==='GET'){const item=await gateway.authenticatedRpc('eco_supplier_detail',{p_id:supplierDetailId(url)});if(!item)throw new ApiError(404,'Supplier not found.');return respond({item});}

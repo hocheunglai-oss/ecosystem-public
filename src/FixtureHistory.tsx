@@ -230,10 +230,10 @@ export function HistoryTable({ visible }: { visible: boolean }) {
 }
 
 export default function FixtureHistory({ open, visible }: { open: OpenModal; visible: boolean }) {
-  const { user, preview } = useAccess();
+  const { user } = useAccess();
   const { namespace, dataMode } = useTestWorkspace();
   const { state, actor } = useDemo();
-  if (dataMode === 'test' || preview) return <RecordsPage open={open} kind="fixture" />;
+  if (dataMode === 'test') return <RecordsPage open={open} kind="fixture" />;
   if (!user) return null;
   const hasLegacy = state.outcomes.some(outcome => outcome.kind === 'fixture' && (!canTrade(actor) || outcome.owner === actor.id));
   return <div className="fixture-history-layout">

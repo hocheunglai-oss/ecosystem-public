@@ -24,14 +24,12 @@ async function openInbox(page) {
   return notifications(page);
 }
 async function installFixture(context) {
-  const session = { user: structuredClone(owner), preview: null, items: [], calls: [], mutations: [] };
+  const session = { user: structuredClone(owner), items: [], calls: [], mutations: [] };
   await context.route('**/api/**', async route => {
     const req = route.request(), url = new URL(req.url()), body = req.method() === 'POST' ? req.postDataJSON() : null;
     if (url.pathname.startsWith('/api/access/')) {
-      if (url.pathname === '/api/access/preview') session.preview = { ...body, officeName: body.officeId, readOnly: true };
-      if (url.pathname === '/api/access/preview/end') session.preview = null;
       if (url.pathname === '/api/access/logout') session.user = null;
-      if (['/api/access/session', '/api/access/preview', '/api/access/preview/end'].includes(url.pathname)) return route.fulfill(session.user ? { json: { user: session.user, preview: session.preview } } : { status: 401, json: { message: 'Sign in required.' } });
+      if (url.pathname === '/api/access/session') return route.fulfill(session.user ? { json: { user: session.user } } : { status: 401, json: { message: 'Sign in required.' } });
       return route.fulfill({ json: { requests: [], users: session.user ? [session.user] : [], offices: [{ id: 'HONG KONG', name: 'HONG KONG' }] } });
     }
     if (url.pathname === '/api/enquiries/test-policy') return route.fulfill({ json: { enabled: true, generation } });
@@ -52,7 +50,6 @@ async function installFixture(context) {
       assert.equal(req.headers()['x-eco-data-mode'], 'live');
       session.calls.push(req.method());
       if (!session.user) return route.fulfill({ status: 401, json: { message: 'Sign in required.' } });
-      if (session.preview) return route.fulfill({ status: 403, json: { message: 'Unavailable in VIEW AS.' } });
       const items = session.items.filter(item => item.owner === session.user.id);
       if (req.method() === 'GET') return route.fulfill({ json: { items: structuredClone(items), nextCursor: null, unreadCount: items.filter(item => !item.read && !item.dismissed).length } });
       assert.equal(req.headers()['x-eco-request'], '1');
@@ -137,23 +134,15 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
       await expect(testControl(page)).toHaveAttribute('aria-pressed', 'false'); await openInbox(page);
       await expect(inbox.locator('.inbox-notification-row')).toHaveCount(1);
       await page.getByRole('button', { name: 'Notifications', exact: true }).click();
-      await page.locator('.home-display-controls').getByRole('button', { name: 'View as', exact: true }).click();
-      await page.locator('.home-display-controls').getByRole('button', { name: 'Normal trader', exact: true }).click();
-      await expect(page.getByRole('status', { name: 'Role preview' }).first()).toBeVisible();
-      const callsInPreview = session.calls.length; await openInbox(page); await focus(page);
-      await expect(inbox.locator('.inbox-notification-row')).toHaveCount(0); assert.equal(session.calls.length, callsInPreview);
-      await shot('preview-isolation');
-      await page.getByRole('button', { name: 'Back to SAMPLE TRADER', exact: true }).first().click();
-      await expect(page.getByRole('status', { name: 'Role preview' })).toHaveCount(0);
-      session.items.push(makeReceipt(2, other)); session.user = structuredClone(other); await invalidateFixtureAuthority(page, { user: session.user, preview: session.preview });
+      session.items.push(makeReceipt(2, other)); session.user = structuredClone(other); await invalidateFixtureAuthority(page, { user: session.user });
       await expect(page.locator('.hud-identity')).toContainText('OTHER TRADER'); await openInbox(page);
       await expect(inbox).toContainText('OTHER OWNER'); await expect(inbox).not.toContainText('WHATSAPP SYNTHETIC');
       await shot('other-owner');
-      session.user = null; await invalidateFixtureAuthority(page, { user: null, preview: session.preview }); await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+      session.user = null; await invalidateFixtureAuthority(page, { user: null }); await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
       const callsSignedOut = session.calls.length; await focus(page);
       await expect(page.locator('.inbox-count')).toHaveCount(0); assert.equal(session.calls.length, callsSignedOut);
       await shot('signed-out'); assert.deepEqual(errors, []);
-      results.push({ engine, width, theme, passed: true }); console.log(`PASS ${engine} ${width} ${theme}: WhatsApp notification, parser, durable read/reload, owner/TEST/VIEW AS/sign-out isolation`);
+      results.push({ engine, width, theme, passed: true }); console.log(`PASS ${engine} ${width} ${theme}: WhatsApp notification, parser, durable read/reload, owner/TEST/sign-out isolation`);
     } catch (error) { await shot('failure').catch(() => {}); throw error; } finally { await context.close(); }
   } } finally { await browser.close(); }
 }

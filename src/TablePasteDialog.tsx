@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from './ui';
-import { assertPreviewWritable } from './lib/previewGuard';
+import { assertSessionAvailable } from './lib/sessionGuard';
 import { uppercaseText } from './lib/uppercase';
 import { parseClipboardTable, preparePastedTable, tableToTsv, type ImportedTable, type ParsedTable, type TableClipboard } from './lib/tablePaste';
 import './table-paste.css';
@@ -50,7 +50,7 @@ export default function TablePasteDialog({ onClose, onImport, initialClipboard, 
   function apply() {
     if (!imported || reading) return;
     try {
-      assertPreviewWritable();
+      assertSessionAvailable();
       if (replaceExisting && !window.confirm('REPLACE THIS TABLE? EXISTING ROWS AND COLUMNS WILL BE REPLACED.')) return;
       onImport({ columns: imported.columns.map(uppercaseText), rows: imported.rows.map(row => row.map(uppercaseText)) });
     } catch (failure) { setError((failure as Error).message); }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import type { AccessUser, RolePreview } from '../shared/access.ts';
+import type { AccessUser } from '../shared/access.ts';
 import type { AuthConfig } from '../server/auth/config.ts';
 import type { AdministrationGateway } from '../server/admin/handler.ts';
 import { ApiError } from '../server/auth/validation.ts';
@@ -18,18 +18,17 @@ function providerReply(suggestions: ParserFixResult['suggestions']) {
     { type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ suggestions }) }] },
   ] }));
 }
-function fixture(actor: AccessUser | null = user, preview: RolePreview | null = null) {
+function fixture(actor: AccessUser | null = user) {
   const calls: { name: string; args?: Record<string, unknown> }[] = [], finishes: unknown[] = [];
   let providerCalls = 0;
   let receipt: ParserReceipt = { id: input.requestId, state: 'pending', runProvider: true };
-  const gateway: AdministrationGateway = { cookies: [], currentUser: async () => actor, getPreview: async () => preview, authenticatedRpc: async <T>(name: string, args?: Record<string, unknown>) => { calls.push({ name, args }); return (name === 'eco_begin_parser_ai' ? receipt : { items: [], nextCursor: null, id: input.requestId }) as T; } };
+  const gateway: AdministrationGateway = { cookies: [], currentUser: async () => actor, authenticatedRpc: async <T>(name: string, args?: Record<string, unknown>) => { calls.push({ name, args }); return (name === 'eco_begin_parser_ai' ? receipt : { items: [], nextCursor: null, id: input.requestId }) as T; } };
   const services: ParserServices = { provider: () => ({ model: 'fixture-model', extract: async () => { providerCalls++; return extraction; } }), finish: async (actorId, requestId, result, errorCode) => { finishes.push({ actorId, requestId, result, errorCode }); return { id: requestId, state: result ? 'complete' : 'failed', ...(result ? { result } : {}) }; } };
   return { gateway, services, calls, finishes, providerCalls: () => providerCalls, receipt: (value: ParserReceipt) => { receipt = value; } };
 }
 function request(path = 'fix', body: unknown = input, extra: Record<string, string> = {}) { return new Request(`${config.origin}/api/parser/${path}`, { method: 'POST', headers: { origin: config.origin, 'content-type': 'application/json', 'x-eco-request': '1', ...extra }, body: JSON.stringify(body) }); }
-test('parser denies anonymous and every preview before provider or SQL; reports list is admin-only', async () => {
+test('parser denies anonymous requests before provider or SQL; reports list is admin-only', async () => {
   const anon = fixture(null); assert.equal((await handleParser(request(), config, anon.gateway, anon.services)).status, 401); assert.equal(anon.calls.length, 0);
-  for (const role of ['admin','trader','spc-trader','manager','credit'] as const) { const f = fixture({ ...user, isAdmin: true }, { role, officeId: 'HONG KONG', officeName: 'Hong Kong', readOnly: true }); for (const req of [request(), new Request(config.origin + '/api/parser/reports?dataMode=live')]) assert.equal((await handleParser(req, config, f.gateway, f.services)).status, 403); assert.equal(f.calls.length, 0); }
   const f = fixture(); assert.equal((await handleParser(new Request(config.origin + '/api/parser/reports?dataMode=live'), config, f.gateway, f.services)).status, 403); assert.equal(f.providerCalls(), 0);
 });
 test('CSRF, JSON, methods, version, input size and unknown fields fail before receipt/provider', async () => {

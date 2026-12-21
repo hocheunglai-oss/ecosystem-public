@@ -20,7 +20,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce' });
       await installStagingCookies(context, base);
       const page = await context.newPage();
-      const state = { user: { ...admin }, preview: null, status: 'unavailable', detail: 'THE LATEST BACKUP RUN DID NOT COMPLETE SUCCESSFULLY.', expired: false,
+      const state = { user: { ...admin }, status: 'unavailable', detail: 'THE LATEST BACKUP RUN DID NOT COMPLETE SUCCESSFULLY.', expired: false,
         stalled: true, http: 200, requests: 0, writes: [], clock: Date.parse('2026-12-16T08:00:00Z'), hold: false, held: null };
       const arrivals = Array.from({ length: 8 }, (_, i) => ({
         id: `20000000-0000-4000-8000-${String(i).padStart(12, '0')}`, owner: admin.id,
@@ -35,7 +35,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       await context.route('**/api/**', async route => {
         const request = route.request(), path = new URL(request.url()).pathname;
         if (request.method() !== 'GET') state.writes.push(path);
-        if (path === '/api/access/session') return route.fulfill(state.user ? { json: { user: state.user, preview: state.preview } } : { status: 401, json: { message: 'Sign in required.' } });
+        if (path === '/api/access/session') return route.fulfill(state.user ? { json: { user: state.user } } : { status: 401, json: { message: 'Sign in required.' } });
         if (path === '/api/access/phone-requests') return route.fulfill({ json: { requests: [] } });
         if (path === '/api/enquiries/test-policy') return route.fulfill({ json: { enabled: false, generation: '' } });
         if (path === '/api/enquiries/inbox') return route.fulfill({ json: { items: state.user?.id === admin.id ? arrivals : [], nextCursor: null, unreadCount: 0, dispatcherStalled: state.stalled } });
@@ -49,7 +49,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         if (path.startsWith('/api/admin/')) return route.fulfill({ json: { items: [], count: 0, nextCursor: null, periodStart: '2026-11-01T00:00:00Z', periodEnd: '2026-11-03T00:00:00Z', timeZone: 'Asia/Hong_Kong', source: 'shared-feedback' } });
         return route.fulfill({ status: 503, json: { message: 'Unconfigured synthetic request.' } });
       });
-      await installSharedLocations(context, { user: () => state.user, preview: () => state.preview });
+      await installSharedLocations(context, { user: () => state.user });
       await context.addInitScript(value => localStorage.setItem('ecosystem.theme.v1', value), theme);
       const errors = []; page.on('pageerror', error => errors.push(error.message));
       const bell = () => page.getByRole('button', { name: 'Notifications', exact: true });
@@ -151,14 +151,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
           await state.held.fulfill({ json: { ...health(), checks: health().checks.map(check => ({ ...check, status: 'unavailable' })) } }).catch(() => {});
           state.held = null;
           await bell().click(); await expect(notice()).toHaveCount(0);
-          state.preview = { role: 'admin', officeId: 'HONG KONG', officeName: 'HONG KONG', readOnly: true };
-          await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-          await expect(page.getByRole('status', { name: 'Role preview', exact: true })).toBeVisible();
-          const previewRequests = state.requests; await bell().click();
-          state.clock += 31_000; await page.clock.fastForward(31_000);
-          assert.equal(state.requests, previewRequests, 'VIEW AS does not fetch administrator backup alerts');
-          await expect(notice()).toHaveCount(0);
-          state.preview = null; state.user = { ...admin, isAdmin: false };
+          state.user = { ...admin, isAdmin: false };
           await page.evaluate(() => window.dispatchEvent(new Event('focus')));
           await expect(page.locator('.trader-hud')).toHaveAttribute('data-role', 'trader');
           const memberRequests = state.requests; await bell().click();

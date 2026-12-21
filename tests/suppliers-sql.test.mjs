@@ -61,7 +61,6 @@ test('suppliers SQL against isolated native PostgreSQL',async t=>{
   await service('eco_import_suppliers',batch([supplier,other]));
   const result=await call(2,'eco_supplier_pic_options');assert.deepEqual(result,{options:['Active SPC']});
   assert.doesNotMatch(JSON.stringify(result),/@|office|isAdmin|isSpcTrader|phone|11111111|22222222/);
-  await as(0,"select public.eco_set_preview('trader','hk')");assert.deepEqual(await call(0,'eco_supplier_pic_options'),result);
   await assert.rejects(query('set role anon;select public.eco_supplier_pic_options()'),/permission denied/);
   await assert.rejects(query('set role authenticated;select public.eco_supplier_pic_options()'),/Unauthorized/);
   await query(`update eco_private.users set office_id='CREDIT' where id=${lit(ids[1])}`);
@@ -108,7 +107,6 @@ test('suppliers SQL against isolated native PostgreSQL',async t=>{
   const out=await call(0,'eco_list_imports',query);assert.equal(out.items.length,1);assert.equal(out.items[0].id,input.requestId);assert.equal(out.items[0].provenance,'server-published');assert.equal(out.items[0].kind,'supplier');assert.equal(out.items[0].warningCount,1);
   assert.doesNotMatch(JSON.stringify(out),/sales@example|Fixture contact|source_records|sourceHash|password|token/i);
   assert.equal((await call(1,'eco_list_imports',query)).items.length,0);
-  await as(0,"select public.eco_set_preview('trader','hk')");assert.equal((await call(0,'eco_list_imports',query)).items.length,0);
  });
  await t.test('invalid provenance or duplicate legacy identity rolls back the complete batch',async()=>{
   await seed();const a=record(),b=record({legacyIds:a.legacyIds});await assert.rejects(service('eco_import_suppliers',batch([a,b])),/duplicate key/);
@@ -138,8 +136,8 @@ test('suppliers SQL against isolated native PostgreSQL',async t=>{
   await query(`create function eco_private.fixture_reject_supplier_event() returns trigger language plpgsql as $$begin raise exception 'fixture audit failure';end$$;create trigger fixture_reject_supplier_event before insert on eco_private.administration_events for each row execute function eco_private.fixture_reject_supplier_event()`);
   try{await assert.rejects(call(1,'eco_update_supplier',{...input,requestId:randomUUID(),revision:2,info:{...info,paymentTerms:'60 days'}}),/fixture audit failure/);assert.equal(await query('select revision from eco_private.suppliers'),'2');assert.equal(await query('select count(*) from eco_private.supplier_revisions'),'2');}finally{await query('drop trigger fixture_reject_supplier_event on eco_private.administration_events;drop function eco_private.fixture_reject_supplier_event()');}
  });
- await t.test('preview, inactive, revoked and deleted members cannot write shared suppliers',async()=>{
-  await seed();const a=record();await service('eco_import_suppliers',batch([a]));await as(0,"select public.eco_set_preview('trader','hk')");await assert.rejects(call(0,'eco_update_supplier',update(a)),/read.only|Forbidden/i);
+ await t.test('inactive, revoked and deleted members cannot write shared suppliers',async()=>{
+  await seed();const a=record();await service('eco_import_suppliers',batch([a]));
   await query(`update eco_private.users set is_active=false where id=${lit(ids[1])}`);await assert.rejects(call(1,'eco_list_suppliers',page()),/Unauthorized/);
   await query(`insert into eco_private.revoked_sessions(session_id,user_id) values(${lit(sessions[2])},${lit(ids[2])})`);await assert.rejects(call(2,'eco_update_supplier',update(a)),/Unauthorized/);
  });
@@ -167,7 +165,6 @@ test('suppliers SQL against isolated native PostgreSQL',async t=>{
   await assert.rejects(call(0,'eco_restore_supplier',{...archive,operatorId:ids[0],revision:3}),/permission denied/);
   const restored=await service('eco_restore_supplier',{...archive,requestId:randomUUID(),operatorId:ids[0],revision:3});assert.equal(restored.revision,4);assert.equal(restored.background,'Updated summary');assert.equal((await call(2,'eco_list_suppliers',page())).total,1);
   assert.equal(await query('select count(*) from eco_private.supplier_revisions'),'4');
-  await as(0,"select public.eco_set_preview('admin','hk')");await assert.rejects(call(0,'eco_create_supplier',{...create,requestId:randomUUID()}),/read.only/);
  });
  await t.test('closing a supplier keeps its identity and fixtures and filters SPC before pagination',async()=>{
   await seed();
@@ -205,7 +202,7 @@ test('suppliers SQL against isolated native PostgreSQL',async t=>{
   assert.equal(created.isClosed,true);
   assert.equal((await call(2,'eco_list_suppliers',page())).total,2);
  });
- await t.test('private tabs remain owner-only even to other admins; preview hides private reads and blocks writes',async()=>{
+ await t.test('private tabs remain owner-only even to other admins',async()=>{
   await seed();const a=record();await service('eco_import_suppliers',batch([a]));const target={kind:'supplier',id:a.id};
   const privateTab={id:randomUUID(),title:'PRIVATE SECRET TITLE',visibility:'private',content:'PRIVATE SECRET CONTENT'};
   const input={requestId:randomUUID(),target,visibility:'private',revision:0,tabs:[privateTab]};
@@ -217,7 +214,6 @@ test('suppliers SQL against isolated native PostgreSQL',async t=>{
   await assert.rejects(call(1,'eco_save_profile_tabs',{...input,requestId:randomUUID(),visibility:'shared',revision:0,tabs:[{...privateTab,visibility:'shared'}]}),/authority/);
   await assert.rejects(call(0,'eco_save_profile_tabs',{...input,requestId:randomUUID(),visibility:'shared',revision:0,tabs:[{...privateTab,visibility:'shared'}]}),/Invalid tab identity/);
   await assert.rejects(call(0,'eco_save_profile_tabs',{...input,requestId:randomUUID(),target:{kind:'country',id:'SG'},visibility:'shared',revision:0,tabs:[{...privateTab,visibility:'shared'}]}),/Invalid tab identity/);
-  await query(`update eco_private.users set is_admin=true where id=${lit(ids[1])}`);await as(1,"select public.eco_set_preview('admin','hk')");assert.deepEqual((await call(1,'eco_list_profile_tabs',target)).private,{revision:0,tabs:[]});await assert.rejects(call(1,'eco_save_profile_tabs',{...input,requestId:randomUUID(),revision:1,tabs:[]}),/read.only/);
  });
  await t.test('tab collections have independent revisions, strict scope identities, atomic ordering and audited retries',async()=>{
   await seed();const a=record();await service('eco_import_suppliers',batch([a]));const target={kind:'supplier',id:a.id},one={id:randomUUID(),title:'FIRST',visibility:'shared',content:'First content'},two={id:randomUUID(),title:'SECOND',visibility:'shared',content:'Second content'},builtin={id:'builtin:information',title:'SUPPLIER INFORMATION',visibility:'shared',builtin:'information'};
@@ -240,7 +236,7 @@ test('suppliers SQL against isolated native PostgreSQL',async t=>{
   await query(`update eco_private.users set is_active=false where id=${lit(ids[1])}`);await assert.rejects(call(1,'eco_list_profile_tabs',target),/Unauthorized/);
  });
 
- await t.test('buyer tabs require staging authority through direct RPC and stay closed in all previews',async()=>{
+ await t.test('buyer tabs require staging authority through direct RPC',async()=>{
   await seed();assert.equal(await query("select migration_head from eco_private.platform_versions where component='release-gates'"),'20261126104504');const target={kind:'buyer',id:'buyer-existing-id'},tab={id:randomUUID(),title:'PRIVATE',visibility:'private',content:'OWNER ONLY'};
   const input={requestId:randomUUID(),target,visibility:'private',revision:0,tabs:[tab]};
   await query(`insert into eco_private.owner_capabilities(singleton,owner_id,test_workspace) values(true,${lit(ids[0])},true)`);
@@ -253,12 +249,7 @@ test('suppliers SQL against isolated native PostgreSQL',async t=>{
    for(const [rpc,value] of [['eco_save_profile_tabs',{...input,requestId:randomUUID()}],['eco_delete_profile_tab',{requestId:randomUUID(),target,visibility:'private',revision:1,id:tab.id}],['eco_reorder_profile_tabs',{requestId:randomUUID(),target,visibility:'private',revision:1,ids:[tab.id]}]])await assert.rejects(call(i,rpc,value),/Forbidden/);
   }
   await query(`update eco_private.users set is_admin=true where id=${lit(ids[1])}`);await assert.rejects(call(1,'eco_list_profile_tabs',target),/UNDER CONSTRUCTION/);
-  for(const role of ['admin','trader','spc-trader','manager','credit']){
-   await as(0,`select public.eco_set_preview(${lit(role)},${lit(role==='credit'?'CREDIT':'hk')})`);
-   await assert.rejects(call(0,'eco_list_profile_tabs',target),/UNDER CONSTRUCTION/);
-   await assert.rejects(call(0,'eco_save_profile_tabs',{...input,requestId:randomUUID(),revision:1}),/read.only/);
-  }
-  await as(0,"select public.eco_set_preview(null,null)");assert.equal((await call(0,'eco_list_profile_tabs',target)).private.tabs[0].content,tab.content);
+  assert.equal((await call(0,'eco_list_profile_tabs',target)).private.tabs[0].content,tab.content);
   await query('update eco_private.test_workspace_policy set enabled=false where singleton');
  });
 

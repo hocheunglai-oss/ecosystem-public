@@ -71,9 +71,9 @@ function Analysis({ value }: { value: ParserReviewAnalysis }) {
 }
 
 export default function ParserReports() {
-  const { user, realUser, preview } = useAccess(), { dataMode, generation } = useTestWorkspace();
-  const allowed = canReadParserReports(realUser, preview, dataMode, generation);
-  const scopeKey = `${user?.id ?? ''}:${dataMode}:${generation ?? ''}:${Boolean(preview)}`;
+  const { user } = useAccess(), { dataMode, generation } = useTestWorkspace();
+  const allowed = canReadParserReports(user, dataMode, generation);
+  const scopeKey = `${user?.id ?? ''}:${dataMode}:${generation ?? ''}`;
   const scope = { dataMode, ...(dataMode === 'test' ? { generation } : {}) };
   const [data, setData] = useState<Partial<Record<Queue, ParserReportPage>>>({});
   const [selected, setSelected] = useState<ParserReportDetail | null>(null);

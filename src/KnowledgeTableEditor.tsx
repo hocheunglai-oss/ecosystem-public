@@ -4,7 +4,7 @@ import { useDemo } from "./store";
 import { uid } from "./lib/model";
 import { hasCaseSensitiveText, uppercaseText } from "./lib/uppercase";
 import type { KnowledgeBlock } from "./lib/knowledge";
-import { assertPreviewWritable } from './lib/previewGuard';
+import { assertSessionAvailable } from './lib/sessionGuard';
 import { parseClipboardTable, pasteTableCells, tableToTsv, type TableClipboard } from './lib/tablePaste';
 import { knowledgeCellAddress, knowledgeColumnLetter, moveKnowledgeColumn, moveKnowledgeRow, sortKnowledgeRows } from "./lib/knowledgeTableEditor";
 import { dropDestination, dropEdge, type DropEdge } from "./lib/dropPosition";
@@ -85,7 +85,7 @@ export default function KnowledgeTableEditor({ table, onChange }: { table: Table
     const rowId = currentTable.current.rows[row]?.id, columnId = currentTable.current.columns[col]?.id;
     try {
       if (!alive.current) return;
-      assertPreviewWritable();
+      assertSessionAvailable();
       const parsed = parseClipboardTable(clipboard);
       const nextRow = currentTable.current.rows.findIndex(item => item.id === rowId), nextColumn = currentTable.current.columns.findIndex(item => item.id === columnId);
       if (nextRow < 0 || nextColumn < 0) throw new Error('TABLE CHANGED. SELECT A CELL AND PASTE AGAIN.');
@@ -228,7 +228,7 @@ export default function KnowledgeTableEditor({ table, onChange }: { table: Table
     </div>
     {pasteError && <p className="notice rose" role="alert">{pasteError}</p>}
     {pasteOpen && <TablePasteDialog onClose={() => setPasteOpen(false)} replaceExisting={table.rows.some(item => item.cells.some(Boolean))} onImport={imported => {
-      assertPreviewWritable();
+      assertSessionAvailable();
       onChange({ ...table, columns: imported.columns.map(name => ({ id: uid('column'), name })), rows: imported.rows.map(cells => ({ id: uid('row'), cells })) });
       setPasteOpen(false); setPasteError(''); setFocus({ row: 0, col: 0 }); setPage(0);
     }} />}

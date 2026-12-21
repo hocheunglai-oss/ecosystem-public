@@ -10,7 +10,7 @@ Key Info uses multiline fields with a 1,000-character limit per field. Existing 
 
 ## Current service boundary
 
-The current client in `src/lib/knowledgeExtractionApi.ts` calls `https://spc.fcuno.com/api/ecosystem/knowledge-extract`. This is a retained FCUNO/SPC service dependency, separate from ECO's independent password authentication. An authenticated ECO account does not establish a session with that service. Keep provider credentials on its server and never copy authentication material between applications. VIEW AS and TEST must not call the live extraction service.
+The current client in `src/lib/knowledgeExtractionApi.ts` calls `https://spc.fcuno.com/api/ecosystem/knowledge-extract`. This is a retained FCUNO/SPC service dependency, separate from ECO's independent password authentication. An authenticated ECO account does not establish a session with that service. Keep provider credentials on its server and never copy authentication material between applications. TEST must not call the live extraction service.
 
 The client sends bounded text and location references and validates returned proposals against the shared extraction contract. Source excerpts must match the input. The service returns a draft; it does not publish country/port knowledge or modify FCUNO/SPC business records. Preserve pasted input on a retryable service/sign-in failure. Do not add automatic paid retries or an unreviewed fallback model.
 

@@ -84,9 +84,7 @@ test('shared LIVE inbox SQL on isolated native PostgreSQL17',async t=>{
    for(const i of [0,2])await assert.rejects(mutate(i,{action:'read',id:first.id}),/not found/);
    await query(`update eco_private.users set office_id='CREDIT' where id=${lit(owners[1])}`);assert.equal((await list(1)).items.length,1);
   });
-  await t.test('VIEW AS, revoked, inactive, expired and MFA sessions cannot expose or mutate live items',async()=>{
-   await seed();await ingest(payload({senderIdentity:'verified-2'}));await as(0,"select public.eco_set_preview('trader','hk')");
-   assert.deepEqual(await list(0),{items:[],nextCursor:null,unreadCount:0});await assert.rejects(mutate(0,{action:'dismiss-all'}),/read.only/);
+  await t.test('revoked, inactive, expired and MFA sessions cannot expose or mutate live items',async()=>{
    for(const sql of [`update eco_private.users set is_active=false where id=${lit(owners[2])}`,`update auth.sessions set not_after=now()-interval '1 second' where id=${lit(sessions[2])}`,`insert into eco_private.revoked_sessions(session_id,user_id) values(${lit(sessions[2])},${lit(owners[2])})`,`update eco_private.users set mfa_required=true where id=${lit(owners[2])}`,`update auth.users set email_confirmed_at=null where id=${lit(owners[2])}`]){
     await seed();await query(sql);await assert.rejects(list(2),/Unauthorized/);await assert.rejects(mutate(2,{action:'dismiss-all'}),/Unauthorized/);
    }
@@ -128,7 +126,7 @@ test('shared LIVE inbox SQL on isolated native PostgreSQL17',async t=>{
    await seed();
    const health=JSON.parse(await as(0,'select public.eco_inbox_health()'));assert.equal(health.configuredSources,2);assert.equal(health.enabledSources,2);assert.equal(health.enabledEmailSources,1);assert.equal(health.uncheckpointedEmailSources,1);assert.equal(health.lastSuccessfulCheckpoint,null);
    assert.ok(Object.values(health).every(v=>v===null||typeof v==='number'||(typeof v==='string'&&Number.isFinite(Date.parse(v)))));
-   await assert.rejects(as(1,'select public.eco_inbox_health()'),/Forbidden/);await as(0,"select public.eco_set_preview('admin','hk')");await assert.rejects(as(0,'select public.eco_inbox_health()'),/Forbidden/);
+   await assert.rejects(as(1,'select public.eco_inbox_health()'),/Forbidden/);
    const serviceHealth=JSON.parse(await query('begin;set local role service_role;select public.eco_inbox_health();commit;'));assert.equal(serviceHealth.configuredSources,2);
    await query('update eco_private.inbox_sources set enabled=false');assert.equal(JSON.parse(await query('begin;set local role service_role;select public.eco_inbox_health();commit;')).enabledSources,0);
   });

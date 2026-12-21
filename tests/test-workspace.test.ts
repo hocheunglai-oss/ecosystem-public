@@ -16,13 +16,12 @@ const otto: AccessUser = { id: '10000000-0000-4000-8000-000000000001', email: 'o
 const policy = { enabled: true, generation: '10000000-0000-4000-8000-000000000010' };
 
 test('parser report TEST access uses the real session capability and valid generation; LIVE admin access is preserved', () => {
-  assert.equal(canReadParserReports(otto,null,'test',policy.generation),true);
+  assert.equal(canReadParserReports(otto,'test',policy.generation),true);
   const other={...otto,capabilities:undefined};
-  assert.equal(canReadParserReports(other,null,'live'),true);
-  assert.equal(canReadParserReports(other,null,'test',policy.generation),false);
-  for(const generation of [undefined,'','../invalid'])assert.equal(canReadParserReports(otto,null,'test',generation),false);
-  for(const user of [null,{...otto,isAdmin:false},{...otto,isActive:false},{...otto,activated:false}])for(const mode of ['live','test'] as const)assert.equal(canReadParserReports(user,null,mode,policy.generation),false);
-  for(const mode of ['live','test'] as const)assert.equal(canReadParserReports(otto,{role:'admin',officeId:'HONG KONG',officeName:'HONG KONG',readOnly:true},mode,policy.generation),false);
+  assert.equal(canReadParserReports(other,'live'),true);
+  assert.equal(canReadParserReports(other,'test',policy.generation),false);
+  for(const generation of [undefined,'','../invalid'])assert.equal(canReadParserReports(otto,'test',generation),false);
+  for(const user of [null,{...otto,isAdmin:false},{...otto,isActive:false},{...otto,activated:false}])for(const mode of ['live','test'] as const)assert.equal(canReadParserReports(user,mode,policy.generation),false);
 });
 
 test('fictional workspace requires the real active activated owner administrator with explicit capability and a valid policy', () => {

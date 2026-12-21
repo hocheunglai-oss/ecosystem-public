@@ -19,7 +19,7 @@ for(const engine of (process.env.ECO_SHARED_ATTACHMENTS_ENGINES||'chromium,webki
    await installStagingCookies(context,base);
    await context.addInitScript(theme=>localStorage.setItem('ecosystem.theme.v1',theme),theme);
    await context.route('**/api/**',r=>r.fulfill({status:404,json:{message:'Unconfigured fixture.'}}));await installEmptyLiveInbox(context);
-   await context.route('**/api/access/**',r=>sessionUser?r.fulfill({json:new URL(r.request().url()).pathname.endsWith('/session')?{user:sessionUser,preview:null}:new URL(r.request().url()).pathname.endsWith('/users')?{users:[sessionUser],offices:[]}:{requests:[]}}):r.fulfill({status:401,json:{message:'Sign in required.'}}));
+   await context.route('**/api/access/**',r=>sessionUser?r.fulfill({json:new URL(r.request().url()).pathname.endsWith('/session')?{user:sessionUser}:new URL(r.request().url()).pathname.endsWith('/users')?{users:[sessionUser],offices:[]}:{requests:[]}}):r.fulfill({status:401,json:{message:'Sign in required.'}}));
    await context.route('**/api/profile-tabs/**',r=>r.fulfill({json:{shared:{revision:0,tabs:[]},private:{revision:0,tabs:[]}}}));
    await context.route('**/api/suppliers/**',r=>r.fulfill({json:{items:[],total:0,page:1,pageSize:100}}));
    await context.route('**/api/enquiries/test-policy',r=>r.fulfill({json:{enabled:false}}));

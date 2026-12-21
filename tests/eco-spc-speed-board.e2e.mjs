@@ -451,12 +451,18 @@ for (const [width, colorScheme] of [
     await expect(row(10)).toHaveCount(0);
     await expect.poll(() => worker.evaluate(async () => Object.keys(await chrome.storage.session.get(null))
       .filter(key=>key.startsWith('notified:new:') && /00000000000[abc]:$/.test(key)).length)).toBe(1);
-    await batchRow.locator('.batch-toggle').click();
+    const toggle = batchRow.locator('.batch-toggle');
+    await expect(toggle).toHaveText('+');
+    await expect(toggle).toHaveAttribute('aria-expanded','false');
+    await toggle.click();
+    await expect(toggle).toHaveText('−');
+    await expect(toggle).toHaveAttribute('aria-expanded','true');
     await expect(row(10).locator('.duplicate')).toBeVisible();
     await row(10).locator('.pick').click();
     await expect(batchRow.locator('.pick')).toHaveAttribute('aria-pressed','mixed');
     await row(10).locator('.pick').click();
-    await batchRow.locator('.batch-toggle').click();
+    await toggle.click();
+    await expect(toggle).toHaveText('+');
     await row(2).locator('.pick').click();
     await batchRow.locator('.pick').click();
     await expect(board.locator('#send')).toContainText('4 ENQS');

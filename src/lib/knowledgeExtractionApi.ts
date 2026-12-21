@@ -1,7 +1,7 @@
 import { assertLiveDataWritable } from './testWorkspaceGuard';
 import { parseExtractionResponse } from "./knowledgeExtraction";
 import type { LocationRecord } from "./locations";
-import { assertPreviewWritable } from './previewGuard';
+import { assertSessionAvailable } from './sessionGuard';
 
 // The existing FC UNO/SPC server owns authentication and the OpenAI key.
 export const knowledgeExtractionEndpoint =
@@ -27,7 +27,7 @@ export async function extractKnowledge(
   },
   signal: AbortSignal,
 ) {
-  assertPreviewWritable();
+  assertSessionAvailable();
   assertLiveDataWritable();
   const response = await fetch(knowledgeExtractionEndpoint, {
     method: "POST",

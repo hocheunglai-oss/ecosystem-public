@@ -145,7 +145,7 @@ export function ResourceWallet({ statusPreview = null, onStatusPreviewChange }: 
   onStatusPreviewChange?: (status: ContributionStatusKey | null) => void;
 }) {
   const { actor } = useDemo();
-  const { realUser } = useAccess();
+  const { user: realUser } = useAccess();
   const canPreview = canPreviewAppearance(realUser);
   const visiblePreview = canPreview ? statusPreview : null;
   const now = useActivityNow();

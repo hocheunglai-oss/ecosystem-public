@@ -25,7 +25,7 @@ function document(source) {
 }
 
 async function fixture(context) {
-  const state = { user: structuredClone(user), preview: null, requests: [], unexpectedWrites: [], collections: new Map() };
+  const state = { user: structuredClone(user), requests: [], unexpectedWrites: [], collections: new Map() };
   for (const [target, title, id] of [
     [countryTarget, privateTitles[0], 'a0000000-0000-4000-8000-000000000001'],
     [portTarget, privateTitles[1], 'b0000000-0000-4000-8000-000000000002'],
@@ -41,11 +41,11 @@ async function fixture(context) {
     return route.fulfill({ status: 404, json: { message: 'Unconfigured isolated fixture endpoint.' } });
   });
   await installEmptyLiveInbox(context);
-  await installSharedLocations(context, { user: () => state.user, preview: () => state.preview });
+  await installSharedLocations(context, { user: () => state.user });
   await context.route('**/api/access/**', route => {
     const path = new URL(route.request().url()).pathname.split('/api/access/')[1];
     if (!state.user) return route.fulfill({ status: 401, json: { message: 'Sign in required.' } });
-    return route.fulfill({ status: ['session', 'users', 'phone-requests'].includes(path) ? 200 : 403, json: path === 'session' ? { user: state.user, preview: state.preview } : path === 'users' ? { users: [state.user], offices: [{ id: 'HONG KONG', name: 'HONG KONG' }] } : path === 'phone-requests' ? { requests: [] } : { message: 'Read only.' } });
+    return route.fulfill({ status: ['session', 'users', 'phone-requests'].includes(path) ? 200 : 403, json: path === 'session' ? { user: state.user } : path === 'users' ? { users: [state.user], offices: [{ id: 'HONG KONG', name: 'HONG KONG' }] } : path === 'phone-requests' ? { requests: [] } : { message: 'Read only.' } });
   });
   await context.route('**/api/admin/**', route => route.fulfill({ json: { count: 0, items: [], periodStart: '2026-10-14T00:00:00Z', periodEnd: '2026-10-20T00:00:00Z', timeZone: 'Asia/Hong_Kong', source: 'shared-feedback' } }));
   await context.route('**/api/suppliers/**', route => route.fulfill({ json: { items: [], page: 1, pageSize: 100, total: 0 } }));
@@ -54,10 +54,10 @@ async function fixture(context) {
     const target = body?.target || { kind: url.searchParams.get('kind'), id: url.searchParams.get('id') };
     if (!state.user) return route.fulfill({ status: 401, json: { message: 'Sign in required.' } });
     const recordKey = `${target.kind}:${target.id}`;
-    const response = () => ({ target, shared: { revision: 0, tabs: [] }, private: structuredClone(state.preview || state.user.id !== user.id ? { revision: 0, tabs: [] } : state.collections.get(recordKey) || { revision: 0, tabs: [] }) });
+    const response = () => ({ target, shared: { revision: 0, tabs: [] }, private: structuredClone(state.user.id !== user.id ? { revision: 0, tabs: [] } : state.collections.get(recordKey) || { revision: 0, tabs: [] }) });
     if (!body) return route.fulfill({ json: response() });
     state.requests.push(structuredClone(body));
-    if (state.preview || state.user.id !== user.id || body.visibility !== 'private') return route.fulfill({ status: 403, json: { message: 'Read only.' } });
+    if (state.user.id !== user.id || body.visibility !== 'private') return route.fulfill({ status: 403, json: { message: 'Read only.' } });
     const current = state.collections.get(recordKey) || { revision: 0, tabs: [] };
     if (current.revision !== body.revision) return route.fulfill({ status: 409, json: { message: 'Tabs changed. Reload latest.' } });
     state.collections.set(recordKey, { revision: current.revision + 1, tabs: structuredClone(body.tabs) });
@@ -289,13 +289,13 @@ async function verifyHolidays(page, workspace, width, shot) {
 
 async function verifyPrivacy(page, workspace, state, shot) {
   const refreshAuthority = async () => {
-    const expected = structuredClone({ user: state.user, preview: state.preview });
+    const expected = structuredClone({ user: state.user });
     const response = page.waitForResponse(async response => {
       if (new URL(response.url()).pathname !== '/api/access/session') return false;
       if (!expected.user) return response.status() === 401;
       if (response.status() !== 200) return false;
       const session = await response.json().catch(() => null);
-      return session?.user?.id === expected.user.id && JSON.stringify(session.preview) === JSON.stringify(expected.preview);
+      return session?.user?.id === expected.user.id;
     });
     // A changed server authority invalidates pending refreshes; ordinary focus
     // intentionally reuses them and is not a synthetic account-change signal.
@@ -311,18 +311,6 @@ async function verifyPrivacy(page, workspace, state, shot) {
   await btn(profile.locator('.profile-tab-content'), 'EDIT').click();
   await profile.getByLabel('Block 1 text').fill('UNSAVED INHERITED SECRET');
   const before = state.requests.length;
-  state.preview = { role: 'trader', officeId: 'HONG KONG', officeName: 'HONG KONG', readOnly: true };
-  await refreshAuthority();
-  await expect(page.getByRole('status', { name: 'Role preview' }).first()).toBeVisible();
-  workspace = await openWorkspace(page);
-  await selectSingaporeProfile(workspace);
-  profile = workspace.locator('.knowledge').first();
-  for (const title of [...privateTitles, 'DUPLICATE OWNER NOTE']) await expect(profile.getByRole('tab').filter({ hasText: title })).toHaveCount(0);
-  await expect(profile).not.toContainText('UNSAVED INHERITED SECRET');
-  await expect(btn(profile, 'Manage tabs')).toHaveCount(0);
-  await expect(profile.getByRole('button', { name: 'EDIT', exact: true })).toHaveCount(0);
-  await shot('preview-combined-profile');
-  state.preview = null;
   state.user = { ...user, id: '10000000-0000-4000-8000-000000000002', displayName: 'OTHER LOCATION ADMIN' };
   await refreshAuthority();
   await expect(page.locator('.hud-identity')).toContainText('OTHER LOCATION ADMIN');
@@ -335,7 +323,7 @@ async function verifyPrivacy(page, workspace, state, shot) {
   await expect(page.getByRole('button', { name: /Sign in/i })).toBeVisible();
   await expect(page.getByRole('tab')).toHaveCount(0);
   await shot('signed-out');
-  assert.equal(state.requests.length, before, 'Changing preview, owner or sign-in state sends no private save');
+  assert.equal(state.requests.length, before, 'Changing owner or sign-in state sends no private save');
 }
 
 for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]) {

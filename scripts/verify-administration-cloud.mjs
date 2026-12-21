@@ -89,12 +89,7 @@ async function verify(){
   const resumed=(await okJson(await post(trader,'/api/admin/imports/begin',{...source,requestId:randomUUID(),retryOf:job.id,expectedRevision:waiting.revision}))).item;assert.equal(resumed.attempt,2);
   const ready=(await okJson(await post(trader,'/api/admin/imports/transition',{...transition,requestId:randomUUID(),expectedRevision:resumed.revision,status:'awaiting-review',warningCount:0,errorCode:''}))).item;assert.equal(ready.status,'awaiting-review');
   assert.equal((await okJson(await get(trader,'/api/admin/imports?search='+runId))).items.length,1);
-  mark('effective-preview-and-operational-evidence');
-  assert.equal((await post(admin,'/api/access/preview',{role:'trader',officeId:office.id})).status(),200);
-  assert.equal((await get(admin,'/api/admin/audit')).status(),403);assert.equal((await get(admin,'/api/admin/system-health')).status(),403);
-  assert.equal((await post(admin,'/api/admin/feedback',{...data,requestId:randomUUID()})).status(),403);
-  assert.equal((await post(admin,'/api/admin/imports/begin',{...source,requestId:randomUUID()})).status(),403);
-  assert.equal((await post(admin,'/api/access/preview/end',{})).status(),200);
+  mark('operational-evidence');
   const health=await okJson(await get(admin,'/api/admin/system-health'));assert.equal(health.schemaVersion,1);assert.ok(health.checks.some(x=>x.id==='database'&&['healthy','degraded'].includes(x.status)));
   const system=await okJson(await get(admin,'/api/admin/system-information'));assert.equal(system.targets.databaseProjectRef,target.supabaseProjectRef);assert.equal(system.targets.databaseRegion,target.supabaseRegion);assert.ok(system.build.sourceSha256);assert.ok(system.migrations.bundledHead>='20261014095316');
   mark('browser-feedback-to-admin-triage-and-own-status');
@@ -122,7 +117,7 @@ async function verify(){
   await expect(ownRow).toContainText(/resolved/i);await expect(ownRow).toContainText(/Verified shared browser submission and administrator resolution/i);
   await traderPage.setViewportSize({width:390,height:844});await traderPage.screenshot({path:output+'/browser-trader-status-mobile.png',fullPage:true});
   assert.equal((await okJson(await get(trader,'/api/admin/feedback/contributions'))).count,2);assert.equal(pageErrors.length,0);
-  completed=true;save();privateWrite(output+'/verification.json',JSON.stringify({runId,base,deploymentId:deployment.id,completed:true,browserFeedback:true,browserAdminTriage:true,browserOwnStatus:true,feedback:true,revisionConflict:true,idempotency:true,ownOnly:true,audit:true,imports:true,rolePreview:true,health:true,systemInformation:true},null,2));
+  completed=true;save();privateWrite(output+'/verification.json',JSON.stringify({runId,base,deploymentId:deployment.id,completed:true,browserFeedback:true,browserAdminTriage:true,browserOwnStatus:true,feedback:true,revisionConflict:true,idempotency:true,ownOnly:true,audit:true,imports:true,health:true,systemInformation:true},null,2));
  }finally{
   for(const c of contexts)await post(c,'/api/access/logout',{}).catch(()=>{});await browser?.close();mark('cleanup-owned-fixtures');
   const candidates=rows(`select id,email,raw_app_meta_data->>'eco_verification' as marker from auth.users where email in (${identities.map(x=>quote(x.email)).join(',')||'null'})`);
@@ -138,7 +133,6 @@ async function verify(){
     delete from eco_private.phone_change_requests where user_id in (${ids});
     delete from eco_private.admin_operations where actor_id in (${ids}) or target_id in (${ids});
     delete from eco_private.revoked_sessions where user_id in (${ids});
-    delete from eco_private.role_previews where user_id in (${ids});
     delete from eco_private.users where id in (${ids});commit;`);
    for(const c of candidates)assert.ifError((await service.auth.admin.deleteUser(c.id)).error);
   }

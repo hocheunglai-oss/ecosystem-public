@@ -20,18 +20,17 @@ const seed = [record, {...record,id:'90000000-0000-4000-8000-000000000005',legal
 ];
 
 async function mock(context, mode = 'admin') {
-  const activeUser = {...user,isAdmin:mode==='admin'||mode==='preview'||mode==='developer',isSpcTrader:mode==='admin'||mode==='spc-trader'};
-  const preview = mode==='preview'?{role:'trader',officeId:'HONG KONG',officeName:'HONG KONG',readOnly:true}:null;
+  const activeUser = {...user,isAdmin:mode==='admin'||mode==='developer',isSpcTrader:mode==='admin'||mode==='spc-trader'};
   const state = {items:structuredClone(seed),updates:0,requests:[],receipts:new Map(),dropResponse:false,actor:activeUser,createGate:null};
   if (mode === 'developer') activeUser.capabilities = { testWorkspace: true };
   await installTestWorkspacePolicy(context);
-  await installProfileTabMocks(context,{ownerId:()=>user.id,preview:()=>Boolean(preview),canManageShared:()=>activeUser.isAdmin||activeUser.isSpcTrader});
+  await installProfileTabMocks(context,{ownerId:()=>user.id,canManageShared:()=>activeUser.isAdmin||activeUser.isSpcTrader});
   await installEmptyLiveInbox(context);
-  await installSharedLocations(context, { user: () => mode === 'signed-out' ? null : state.actor, preview: () => preview });
+  await installSharedLocations(context, { user: () => mode === 'signed-out' ? null : state.actor });
   await context.route('**/api/access/**', route => {
     if (mode==='signed-out') return route.fulfill({status:401,json:{message:'Sign in required.'}});
     const path = new URL(route.request().url()).pathname.split('/api/access/')[1];
-    if (path==='session') return route.fulfill({json:{user:activeUser,effectiveUser:activeUser,preview}});
+    if (path==='session') return route.fulfill({json:{user:activeUser}});
     if (path==='users') return route.fulfill({json:{users:[activeUser],offices:[{id:'HONG KONG',name:'HONG KONG'}]}});
     if (path==='phone-requests') return route.fulfill({json:{requests:[]}});
     return route.fulfill({status:403,json:{message:'Unexpected access request'}});
@@ -106,7 +105,7 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]){
  await page.screenshot({path:`${output}/${engine}-${width}-${theme}-singapore.png`,fullPage:true});
  await workspace.getByRole('button',{name:'Close workspace',exact:true}).click();
  state.actor.isAdmin=true;state.actor.capabilities={testWorkspace:true};
- await invalidateFixtureAuthority(page,{user:state.actor,preview:null});await activateDeveloperMode(page);
+ await invalidateFixtureAuthority(page,{user:state.actor});await activateDeveloperMode(page);
  if (!(await nav.getByRole('button',{name:'Countries & Ports',exact:true}).isVisible())) await nav.getByRole('button',{name:'Ports & Suppliers',exact:true}).click();
  await nav.getByRole('button',{name:'Countries & Ports',exact:true}).click();
  workspace=await openPort(page,'Tokyo');table=workspace.getByRole('table',{name:'Supplier results',exact:true});await expect(table.locator('tbody tr')).toHaveCount(1);await expect(table).toContainText('TOKYO SUPPLIER LTD');await expect(table).not.toContainText('CHIBA');await expect(table.locator('thead th')).toHaveCount(1);await expect(workspace.getByRole('button',{name:'SPC VIEW',exact:true})).toHaveCount(0);
@@ -133,7 +132,7 @@ if(!process.env.ECO_TEST_ENGINE||process.env.ECO_TEST_ENGINE==='chromium'){
   await dialog.getByLabel('Official name',{exact:true}).fill('PENDING TOKYO SUPPLIER');await dialog.getByLabel('Short name',{exact:true}).fill('PENDING TOKYO');
   let release;state.createGate=new Promise(resolve=>{release=resolve;});await dialog.getByRole('button',{name:'Add supplier',exact:true}).click();await expect.poll(()=>Boolean(state.created)).toBe(true);
   state.actor.id='10000000-0000-4000-8000-000000000099';state.actor.email='second-supplier-fixture@example.test';state.actor.displayName='SECOND FIXTURE TRADER';
-  await invalidateFixtureAuthority(page,{user:state.actor,preview:null});await expect(dialog).toHaveCount(0);
+  await invalidateFixtureAuthority(page,{user:state.actor});await expect(dialog).toHaveCount(0);
   const completed=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/suppliers/create');release();await completed;
   await expect(page.locator('.shared-supplier-profile')).toHaveCount(0);await expect(page.getByRole('main',{name:'ECOSYSTEM workspace',exact:true})).toBeVisible();await expect(page.getByText('SECOND FIXTURE TRADER',{exact:true})).toBeVisible();
   results.push({engine:'chromium',scenario:'pending-create-account-switch',status:'passed'});console.log('PASS pending create account switch');

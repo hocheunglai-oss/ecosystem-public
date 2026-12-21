@@ -1,5 +1,5 @@
 import type { IncomingEnquiry, InboxPage, InboxMutation, InboxMutationResult } from '../../shared/inbox';
-import { assertPreviewWritable } from './previewGuard';
+import { assertSessionAvailable } from './sessionGuard';
 import { assertLiveDataWritable } from './testWorkspaceGuard';
 
 const unavailable = () => new Error('Inbox unavailable. Try again.');
@@ -40,8 +40,8 @@ export function parseInboxMutation(value: unknown, owner: string, input: InboxMu
   return { requestId: input.requestId, action: input.action, item: result, changedCount: value.changedCount, unreadCount: value.unreadCount };
 }
 async function request(owner: string, input?: InboxMutation, cursor?: string, signal?: AbortSignal): Promise<unknown> {
-  // Reads are private too: TEST and VIEW AS never contact the LIVE inbox.
-  assertPreviewWritable(); assertLiveDataWritable();
+  // Reads are private too: TEST never contacts the LIVE inbox.
+  assertSessionAvailable(); assertLiveDataWritable();
   if (!uuid.test(owner)) throw unavailable();
   const query = new URLSearchParams({ limit: '50' });
   if (cursor) query.set('cursor', cursor);

@@ -18,18 +18,18 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
   if(process.env.ECO_TEST_WIDTH && +process.env.ECO_TEST_WIDTH!==width || process.env.ECO_TEST_THEME && process.env.ECO_TEST_THEME!==theme)continue;
   const context=await browser.newContext({viewport:{width,height:1000},isMobile:width<760,hasTouch:width<760,reducedMotion:'reduce'});
   await installStagingCookies(context,base);
-  let user={...owner},preview=null; const writes=[],errors=[];
+  let user={...owner}; const writes=[],errors=[];
   await context.route('**/api/**',route=>{
    const req=route.request(),path=new URL(req.url()).pathname;
    if(req.method()!=='GET'){writes.push(path);return route.fulfill({status:403,json:{message:'Unexpected fixture write'}});}
-   if(path==='/api/access/session')return route.fulfill({status:user?200:401,json:user?{user,preview}:{message:'Sign in required.'}});
+   if(path==='/api/access/session')return route.fulfill({status:user?200:401,json:user?{user}:{message:'Sign in required.'}});
    if(path.startsWith('/api/access/'))return route.fulfill({json:{users:user?[user]:[],offices:[{id:'HONG KONG',name:'HONG KONG'}],requests:[]}});
    if(path==='/api/enquiries/test-policy')return route.fulfill({json:{enabled:user?.capabilities?.testWorkspace===true,generation:user?.capabilities?.testWorkspace?generation:''}});
    if(path==='/api/intelligence/snapshot')return route.fulfill({json:{available:false,snapshot:null}});
    if(path.startsWith('/api/admin/'))return route.fulfill({json:{count:0,previousCount:0,items:[],periodStart:'2026-10-15T16:00:00Z',periodEnd:'2026-10-22T16:00:00Z',timeZone:'Asia/Hong_Kong',source:'shared-feedback'}});
    return route.fulfill({json:{items:[],nextCursor:null,unreadCount:0,total:0,page:1,pageSize:100}});
   });
-  await installSharedLocations(context,{user:()=>user,preview:()=>preview});
+  await installSharedLocations(context,{user:()=>user});
   await context.addInitScript(theme=>localStorage.setItem('ecosystem.theme.v1',theme),theme);
   const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
   const contribution=page.getByRole('combobox',{name:'Contribution appearance preview',exact:true});
@@ -59,18 +59,17 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
    for(const state of ['none','received']){await hats.selectOption(state);await expect(page.locator('.hats-off-total strong')).toHaveText(state==='received'?'5':'0');}
    await shot('hats-owner',page.locator('#hud-hats-off'));
    assert.equal(await readState(),before,'Appearance previews never change stored records');
-   user={...owner,capabilities:{appearancePreview:false,testWorkspace:false}};await invalidateFixtureAuthority(page,{user,preview});
+   user={...owner,capabilities:{appearancePreview:false,testWorkspace:false}};await invalidateFixtureAuthority(page,{user});
    await expect(hats).toHaveCount(0);await expect(testControl).toHaveCount(0);await expect(page.locator('.hud-resource-hats, #hud-hats-off')).toHaveCount(0);
    await expect(page.locator('.hud-resource-activity')).toHaveCount(0);await expect(contribution).toHaveCount(0);
    await shot('revoked');
    user={...owner,id:'10000000-0000-4000-8000-000000000002',displayName:'OTHER ADMIN',capabilities:undefined};
-   preview={role:'admin',officeId:'HONG KONG',officeName:'HONG KONG',readOnly:true};
    await page.reload();await expect(page.locator('.hud-identity')).toContainText('OTHER ADMIN');
    await expect(page.locator('.hud-resource-activity')).toHaveCount(0);await expect(contribution).toHaveCount(0);await expect(testControl).toHaveCount(0);
    await expect(page.locator('.hud-resource-hats, #hud-hats-off')).toHaveCount(0);await expect(hats).toHaveCount(0);await shot('other-admin');
-   user=null;preview=null;await invalidateFixtureAuthority(page,{user,preview});await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
+   user=null;await invalidateFixtureAuthority(page,{user});await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
    await expect(testControl).toHaveCount(0);await expect(contribution).toHaveCount(0);await expect(hats).toHaveCount(0);await shot('signed-out');
-   assert.deepEqual(writes,[]);assert.deepEqual(sharedLocations(page).requests,[],'Appearance controls never publish shared location data');assert.deepEqual(errors,[]);results.push({engine,width,theme,passed:true});console.log(`PASS ${engine} ${width} ${theme}: owner capabilities, revocation, other admin, read-only preview and signed out`);
+   assert.deepEqual(writes,[]);assert.deepEqual(sharedLocations(page).requests,[],'Appearance controls never publish shared location data');assert.deepEqual(errors,[]);results.push({engine,width,theme,passed:true});console.log(`PASS ${engine} ${width} ${theme}: owner capabilities, revocation, other admin, and signed out`);
   }catch(error){await page.screenshot({path:`${out}/${engine}-${width}-${theme}-failure.png`,fullPage:true});throw error;}finally{await context.close();}
  }}finally{await browser.close();}
 }

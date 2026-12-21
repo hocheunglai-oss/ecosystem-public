@@ -6,19 +6,19 @@ import { useTestWorkspace } from './TestWorkspace';
 import { parserApi } from './lib/parserApi';
 import './parser-service.css';
 export default function ParserFixPanel({ rawText, current, sourceRevision, disabled, onApply, onReceipt, onBusyChange }: { rawText: string; current: ParserFields; sourceRevision: string; disabled: boolean; onReceipt?(attempt: { id: string; raw: string }): void; onBusyChange?(busy: boolean): void; onApply(items: ParserSuggestion[], warnings: string[], requestId: string): void }) {
-  const { user, preview } = useAccess();
+  const { user } = useAccess();
   const { dataMode, generation } = useTestWorkspace();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const busyCallback = useRef(onBusyChange); busyCallback.current = onBusyChange;
   function updateBusy(value: boolean) { setBusy(value); busyCallback.current?.(value); }
   const request = useRef<{ fingerprint: string; id: string } | null>(null);
   const controller = useRef<AbortController | null>(null), epoch = useRef(0);
-  const scope = { rawText, sourceRevision, dataMode, generation, userId: user?.id, current, disabled, preview, onApply };
+  const scope = { rawText, sourceRevision, dataMode, generation, userId: user?.id, current, disabled, onApply };
   const latest = useRef(scope);
   latest.current = scope;
   useEffect(() => () => { epoch.current++; controller.current?.abort(); busyCallback.current?.(false); }, []);
   useEffect(() => { epoch.current++; controller.current?.abort(); updateBusy(false); setError(''); request.current = null; }, [dataMode, generation, user?.id]);
-  const canFix = !disabled && !preview && !busy && rawText.trim() && (dataMode !== 'test' || generation);
+  const canFix = !disabled && !busy && rawText.trim() && (dataMode !== 'test' || generation);
   async function fix() {
     if (!canFix) return;
     if (new TextEncoder().encode(rawText).byteLength > PARSER_TEXT_LIMIT) { setError('Enquiry exceeds 20 KB.'); return; }
@@ -37,7 +37,7 @@ export default function ParserFixPanel({ rawText, current, sourceRevision, disab
       if (result.sourceRevision !== sourceRevision || result.requestId !== requestId || result.parserVersion !== PARSER_VERSION) throw new Error('AI response does not match this enquiry.');
       onReceipt?.({ id: requestId, raw: rawText });
       const target = latest.current;
-      if (target.sourceRevision !== sourceRevision || target.disabled || target.preview) return;
+      if (target.sourceRevision !== sourceRevision || target.disabled) return;
       const items = applicableSuggestions(result, sourceRevision, current, target.current);
       target.onApply(items, result.warnings, requestId);
     } catch (failure) {

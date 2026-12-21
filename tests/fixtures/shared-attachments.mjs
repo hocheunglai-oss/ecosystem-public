@@ -3,7 +3,7 @@ import {tsImport} from 'tsx/esm/api';
 const {handleAttachments,ApiError,ecoConnections}=await tsImport('./shared-attachments-runtime.ts',import.meta.url);
 const origin=`https://${ecoConnections.supabaseProjectRef}.supabase.co`,bucket=ecoConnections.profileAttachmentsBucket;
 /** Isolated browser transport fixture uses the real HTTP handler and byte verifier. */
-export async function installSharedAttachments(context,{user,preview=()=>null}={}){
+export async function installSharedAttachments(context,{user}={}){
  if(typeof user!=='function')throw Error('Provide an explicit synthetic session.');
  const items=new Map(),folders=new Map(),uploads=new Map(),receipts=new Map(),retained=new Set();
  const fixture={items,folders,uploads,requests:[],putCount:0,failPrepareResponseOnce:false,corruptUploadOnce:false};
@@ -16,7 +16,6 @@ export async function installSharedAttachments(context,{user,preview=()=>null}={
    if(!upload||args.p_upload&&upload.actorId!==actor.id||!args.p_upload&&!record)fail(404,'Attachment not found.');
    return{actorId:actor.id,sessionId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',aal:'aal1',uploadId:upload.uploadId,objectPath:upload.objectPath,item:record??upload.item,expectedSha256:upload.item.sha256,state:record?'active':'pending'};
   }
-  if(preview())fail(403,'Preview is read only.');
   const input=args.p_input,key=`${actor.id}:${input.requestId}`,fingerprint=JSON.stringify({name,input});
   if(receipts.has(key)){const old=receipts.get(key);if(old.fingerprint!==fingerprint)fail(409,'Request conflict.');return copy(old.result);}
   let result;
@@ -55,7 +54,7 @@ export async function installSharedAttachments(context,{user,preview=()=>null}={
   const req=route.request(),request=new Request(req.url(),{method:req.method(),headers:req.headers(),body:req.method()==='GET'?undefined:req.postData()});
   fixture.requests.push({route:new URL(req.url()).pathname,body:req.method()==='GET'?undefined:req.postDataJSON()});
   const config={origin:new URL(req.url()).origin,supabaseUrl:origin};
-  const response=await handleAttachments(request,config,{cookies:[],currentUser:async()=>user(),getPreview:async()=>preview(),authenticatedRpc:rpc},storage);
+  const response=await handleAttachments(request,config,{cookies:[],currentUser:async()=>user(),authenticatedRpc:rpc},storage);
   if(fixture.failPrepareResponseOnce&&new URL(req.url()).pathname.endsWith('/prepare')&&response.status===200){fixture.failPrepareResponseOnce=false;return route.fulfill({status:503,json:{message:'Synthetic uncertain response.'}});}
   return route.fulfill({status:response.status,body:await response.text(),headers:Object.fromEntries(response.headers)});
  });

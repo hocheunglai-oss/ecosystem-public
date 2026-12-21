@@ -329,7 +329,6 @@ export function FeedbackComposer({
 }: {
   onSubmitted?(item: FeedbackItem): void;
 }) {
-  const { preview } = useAccess();
   const [title, setTitle] = useState(""),
     [description, setDescription] = useState(""),
     [pagePath, setPagePath] = useState("");
@@ -348,7 +347,7 @@ export function FeedbackComposer({
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (sending.current || preview) return;
+    if (sending.current) return;
     sending.current = true;
     setBusy(true);
     setError("");
@@ -383,9 +382,8 @@ export function FeedbackComposer({
     >
       <ErrorNotice error={error} />
       {notice && <FeedbackReceipt title={notice} />}
-      {preview && <p className="admin-notice">Preview is read only.</p>}
       <fieldset
-        disabled={busy || Boolean(preview)}
+        disabled={busy}
         style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
       >
         <Field label="Title">
@@ -550,7 +548,6 @@ function FeedbackEditor({
   onClose(): void;
   onSaved(message: string): void;
 }) {
-  const { preview } = useAccess();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [status, setStatus] = useState(item.status),
     [resolution, setResolution] = useState(item.resolution);
@@ -567,7 +564,7 @@ function FeedbackEditor({
     requestId.current = crypto.randomUUID();
   }
   async function save(remove: boolean) {
-    if (inFlight.current || preview || conflict || remove !== confirmDelete || (!remove && !canSave)) return;
+    if (inFlight.current || conflict || remove !== confirmDelete || (!remove && !canSave)) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
@@ -623,7 +620,7 @@ function FeedbackEditor({
           </p>
         )}
         <fieldset
-          disabled={busy || conflict || Boolean(preview)}
+          disabled={busy || conflict}
           style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
         >
           <Field label="Status">
@@ -675,11 +672,11 @@ function FeedbackEditor({
 }
 
 export function FeedbackAdmin() {
-  const { user, preview } = useAccess();
+  const { user } = useAccess();
   const list = useList<FeedbackItem>("feedback");
   const [selected, setSelected] = useState<FeedbackItem | null>(null),
     [notice, setNotice] = useState("");
-  if (!user?.isAdmin || preview) return null;
+  if (!user?.isAdmin) return null;
   return (
     <section className="eco-admin-feedback admin-content" aria-label="Feedback">
       <div className="admin-heading">
@@ -1057,8 +1054,8 @@ function SystemInformationPanel() {
 
 const sections = {audit: "Audit Log", health: "System Health", system: "System Information"};
 export default function Administration({section}: {section: keyof typeof sections}) {
-  const { user, preview } = useAccess();
-  if (!user?.isAdmin || preview) return null;
+  const { user } = useAccess();
+  if (!user?.isAdmin) return null;
   return <section className="eco-administration admin-content" aria-label={sections[section]} key={section}>
     {section === "audit" ? <AuditLog /> : section === "health" ? <SystemHealthPanel /> : <SystemInformationPanel />}
   </section>;

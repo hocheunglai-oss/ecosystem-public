@@ -1,4 +1,4 @@
-import type { AccessUser, RolePreview } from '../shared/access.ts';
+import type { AccessUser } from '../shared/access.ts';
 
 /** Page metadata is shared by navigation, window titles and feedback. Add new
  * workspaces here so they automatically become available in the page selector. */
@@ -58,6 +58,6 @@ export interface WorkspaceNavigationContext {
 export type OpenWorkspace = (id: WorkspaceId, context?: WorkspaceNavigationContext) => void;
 
 /** The server independently authorizes every private document and asset read. */
-export function canOpenDevelopmentBrief(user: AccessUser | null, preview: RolePreview | null): boolean {
-  return preview === null && user?.isAdmin === true && user.isActive === true && user.activated === true;
+export function canOpenDevelopmentBrief(user: AccessUser | null): boolean {
+  return user?.isAdmin === true && user.isActive === true && user.activated === true;
 }

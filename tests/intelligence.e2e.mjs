@@ -38,10 +38,10 @@ async function fixture(context) {
     info: { paymentTerms: '', qualityClaimBar: '', supplierTrader: '', availableGrade: item.grades.join(', '), foBdn: '', goBdn: '' },
     contactCount: 0, bargeCount: 0, revision: 1, updatedAt: '2026-01-15T00:00:00Z',
   }));
-  const state = { user: structuredClone(user), preview: null, latency: 0, snapshot: syntheticIntelligence(), status: 200, requests: 0, supplierStatus: 200, supplierRequests: 0, reportRequests: [], reportStatus: 200, suppliers, writes: [], hold: false, pending: [] };
+  const state = { user: structuredClone(user), latency: 0, snapshot: syntheticIntelligence(), status: 200, requests: 0, supplierStatus: 200, supplierRequests: 0, reportRequests: [], reportStatus: 200, suppliers, writes: [], hold: false, pending: [] };
   await context.route('**/api/**', route => { if (route.request().method() !== 'GET') state.writes.push(route.request().url()); return route.fulfill({ status: 404, json: { message: 'Isolated fixture only' } }); });
   await installEmptyLiveInbox(context);
-  const locations = await installSharedLocations(context, { user: () => state.user, preview: () => state.preview });
+  const locations = await installSharedLocations(context, { user: () => state.user });
   locations.seed(model => {
     const key = 'port:port-singapore';
     const original = model.knowledgeRecords[key];
@@ -57,7 +57,7 @@ async function fixture(context) {
       ...sections, { id: 'refineries', title: 'Refineries', role: 'refineries', blocks: [table] },
     ] };
   });
-  state.attachments = await installSharedAttachments(context, { user: () => state.user, preview: () => state.preview });
+  state.attachments = await installSharedAttachments(context, { user: () => state.user });
   state.attachments.items.set('synthetic-refinery-guide', {
     id: 'synthetic-refinery-guide', folderId: 'port:port-singapore:section:synthetic-refinery-table',
     scope: { target: { kind: 'port', id: 'port-singapore' }, section: { id: 'synthetic-refinery-table', name: 'Refineries' } },
@@ -67,7 +67,7 @@ async function fixture(context) {
   await context.route('**/api/access/**', async route => {
     const path = new URL(route.request().url()).pathname.split('/api/access/')[1];
     if (path === 'session') {
-      const response = { status: state.user ? 200 : 401, json: state.user ? structuredClone({ user: state.user, preview: state.preview }) : { message: 'Sign in required.' } };
+      const response = { status: state.user ? 200 : 401, json: state.user ? structuredClone({ user: state.user }) : { message: 'Sign in required.' } };
       if (state.latency > 0) await new Promise(resolve => setTimeout(resolve, state.latency));
       return route.fulfill(response).catch(() => {});
     }
@@ -237,21 +237,14 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       await expect(ranking.locator('li')).toHaveCount(10);
       state.latency = sessionLatency;
       state.user = { ...user, capabilities: { appearancePreview: false, testWorkspace: false }, id: '20000000-0000-4000-8000-000000000001', email: 'second@example.test', displayName: 'REFERENCE TRADER', isAdmin: false, isSpcTrader: false };
-      await invalidateFixtureAuthority(page, { user: state.user, preview: state.preview });
+      await invalidateFixtureAuthority(page, { user: state.user });
       await expect(page.getByText('REFERENCE TRADER', { exact: true }).first()).toBeVisible();
       dialog = await openPort(page);
       await expect(ranking).toContainText('SECOND SUPPLIER 12');
       await expect(ranking).not.toContainText('SYNTHETIC SUPPLIER');
       await expect(dialog.getByRole('tab', { name: 'SPC Statistics', exact: true })).toHaveCount(0);
 
-      state.user = { ...user };
-      state.preview = { role: 'trader', officeId: 'HONG KONG', officeName: 'HONG KONG', readOnly: true };
-      await invalidateFixtureAuthority(page, { user: state.user, preview: state.preview });
-      await expect(page.getByText(/Preview.*Read only/i).first()).toBeVisible();
-      dialog = await openPort(page);
-      await expect(ranking.locator('li')).toHaveCount(0);
-      await expect(dialog.getByRole('tab', { name: 'SPC Statistics', exact: true })).toHaveCount(0);
-      state.user = null; state.preview = null; await invalidateFixtureAuthority(page, { user: state.user, preview: state.preview }); await expect(button(page, 'Sign in')).toBeVisible();
+      state.user = null; await invalidateFixtureAuthority(page, { user: state.user }); await expect(button(page, 'Sign in')).toBeVisible();
       const signedOutRequests = state.requests, signedOutSupplierRequests = state.supplierRequests; await focus(page); await page.waitForTimeout(100); assert.equal(state.requests, signedOutRequests, 'Signed-out does not fetch private references');
       assert.equal(state.supplierRequests, signedOutSupplierRequests, 'Signed-out does not fetch the private supplier catalog');
       await expect(ranking).toHaveCount(0); await shot('signed-out'); assert.deepEqual(errors, []); assert.deepEqual(state.writes, []);

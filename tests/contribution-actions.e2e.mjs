@@ -22,30 +22,29 @@ const results = [];
 await mkdir(out,{recursive:true});
 
 async function fixture(context) {
-  const state={user:structuredClone(user),preview:null,feedback:[],unexpected:[]};
+  const state={user:structuredClone(user),feedback:[],unexpected:[]};
   await context.route('**/api/**',route=>{state.unexpected.push(new URL(route.request().url()).pathname);return route.fulfill({status:404,json:{message:'Unconfigured isolated fixture endpoint.'}});});
   await installEmptyLiveInbox(context);
-  await installSharedLocations(context,{user:()=>state.user,preview:()=>state.preview});
-  await installSharedAttachments(context,{user:()=>state.user,preview:()=>state.preview});
+  await installSharedLocations(context,{user:()=>state.user});
+  await installSharedAttachments(context,{user:()=>state.user});
   await context.route('**/api/enquiries/records*',route=>route.fulfill({json:{items:[],nextCursor:null,unreadCount:0}}));
   await context.route('**/api/enquiries/dispatcher',route=>route.fulfill({json:{routes:[]}}));
   await installIntelligence(context, syntheticIntelligence());
-  await installProfileTabMocks(context,{ownerId:()=>state.user?.id,preview:()=>Boolean(state.preview)});
+  await installProfileTabMocks(context,{ownerId:()=>state.user?.id});
   await context.route('**/api/enquiries/test-policy',route=>route.fulfill({json:{enabled:true,generation:'10000000-0000-4000-8000-000000000010'}}));
   await context.route('**/api/access/**',route=>{
     const path=new URL(route.request().url()).pathname.split('/api/access/')[1];
     if(!state.user)return route.fulfill({status:401,json:{message:'Sign in required.'}});
-    if(path==='session')return route.fulfill({json:{user:state.user,preview:state.preview}});
+    if(path==='session')return route.fulfill({json:{user:state.user}});
     if(path==='users')return route.fulfill({json:{users:[state.user],offices:[{id:'HONG KONG',name:'HONG KONG'}]}});
     if(path==='phone-requests')return route.fulfill({json:{requests:[]}});
     state.unexpected.push(path);return route.fulfill({status:403,json:{message:'Unavailable.'}});
   });
-  await installSpeedBoardStatus(context, () => state.preview ? null : state.user);
+  await installSpeedBoardStatus(context, () => state.user);
   await context.route('**/api/admin/**',route=>{
     const path=new URL(route.request().url()).pathname.split('/api/admin/')[1], request=route.request();
     if(path==='feedback'&&request.method()==='POST'){
       assert.equal(request.headers()['x-eco-request'],'1');
-      if(state.preview)return route.fulfill({status:403,json:{message:'Read only.'}});
       const body=request.postDataJSON(), item={...body,id:crypto.randomUUID(),createdAt:new Date().toISOString(),createdBy:user.id,status:'new'};
       state.feedback.push(item);return route.fulfill({json:{item}});
     }
@@ -202,13 +201,11 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       const workspaceFeedback=page.locator('.window-foot').getByRole('button',{name:'Feedback for ecosystem',exact:true});await credited(workspaceFeedback);
       await button(view,'Manage tabs').click();let manager=page.getByRole('dialog',{name:'Manage tabs',exact:true});await button(manager,'PRIVATE TAB').click();await manager.getByLabel('Tab 1 name',{exact:true}).fill('PRIVATE ACTION NOTE');await neutral(button(manager,'SAVE'));await button(manager,'SAVE').click();
       await view.getByRole('tab',{name:/PRIVATE ACTION NOTE/}).click();const content=view.locator('.profile-tab-content');await neutral(button(content,'EDIT'));await button(content,'EDIT').click();await neutral(button(content,'SAVE'));await button(content,'Cancel').click();
-      await view.getByRole('tab',{name:'Overview',exact:true}).click();await button(overview,'EDIT').click();await team.getByLabel('Team Remarks 1',{exact:true}).fill('UNSAVED PREVIEW DRAFT');const beforePreview=await saved(page);
-      state.preview={role:'trader',officeId:'HONG KONG',officeName:'HONG KONG',readOnly:true};await invalidateFixtureAuthority(page,{user:state.user,preview:state.preview});await expect(page.getByRole('status',{name:'Role preview'})).toBeVisible();await expect(page.getByText('UNSAVED PREVIEW DRAFT',{exact:true})).toHaveCount(0);assert.deepEqual((await saved(page)).contributions,beforePreview.contributions);
-      state.preview=null;await invalidateFixtureAuthority(page,{user:state.user,preview:null});await expect(page.getByRole('status',{name:'Role preview'})).toHaveCount(0);view=await profile(page);await expect(view.locator('.buyer-overview-grid').getByRole('button',{name:'EDIT',exact:true})).toHaveCount(1);
+      await view.getByRole('tab',{name:'Overview',exact:true}).click();await button(overview,'EDIT').click();await team.getByLabel('Team Remarks 1',{exact:true}).fill('UNSAVED DRAFT');const beforePreview=await saved(page);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No page horizontal overflow');
-      state.user=null;await invalidateFixtureAuthority(page,{user:null,preview:null});await expect(page.getByRole('button',{name:'Feedback for ecosystem',exact:true})).toHaveCount(0);
+      state.user=null;await invalidateFixtureAuthority(page,{user:null});await expect(page.getByRole('button',{name:'Feedback for ecosystem',exact:true})).toHaveCount(0);
       assert.deepEqual(state.unexpected,[]);assert.deepEqual(sharedLocations(page).requests,[],'Buyer/private actions leave shared location records unchanged');assert.deepEqual(errors,[]);
-      results.push({engine,width,theme,passed:true});console.log(`PASS ${engine} ${width} ${theme}: neutral supplier/parser/admin/password actions, stable in-button contribution text, one Overview EDIT, independent drafts/saves, private tabs, VIEW AS/signout`);
+      results.push({engine,width,theme,passed:true});console.log(`PASS ${engine} ${width} ${theme}: neutral supplier/parser/admin/password actions, stable in-button contribution text, one Overview EDIT, independent drafts/saves, private tabs, signout`);
     } catch(error) {await shot('failure');throw error;} finally {await context.close();}
   }}finally{await browser.close();await writeFile(resolve(out,'results.json'),JSON.stringify({base,results},null,2));}
 }

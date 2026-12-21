@@ -27,10 +27,10 @@ function read(key: string | null) {
 }
 
 function usePreference(prefix: string) {
-  const { realUser, preview, previewPerson } = useAccess();
+  const { user: realUser } = useAccess();
   const key = realUser ? `${prefix}:${realUser.id}` : null;
   const value = useSyncExternalStore(subscribe, () => read(key), defaults);
-  const editable = Boolean(key) && !preview && !previewPerson;
+  const editable = Boolean(key);
   function save(next: string) {
     if (!key || !editable) return;
     try {

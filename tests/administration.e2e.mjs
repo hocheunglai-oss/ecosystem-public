@@ -124,7 +124,6 @@ const info = {
 async function mock(context, options = {}) {
   const state = {
     user: options.user ?? user,
-    preview: options.preview ?? null,
     items: [{ ...item }],
     requests: [],
     parserRequests: [],
@@ -149,8 +148,6 @@ async function mock(context, options = {}) {
       return route.fulfill({
         json: {
           user: state.user,
-          effectiveUser: state.user,
-          preview: state.preview,
         },
       });
     if (path === "users")
@@ -693,7 +690,7 @@ for (const [engine, type] of [
         }
       }
     if (!process.env.ECO_TEST_WIDTH)
-      for (const role of ["trader", "preview", "signed-out"]) {
+      for (const role of ["trader", "signed-out"]) {
         const context = await browser.newContext({
           viewport: { width: 390, height: 844 },
           isMobile: true,
@@ -704,15 +701,6 @@ for (const [engine, type] of [
           context,
           role === "trader"
             ? { user: { ...user, isAdmin: false } }
-            : role === "preview"
-              ? {
-                  preview: {
-                    role: "trader",
-                    officeId: "HONG KONG",
-                    officeName: "HONG KONG",
-                    readOnly: true,
-                  },
-                }
               : { signedOut: true },
         );
         const page = await context.newPage();
@@ -745,13 +733,6 @@ for (const [engine, type] of [
               name: "Submit feedback",
             });
             await expect(composer).toBeVisible();
-            if (role === "preview")
-              await expect(
-                composer.getByRole("button", {
-                  name: "Submit feedback",
-                  exact: true,
-                }),
-              ).toBeDisabled();
             await page
               .locator(".eco-feedback-portal > .tabs")
               .getByRole("button", { name: "My feedback", exact: true })

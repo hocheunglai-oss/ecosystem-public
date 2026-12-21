@@ -23,7 +23,7 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
     await context.route('**/api/**', async route => {
       const request = route.request(), path = new URL(request.url()).pathname;
       if (request.method() !== 'GET') writes.push(path);
-      if (path === '/api/access/session') return route.fulfill(signedIn ? { json: { user: member, preview: null } } : { status: 401, json: { message: 'Sign in required.' } });
+      if (path === '/api/access/session') return route.fulfill(signedIn ? { json: { user: member } } : { status: 401, json: { message: 'Sign in required.' } });
       if (path === '/api/access/privacy') { privacyReads++; return route.fulfill(privacyFailed ? { status: 503, json: { message: 'Unavailable.' } } : { json: accountPrivacyNotice }); }
       if (path === '/api/intelligence/snapshot') return route.fulfill({ json: { available: false, snapshot: null } });
       if (path === '/api/enquiries/test-policy') return route.fulfill({ json: { enabled: false, generation: '' } });
@@ -81,7 +81,7 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
       const ending = article.locator('p').last();
       await ending.scrollIntoViewIfNeeded(); await expect(ending).toBeInViewport();
       await shot(page, 'settings-privacy-end');
-      signedIn = false; await invalidateFixtureAuthority(page, { user: null, preview: null });
+      signedIn = false; await invalidateFixtureAuthority(page, { user: null });
       await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
       await expect(page.getByRole('article', { name: 'Privacy', exact: true })).toHaveCount(0);
       assert.deepEqual(writes, []); assert.deepEqual(locations.requests, [], 'Privacy displays never write shared location records'); assert.deepEqual(unexpected, []); assert.deepEqual(errors, []);

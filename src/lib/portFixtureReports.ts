@@ -6,11 +6,11 @@ import { useTestWorkspace } from '../TestWorkspace';
 export function usePortFixtureReport<View extends keyof PortFixtureReports>(
   view: View, portId: string | undefined, enabled: boolean, search = '', page = 0,
 ) {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const { dataMode, namespace } = useTestWorkspace();
   const [retry, setRetry] = useState(0);
   const id = realUser?.id;
-  const canRead = Boolean(enabled && portId && id && !preview && dataMode === 'live');
+  const canRead = Boolean(enabled && portId && id && dataMode === 'live');
   const query = new URLSearchParams({ view, portId: portId ?? '', ...(view === 'prices' && { search, page: String(page) }) });
   const url = '/api/access/port-fixtures?' + query.toString();
   const key = canRead ? JSON.stringify([url, id, namespace, retry]) : '';

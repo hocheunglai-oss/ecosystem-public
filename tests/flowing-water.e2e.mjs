@@ -57,19 +57,19 @@ async function mocks(context) {
     const request = route.request(), url = new URL(request.url()), path = url.pathname;
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) state.writes.push(path);
     if (path === '/api/access/session') return route.fulfill(state.signedIn
-      ? { json: { user: state.user, preview: null } }
+      ? { json: { user: state.user } }
       : { status: 401, json: { message: 'Sign in required.' } });
     if (path === '/api/access/login') {
       assert.deepEqual(request.postDataJSON(), { email: member.email, password: 'Synthetic Password 8' });
       if (state.rejectLogin) { state.rejectLogin = false; return route.fulfill({ status: 401, json: { message: 'Synthetic sign-in rejected.' } }); }
       state.signedIn = true;
-      return route.fulfill({ json: { user: state.user, preview: null } });
+      return route.fulfill({ json: { user: state.user } });
     }
     if (path === '/api/access/activate') {
       const input = request.postDataJSON();
       assert.ok(['invite', 'recovery'].includes(input.type));
       assert.deepEqual(input, { tokenHash: `synthetic-${input.type}`, type: input.type, password: 'Synthetic Password 8' });
-      state.signedIn = true; return route.fulfill({ json: { user: state.user, preview: null } });
+      state.signedIn = true; return route.fulfill({ json: { user: state.user } });
     }
     if (path === '/api/access/logout') { state.signedIn = false; return route.fulfill({ json: { user: null } }); }
     if (path === '/api/access/fixture-history' && request.method() === 'GET') {

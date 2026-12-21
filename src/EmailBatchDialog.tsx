@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Pencil, Send, Sparkles } from 'lucide-react';
+import { ExternalLink, Pencil, Send, Sparkles, X } from 'lucide-react';
 import { type CommercialEnquiryMutation, type EmailBatchWrite } from '../shared/commercialEnquiries';
 import { combinedSingaporeMessage, formatSingaporeMessage } from '../shared/singaporeMessage';
 import { batchDraft, batchFields, batchProblem, outbound, suggestImo, vesselAndImo, vesselKey, type BatchDraft, type BatchLookups } from './lib/emailBatch';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
+import { vesselSnippet } from './lib/vesselSnippet';
 import { useDemo } from './store';
 import { Modal } from './ui';
 import { useSubmission } from './FixtureDialogs';
@@ -41,6 +42,7 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
   const issues = rows.map(batchProblem);
   const incomplete = issues.filter(Boolean).length;
   const locked = busy || rows.length < 2;
+  const awaitingConfirmation = rows.some(row => row.pasted);
   const message = incomplete ? '' : combinedSingaporeMessage(rows.map(outbound));
   const names = [...new Set(rows.filter(row => !row.reviewed.imo.trim() && !row.suggestion)
     .map(row => vesselKey(row.reviewed.vessel)).filter(Boolean))];
@@ -83,8 +85,18 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
     setDirty(true);
     setRows(current => current.map(row => row.id === id ? batchFields(row, changes) : row));
   }
+  function paste(event: React.ClipboardEvent<HTMLInputElement>, id: string) {
+    const text = event.clipboardData.getData('text/plain');
+    const pair = vesselAndImo(text);
+    if (pair) { event.preventDefault(); edit(id, pair); return; }
+    const pasted = vesselSnippet(text);
+    if (!pasted && !(/\bIMO\b/i.test(text) && /\d{7}/.test(text))) return;
+    event.preventDefault();
+    setRows(current => current.map(row => row.id === id ? { ...row, pasted } : row));
+    setError(pasted ? '' : 'Check vessel and IMO');
+  }
   async function submit(send: boolean, editId?: string) {
-    if (locked || progress || (send && !message)) return;
+    if (locked || progress || awaitingConfirmation || (send && !message)) return;
     const items: CommercialEnquiryMutation[] = rows.map(({id, requestId, source, workingText, expectedRevision, reviewed}) => ({
       dataMode: 'live', id, requestId, source, workingText, expectedRevision, reviewed, action: send ? 'confirm' : 'save',
     }));
@@ -120,27 +132,29 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
                 <input id={row.id} aria-label={'Vessel ' + (index + 1)}
                   aria-invalid={noMatch}
                   value={r.vessel} maxLength={500} placeholder="VESSEL" disabled={locked}
-                  onPaste={event => {
-                    const pair = vesselAndImo(event.clipboardData.getData('text/plain'));
-                    if (!pair) return;
-                    event.preventDefault();
-                    edit(row.id, pair);
-                  }}
+                  onPaste={event => paste(event, row.id)}
                   onChange={event => edit(row.id, { vessel: event.target.value })} />
                 <span>{details}</span>
-                {rows.length >= 2 && <button type="button" className="icon-button" disabled={busy || !!progress}
+                {rows.length >= 2 && <button type="button" className="icon-button" disabled={busy || !!progress || awaitingConfirmation}
                   aria-label={'Save drafts and edit ' + r.vessel}
                   onClick={() => void submit(false, row.id)}><Pencil size={16} /></button>}
               </div>
               <div className="email-batch-imo">
                 <input aria-label={'IMO ' + (index + 1) + ' ' + r.vessel} inputMode="numeric" maxLength={7}
+                  onPaste={event => paste(event, row.id)}
                   disabled={locked} placeholder="IMO" value={r.imo}
                   onChange={event => edit(row.id, { imo: event.target.value })} />
                 {r.vessel && <a className="icon-button" title="Check IMO" aria-label={'Check IMO for ' + r.vessel}
                   href={url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /></a>}
               </div>
               <div className="email-batch-status">
-                {row.suggestion ? <button className="button secondary" type="button" disabled={busy}
+                {row.pasted ? <>
+                  <button className="button secondary" type="button" disabled={busy}
+                    onClick={() => edit(row.id, row.pasted!)}>Confirm {row.pasted.vessel} ({row.pasted.imo})</button>
+                  <button className="icon-button" type="button" aria-label="Dismiss suggestion" disabled={busy}
+                    onClick={() => setRows(current => current.map(item => item.id === row.id ? { ...item, pasted: undefined } : item))}>
+                    <X size={16} /></button>
+                </> : row.suggestion ? <button className="button secondary" type="button" disabled={busy}
                   onClick={() => edit(row.id, { imo: row.suggestion!.value })}>CONFIRM {row.suggestion.value}</button>
                 : !noMatch && issues[index] === 'Check IMO' && !r.imo.trim()
                   ? <button type="button" className="button secondary" disabled={busy || !!progress}
@@ -158,7 +172,7 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
             ? 'COMPLETE EVERY ENQUIRY FOR BULK SENDING.' : !message ? 'Message too long. Send individually.' : 'All enquiries complete.'}
             {rows.some(row => row.suggestion) && ' Please double-check suggested IMOs before confirming.'}</span>}
           {rows.length > 1 && <>
-            <button className="button secondary" disabled={busy || !!progress} onClick={() => void submit(false)}>SAVE DRAFTS</button>
+            <button className="button secondary" disabled={busy || !!progress || awaitingConfirmation} onClick={() => void submit(false)}>SAVE DRAFTS</button>
             <button className="button primary" disabled={!message || busy || !!progress} onClick={() => void submit(true)}>
               <Send size={15} />SEND TO SPC ({rows.length})</button>
           </>}

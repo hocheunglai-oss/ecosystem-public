@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { accessRequest } from '../src/auth';
 import { setWorkspaceDataMode } from '../src/lib/testWorkspaceGuard';
-import { setPreviewReadOnly, setSessionUnavailable, assertPreviewWritable, isPreviewReadOnly } from '../src/lib/previewGuard';
+import { setSessionUnavailable, assertSessionAvailable, isSessionUnavailable } from '../src/lib/sessionGuard';
 
 async function withFetch(work: (calls: { url: string; method: string }[]) => Promise<void>) {
   const original = globalThis.fetch;
@@ -12,24 +12,22 @@ async function withFetch(work: (calls: { url: string; method: string }[]) => Pro
     return new Response(JSON.stringify({ ok: true }), { status: 200 });
   };
   try { await work(calls); }
-  finally { globalThis.fetch = original; setWorkspaceDataMode('live'); setPreviewReadOnly(false); setSessionUnavailable(false); }
+  finally { globalThis.fetch = original; setWorkspaceDataMode('live'); setSessionUnavailable(false); }
 }
 
 test('unverified session freezes local and API writes while session checks and logout remain available', async () => {
   await withFetch(async calls => {
     setSessionUnavailable(true);
-    assert.equal(isPreviewReadOnly(), true);
-    assert.throws(assertPreviewWritable, /SESSION TO RECONNECT/);
+    assert.equal(isSessionUnavailable(), true);
+    assert.throws(assertSessionAvailable, /SESSION TO RECONNECT/);
     for (const path of ['password', 'phone-requests', 'users']) await assert.rejects(accessRequest(path, {}), /SESSION TO RECONNECT/);
     assert.deepEqual(calls, []);
     await accessRequest('session'); await accessRequest('logout', {});
     assert.equal(calls.length, 2);
     setSessionUnavailable(false);
-    assert.equal(isPreviewReadOnly(), false);
+    assert.equal(isSessionUnavailable(), false);
     await accessRequest('phone-requests', {});
     assert.equal(calls.length, 3);
-    setPreviewReadOnly(true); setSessionUnavailable(true); setSessionUnavailable(false);
-    assert.throws(assertPreviewWritable, /PREVIEW IS READ ONLY/, 'reconnection cannot end a real VIEW AS session');
   });
 });
 
@@ -53,25 +51,13 @@ test('TEST blocks real user administration and phone changes before fetch with a
 test('TEST retains identity controls and authorized read requests; returning LIVE restores normal API dispatch', async () => {
   await withFetch(async calls => {
     setWorkspaceDataMode('test');
-    for (const path of ['login', 'activate', 'password', 'password-prompt', 'logout', 'preview', 'preview/end']) {
+    for (const path of ['login', 'activate', 'password', 'password-prompt', 'logout']) {
       await accessRequest(path, {});
     }
-    for (const path of ['users', 'phone-requests', 'session', 'preview/options']) await accessRequest(path);
-    assert.equal(calls.length, 11); assert.equal(calls.filter(call => call.method === 'GET').length, 4);
+    for (const path of ['users', 'phone-requests', 'session']) await accessRequest(path);
+    assert.equal(calls.length, 8); assert.equal(calls.filter(call => call.method === 'GET').length, 3);
     setWorkspaceDataMode('live');
     for (const path of ['users/create', 'users', 'users/delete', 'users/reset-password', 'phone-requests', 'phone-requests/review']) await accessRequest(path, {});
-    assert.equal(calls.length, 17);
-  });
-});
-
-test('TEST never overrides VIEW AS read-only protection for identity or business changes', async () => {
-  await withFetch(async calls => {
-    setWorkspaceDataMode('test'); setPreviewReadOnly(true);
-    for (const path of ['password', 'password-prompt', 'users', 'phone-requests']) {
-      await assert.rejects(accessRequest(path, {}), /PREVIEW IS READ ONLY/);
-    }
-    assert.deepEqual(calls, []);
-    for (const path of ['preview', 'preview/end', 'logout']) await accessRequest(path, {});
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 14);
   });
 });

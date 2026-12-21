@@ -15,15 +15,13 @@ const results = [];
 await mkdir(out, { recursive: true });
 async function mocks(context) {
   await installTestWorkspacePolicy(context);
-  const state = { user: { ...admin }, preview: null, buyerFetches: 0, writes: [], logout: false };
+  const state = { user: { ...admin }, buyerFetches: 0, writes: [], logout: false };
   await installEmptyLiveInbox(context);
   await context.route('**/api/access/**', route => {
     const request = route.request(), path = new URL(request.url()).pathname.split('/api/access/')[1];
-    if (path === 'preview') { const input = request.postDataJSON(); state.preview = { ...input, officeName: input.officeId, readOnly: true }; }
-    if (path === 'preview/end') state.preview = null;
     if (path === 'logout') { state.logout = true; return route.fulfill({ json: { ok: true } }); }
     if (path === 'session' && state.logout) return route.fulfill({ status: 401, json: { message: 'Sign in required.' } });
-    if (['session', 'preview', 'preview/end'].includes(path)) return route.fulfill({ json: { user: state.user, preview: state.preview } });
+    if (path === 'session') return route.fulfill({ json: { user: state.user } });
     return route.fulfill({ json: { requests: [], users: [state.user], offices: [{ id: 'HONG KONG', name: 'HONG KONG' }] } });
   });
   await context.route('**/api/admin/**', route => route.fulfill({ json: { count: 0, items: [], periodStart: '2026-10-09T00:00:00Z', periodEnd: '2026-10-16T00:00:00Z', timeZone: 'Asia/Hong_Kong', source: 'shared-feedback' } }));
@@ -71,11 +69,6 @@ async function expectDeferredHeading(page) {
   assert.ok(layout.inside && layout.fontSize >= 10, 'The release notice fits inside its darker non-interactive entry');
 }
 async function close(page) { await page.getByRole('button', { name: 'Close workspace', exact: true }).click(); }
-async function changePreview(page, label) {
-  await page.locator('.home-display-controls').getByRole('button', { name: 'View as', exact: true }).click();
-  await page.locator('.home-display-controls').getByRole('button', { name: label, exact: true }).click();
-  await expect(page.getByRole('status', { name: 'Role preview' }).first()).toContainText(label);
-}
 for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]) {
   if (process.env.ECO_TEST_ENGINE && process.env.ECO_TEST_ENGINE !== engine) continue;
   const browser = await browserType.launch({ headless: true });
@@ -95,11 +88,10 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       // Admin contextual links and modal remain usable.
       await dialog.getByRole('button', { name: 'Credit request', exact: true }).click(); await expect(page.getByRole('dialog').last().locator('form')).toBeVisible(); await page.keyboard.press('Escape'); await close(page);
       const search = page.getByRole('combobox', { name: 'Search ECO' }); await search.fill('ECO20001'); await expect(page.getByRole('listbox', { name: 'Search results' }).getByRole('option').first()).toContainText('Buyer'); await search.press('Escape'); await search.fill('');
-      for (const [role, label] of roles) {
-        await changePreview(page, label);
+      async function verifyDeferred(role) {
         const before = state.buyerFetches;
         await expectDeferredHeading(page);
-        if (role === 'trader') await shot('preview-menu');
+        if (role === 'trader') await shot('trader-menu');
         for (const name of ['Buyer Profiles', 'Credit Requests']) {
           dialog = await openDeferred(page, name); await expect(dialog.locator('.release-notice:visible')).toHaveText(notice);
           await expect(dialog.locator('.buyer-profile, .buyer-profile-directory, .credit-workspace')).toHaveCount(0);
@@ -110,26 +102,24 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
         await dialog.getByRole('tab', { name: 'Buyers and Credit', exact: true }).click(); await expect(dialog.locator('#center-panel-Credit .release-notice')).toHaveText(notice); await expect(dialog.locator('.buyer-profile, .credit-usage')).toHaveCount(0);
         if (role === 'trader') await shot('enquiry-credit-gate'); await close(page);
         assert.equal(state.buyerFetches, before, `${role}: blocked screens must not fetch buyer profile data`);
-        await page.getByRole('button', { name: 'Back to SAMPLE TRADER', exact: true }).first().click(); await expect(page.getByRole('status', { name: 'Role preview' })).toHaveCount(0);
       }
       // Revoke administrator access while a buyer workspace is mounted. Cached
       // administrator panels must disappear before another person can use them.
       await activateDeveloperMode(page);
       dialog = await open(page, 'Buyer Profiles'); await expect(dialog.getByRole('textbox', { name: 'Search buyer profiles', exact: true })).toBeVisible();
-      state.user = { ...admin, displayName: 'REAL TRADER', isAdmin: false, isSpcTrader: false }; await invalidateFixtureAuthority(page, { user: state.user, preview: state.preview }); await expect(page.locator('.hud-identity')).toContainText('REAL TRADER'); await expect(page.locator('.buyer-profile-directory')).toHaveCount(0);
+      state.user = { ...admin, displayName: 'REAL TRADER', isAdmin: false, isSpcTrader: false }; await invalidateFixtureAuthority(page, { user: state.user }); await expect(page.locator('.hud-identity')).toContainText('REAL TRADER'); await expect(page.locator('.buyer-profile-directory')).toHaveCount(0);
       for (const [role] of roles) {
         state.user = { ...admin, displayName: `REAL ${role.toUpperCase()}`, isAdmin: false, isSpcTrader: role === 'spc-trader', isManager: role === 'manager', officeId: role === 'credit' ? 'CREDIT' : 'HONG KONG', officeName: role === 'credit' ? 'CREDIT' : 'HONG KONG' };
-        await invalidateFixtureAuthority(page, { user: state.user, preview: state.preview });
+        await invalidateFixtureAuthority(page, { user: state.user });
         await expect(page.locator('.hud-identity')).toContainText(`REAL ${role.toUpperCase()}`);
         await expect(page.locator('.home-display-controls').getByRole('button', { name: 'View as', exact: true })).toHaveCount(0);
-        await expectDeferredHeading(page);
-        for (const name of ['Buyer Profiles', 'Credit Requests']) { dialog = await openDeferred(page, name); await expect(dialog.locator('.release-notice:visible')).toHaveText(notice); await close(page); }
+        await verifyDeferred(role);
       }
-      state.user = { ...admin }; await invalidateFixtureAuthority(page, { user: state.user, preview: state.preview }); await expect(page.locator('.home-display-controls').getByRole('button', { name: 'View as', exact: true })).toBeVisible();
+      state.user = { ...admin }; await invalidateFixtureAuthority(page, { user: state.user }); await expect(page.locator('.home-display-controls').getByRole('button', { name: 'View as', exact: true })).toHaveCount(0);
       await activateDeveloperMode(page);
       dialog = await open(page, 'Buyer Profiles'); await expect(dialog.getByRole('textbox', { name: 'Search buyer profiles', exact: true })).toBeVisible(); await close(page);
-      assert.deepEqual(state.writes, [], 'release preview must not save profile data'); assert.deepEqual(errors, []);
-      results.push({ engine, width, theme, passed: true, previewRoles: roles.map(([role]) => role), actualRoles: roles.map(([role]) => role) }); console.log(`PASS ${engine} ${width} ${theme}: admin, four previews, four actual roles, search, legacy links, enquiry, access revocation`);
+      assert.deepEqual(state.writes, [], 'release gate must not save profile data'); assert.deepEqual(errors, []);
+      results.push({ engine, width, theme, passed: true, actualRoles: roles.map(([role]) => role) }); console.log(`PASS ${engine} ${width} ${theme}: admin, four actual roles, search, legacy links, enquiry, access revocation`);
     } catch (error) { await shot('failure'); throw error; } finally { await context.close(); }
   } } finally { await browser.close(); }
 }

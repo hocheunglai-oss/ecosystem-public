@@ -1,6 +1,5 @@
 import { ProfileTabs } from './ProfileTabs';
 import KnowledgeUpdateButton from './KnowledgeUpdateButton';
-import { useAccess } from './auth';
 import { usePrivateProfileTabs, PrivateProfileTabPanel, PrivateProfileTabsManager, PrivateProfileTabsStatus } from './PrivateProfileTabs';
 import { CreditUsage } from './CreditUsage';
 import AttachmentsButton from './AttachmentsButton';
@@ -39,10 +38,9 @@ function BuyerFacts({ items, className = '' }: { items: [string, ReactNode][]; c
 
 export function BuyerProfile({ buyer, open, enquiryId }: { buyer: Company; open: OpenModal; enquiryId?: string }) {
   const { state, actor } = useDemo();
-  const { preview } = useAccess();
   const [overviewEditors, setOverviewEditors] = useState<string[]>([]);
   const overview = useRef<HTMLDivElement>(null);
-  useEffect(() => { setOverviewEditors([]); }, [buyer.id, actor.id, preview]);
+  useEffect(() => { setOverviewEditors([]); }, [buyer.id, actor.id]);
   useEffect(() => {
     if (!overviewEditors.length) return;
     const frame = requestAnimationFrame(() => { if (overview.current && !overview.current.hidden && !overview.current.contains(document.activeElement)) overview.current.querySelector<HTMLTextAreaElement>('textarea')?.focus(); });
@@ -83,7 +81,7 @@ export function BuyerProfile({ buyer, open, enquiryId }: { buyer: Company; open:
     {activePrivate && privateTabs.data && !privateTabs.manager && <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-private:${activePrivate.id}`}><PrivateProfileTabPanel key={`${privateTabs.scopeKey}:${activePrivate.id}:${privateTabs.data.private.revision}`} controller={privateTabs} tab={activePrivate} editorTabs={[...tabs.map((title, index) => ({ id: `shared:${index}`, title, visibility: 'shared' as const })), ...privateTabs.tabs.map(item => ({ ...item, id: `private:${item.id}` }))]} editorTabId={`private:${activePrivate.id}`} initialEditing={inlineEditorTab === `private:${activePrivate.id}`} onSelectEditorTab={next => { setInlineEditorTab(next.startsWith('private:') ? next : null); setTab(next.startsWith('shared:') ? tabs[Number(next.slice(7))] : next); }} onManageTabs={privateTabs.openManagerAfterDiscard} /></div>}
     <PrivateProfileTabsManager controller={privateTabs} sharedTabs={tabs.map((title, index) => ({ id: `shared:${index}`, title, visibility: 'shared' as const }))} onSaved={saved => { if (activePrivate && !saved.some(item => item.id === activePrivate.id)) setTab('Overview'); else if (!activePrivate && saved.length) setTab(`private:${saved[0].id}`); }} />
     <div {...panel('Overview')} ref={overview} className="buyer-overview-grid">
-      {!preview && !overviewEditors.length && <div className="buyer-profile__form-actions" style={{ gridColumn: '1 / -1' }}><KnowledgeUpdateButton onClick={() => setOverviewEditors(['team', 'private', ...(canTrade(actor) ? ['competition'] : []), ...(['credit', 'admin'].includes(actor.role) ? ['credit'] : [])])} /></div>}
+      {!overviewEditors.length && <div className="buyer-profile__form-actions" style={{ gridColumn: '1 / -1' }}><KnowledgeUpdateButton onClick={() => setOverviewEditors(['team', 'private', ...(canTrade(actor) ? ['competition'] : []), ...(['credit', 'admin'].includes(actor.role) ? ['credit'] : [])])} /></div>}
       <div className="buyer-overview-column buyer-overview-credit">
       <BuyerSection title="Credit Information" className="buyer-profile__credit" action={<><AttachmentsButton scope={{ target: { kind: 'credit', id: buyer.id } }} />{(buyer.creditUpdatedAt || buyer.reviewDate) && <small>Last review {date(buyer.creditUpdatedAt || buyer.reviewDate)}</small>}</>}>
         <div className="buyer-credit-visual"><CreditUsage limit={effectiveLimit} used={buyer.exposure} available={available} label="Credit limit used" /></div>

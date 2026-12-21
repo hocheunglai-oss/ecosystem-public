@@ -20,7 +20,7 @@ const rootId = (scope: AttachmentScope) => scope.target.kind === 'credit' && !sc
 
 export default function AttachmentBrowser({ scope, onClose }: { scope: AttachmentScope; onClose: () => void }) {
   const { state, actor } = useDemo();
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const supplierCatalog = useSupplierCatalog(Boolean(realUser));
   const { snapshot: intelligence } = useIntelligence();
   const catalog = useAttachmentCatalog();
@@ -48,7 +48,7 @@ export default function AttachmentBrowser({ scope, onClose }: { scope: Attachmen
   const selectedFolder = useRef<HTMLButtonElement>(null);
   useEffect(() => { selectedFolder.current?.scrollIntoView({ block: 'nearest' }); }, [folderId, expanded]);
   const ready = catalog.ready && !catalog.error;
-  const canWrite = (scope?: AttachmentScope) => !preview && canWriteSharedAttachment(realUser, scope,
+  const canWrite = (scope?: AttachmentScope) => canWriteSharedAttachment(realUser, scope,
     scope?.target.kind === 'supplier' ? supplierCatalog.data?.items.find(supplier => supplier.id === scope.target.id)?.countryCode : undefined);
   const canUpload = ready && canWrite(current.scope) && !current.localOnly && !busy;
   const childFolders = folders.filter(folder => folder.parentId === folderId).sort((a, b) => a.name.localeCompare(b.name));
@@ -116,7 +116,7 @@ export default function AttachmentBrowser({ scope, onClose }: { scope: Attachmen
       </div>
       {(catalog.localImportSummary.eligible > 0 || catalog.localImportSummary.unassigned > 0 || catalog.localImportSummary.unsupported > 0 || catalog.localImportSummary.missing > 0 || catalog.localImportSummary.oversized > 0) && <div className="notice location-storage-status">
         <span>{catalog.localImportSummary.eligible} BROWSER ATTACHMENTS READY TO IMPORT · {catalog.localImportSummary.unassigned + catalog.localImportSummary.unsupported + catalog.localImportSummary.missing} RETAINED FOR REVIEW{catalog.localImportSummary.oversized > 0 && ` · ${catalog.localImportSummary.oversized} ABOVE 50 MB — BROWSER COPIES KEPT`}</span>
-        {catalog.localImportSummary.eligible > 0 && <button type="button" className="button secondary" disabled={busy || Boolean(preview)} onClick={() => void perform(async () => { await importOwnedLocalAttachments(realUser ?? undefined); }, 'Attachments imported. Browser originals retained.')}>IMPORT MY ATTACHMENTS</button>}
+        {catalog.localImportSummary.eligible > 0 && <button type="button" className="button secondary" disabled={busy} onClick={() => void perform(async () => { await importOwnedLocalAttachments(realUser ?? undefined); }, 'Attachments imported. Browser originals retained.')}>IMPORT MY ATTACHMENTS</button>}
       </div>}
       {catalog.error && <button type="button" className="button secondary" disabled={busy} onClick={() => void perform(refreshAttachments, '')}>RETRY</button>}
       <nav className="attachment-breadcrumb" aria-label="Attachment path">{ancestors.map((folder, index) => <span key={folder.id}>{index > 0 && <ChevronRight size={12} />}<button type="button" onClick={() => openFolder(folder.id)} aria-current={folder.id === folderId ? 'location' : undefined}>{folder.name}</button></span>)}</nav>

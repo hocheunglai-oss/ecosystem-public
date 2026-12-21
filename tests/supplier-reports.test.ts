@@ -9,7 +9,7 @@ const config={origin:'https://eco.fcuno.com',deploymentOrigin:'https://eco-stage
 const req=(path:string,body?:unknown,origin=config.origin)=>new Request(config.origin+'/api/supplier-reports/'+path,{method:body===undefined?'GET':'POST',headers:{origin,'x-eco-request':'1','content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
 function fixture(options:{active?:boolean;missing?:boolean;objectPath?:string;signed?:string}={}){
  const calls:string[]=[];const metadata={id,supplierId,sha256,fileName:'Source.pdf',sourceId:'infospectrum',size:100,documentDate:'2026-01-01',uploadedAt:'2026-10-15T00:00:00Z'};
- const g:AdministrationGateway={cookies:['rotated=session; HttpOnly'],currentUser:async()=>({isActive:options.active!==false}) as never,getPreview:async()=>null,authenticatedRpc:async<T>(name:string)=>{calls.push(name);return (name==='eco_list_supplier_reports'?[metadata]:options.missing?null:{...metadata,objectPath:options.objectPath??`${supplierId}/${id}/${sha256}.pdf`}) as T;}};
+ const g:AdministrationGateway={cookies:['rotated=session; HttpOnly'],currentUser:async()=>({isActive:options.active!==false}) as never,authenticatedRpc:async<T>(name:string)=>{calls.push(name);return (name==='eco_list_supplier_reports'?[metadata]:options.missing?null:{...metadata,objectPath:options.objectPath??`${supplierId}/${id}/${sha256}.pdf`}) as T;}};
  const storage={sign:async(path:string,fileName:string)=>{calls.push('sign:'+path+':'+fileName);return options.signed??config.supabaseUrl+`/storage/v1/object/sign/eco-supplier-reports/${supplierId}/${id}/${sha256}.pdf?token=short-lived`;}};
  return {g,storage,calls};
 }

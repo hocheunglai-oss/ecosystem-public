@@ -21,8 +21,7 @@ const manifest: PlatformBriefManifest = { prefix: 'versions/synthetic-v1', asset
 
 function fixture(user: AccessUser | null = admin) {
   const calls: string[] = [];
-  const gateway: PlatformBriefGateway = { cookies: [], currentUser: async () => { calls.push('user'); return user; },
-    getPreview: async () => { calls.push('preview'); return null; } };
+  const gateway: PlatformBriefGateway = { cookies: [], currentUser: async () => { calls.push('user'); return user; } };
   const storage: PlatformBriefStorage = { read: async (path, maximumBytes) => {
     calls.push('storage:' + path);
     const name = platformBriefAssetNames.find(item => path === manifest.prefix + '/' + item)!;
@@ -42,7 +41,7 @@ test('every document and asset requires a live administrator and returns exact p
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes[name]);
     assert.equal(response.headers.get('content-type')?.split(';')[0], platformBriefAssetTypes[name]);
     assert.equal(response.headers.get('content-length'), String(bytes[name].length));
-    assert.deepEqual(f.calls, ['user', 'preview', 'storage:' + manifest.prefix + '/' + name]);
+    assert.deepEqual(f.calls, ['user', 'storage:' + manifest.prefix + '/' + name]);
   }
 });
 
@@ -85,7 +84,7 @@ test('only the exact authenticated embedded document can be framed on the same o
   }
 });
 
-test('embedded unauthorised, preview, provider, method and integrity failures keep framing denied', async () => {
+test('embedded unauthorised, provider, method and integrity failures keep framing denied', async () => {
   for (const user of [null, { ...admin, isAdmin: false }, { ...admin, isActive: false }, { ...admin, activated: false }]) {
     const f = fixture(user), response = await f.run('?embed=1');
     assert.ok([401, 403].includes(response.status));
@@ -94,7 +93,7 @@ test('embedded unauthorised, preview, provider, method and integrity failures ke
     assert.ok(!f.calls.some(call => call.startsWith('storage:')));
   }
   const cases = [fixture(), fixture(), fixture(), fixture()];
-  cases[0].gateway.getPreview = async () => ({ role: 'admin', officeId: 'HK', officeName: 'HONG KONG', readOnly: true });
+  cases[0].gateway.currentUser = async () => ({ ...admin, isAdmin: false });
   cases[1].gateway.currentUser = async () => { throw new Error('Synthetic provider failure'); };
   cases[2].storage.read = async () => ({ bytes: Buffer.from('Changed private document'), contentType: 'text/html' });
   for (const [index, f] of cases.entries()) {
@@ -150,7 +149,6 @@ test('public generic sign-in JavaScript requires only its exact GET or HEAD quer
   for (const method of ['GET', 'HEAD']) {
     const f = fixture(null);
     f.gateway.currentUser = async () => { throw new Error('Must not read authentication for public script.'); };
-    f.gateway.getPreview = async () => { throw new Error('Must not read preview for public script.'); };
     const response = await f.run('?signin=1', method);
     assert.equal(response.status, 200); assert.equal(response.headers.get('content-type'), 'application/javascript; charset=utf-8');
     assert.equal(response.headers.get('content-length'), String(Buffer.byteLength(platformBriefSignInScript)));
@@ -175,18 +173,8 @@ test('inactive, unactivated, trader and manager identities cannot read the brief
   }
 });
 
-test('every VIEW AS role is forbidden, including administrator preview', async () => {
-  for (const role of ['admin', 'trader', 'manager', 'spc-trader', 'credit'] as const) {
-    const f = fixture(); f.gateway.getPreview = async () => ({ role, officeId: 'HK', officeName: 'HONG KONG', readOnly: true });
-    for (const name of platformBriefAssetNames) {
-      assert.equal((await f.run('?asset=' + encodeURIComponent(name))).status, 403);
-    }
-    assert.ok(!f.calls.some(call => call.startsWith('storage:')));
-  }
-});
-
-test('transient provider and preview failures fail closed without pretending the user signed out', async () => {
-  for (const method of ['currentUser', 'getPreview'] as const) {
+test('transient provider failures fail closed without pretending the user signed out', async () => {
+  for (const method of ['currentUser'] as const) {
     const f = fixture(); f.gateway[method] = async () => { throw new ApiError(503, 'private provider diagnostics'); };
     const response = await f.run();
     assert.equal(response.status, 503); assert.equal(response.headers.get('location'), null);
@@ -224,11 +212,11 @@ test('an unconfigured or malformed immutable manifest cannot read private storag
   for (const change of [{ size: 0 }, { size: -1 }, { size: 1.5 }, { size: platformBriefMaximumBytes + 1 },
     { sha256: '0'.repeat(64) }, { sha256: 'A'.repeat(64) }, { sha256: 'invalid' }, { contentType: 'application/xml' }]) {
     const f = fixture(), value = { ...manifest, assets: { ...manifest.assets, 'index.html': { ...manifest.assets['index.html'], ...change } } };
-    assert.equal((await f.run('', 'GET', value)).status, 503); assert.deepEqual(f.calls, ['user', 'preview']);
+    assert.equal((await f.run('', 'GET', value)).status, 503); assert.deepEqual(f.calls, ['user']);
   }
   for (const prefix of ['../private', 'versions/../../private', '/versions/synthetic-v1', 'versions/synthetic-v1?x=1', 'versions/synthetic-v1/']) {
     const f = fixture(); assert.equal((await f.run('', 'GET', { ...manifest, prefix })).status, 503);
-    assert.deepEqual(f.calls, ['user', 'preview']);
+    assert.deepEqual(f.calls, ['user']);
   }
 });
 

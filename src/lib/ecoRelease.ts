@@ -19,5 +19,5 @@ export function isBuyerCreditAction(action: Action, state: Pick<DemoState, 'cont
 }
 
 export function assertReleaseActionAvailable(action: Action, state: Pick<DemoState, 'contributions'>, user: AccessUser | null | undefined, developerMode: boolean): void {
-  if (isBuyerCreditAction(action, state) && !canUseBuyerCredit(user, null, developerMode)) throw new Error(ECO_2_RELEASE_NOTICE);
+  if (isBuyerCreditAction(action, state) && !canUseBuyerCredit(user, developerMode)) throw new Error(ECO_2_RELEASE_NOTICE);
 }

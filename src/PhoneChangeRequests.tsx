@@ -23,7 +23,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : 'Re
 /** A single authenticated feed serves Personal Details, Users & Access and the notification bell. */
 export function PhoneChangeRequestsProvider({ children }: { children: ReactNode }) {
   const access = useAccess();
-  const userId = access.realUser?.id;
+  const userId = access.user?.id;
   const [offices, setOffices] = useState<string[]>([]);
   const [requests, setRequests] = useState<PhoneChangeRequest[]>([]);
   const [loading, setLoading] = useState(false);
@@ -65,7 +65,7 @@ export function PhoneChangeRequestsProvider({ children }: { children: ReactNode 
   }, [userId, refresh]);
 
   async function mutate(path: string, body: unknown): Promise<PhoneChangeRequest> {
-    if (!userId || access.preview) throw new Error('Return to your account to make changes.');
+    if (!userId) throw new Error('Sign in to make changes.');
     if (inFlight.current) throw new Error('Wait for the current request to finish.');
     inFlight.current = true; ++generation.current; setBusy(true);
     try {
@@ -85,7 +85,7 @@ export function PhoneChangeRequestsProvider({ children }: { children: ReactNode 
     }
   }
 
-  const pendingRequests = access.user?.isAdmin && !access.preview
+  const pendingRequests = access.user?.isAdmin
     ? requests.filter(request => request.status === 'pending').sort((a, b) => a.requestedAt.localeCompare(b.requestedAt)) : [];
   return <Context.Provider value={{ requests, pendingRequests, pendingCount: pendingRequests.length, loading, error, busy, refresh,
     offices, submitDetail: (requestId, field, value) => mutate('profile-requests', { requestId, field, value }),
@@ -113,7 +113,7 @@ export function PhoneChangeRequestQueue({ compact = false, disabled = false, onR
   const { pendingRequests, loading, error, busy, reviewRequest, refresh } = usePhoneChangeRequests();
   const [reviewError, setReviewError] = useState('');
   const [notice, setNotice] = useState('');
-  if (!access.user?.isAdmin || access.preview) return null;
+  if (!access.user?.isAdmin) return null;
   const target = pendingRequests.find(request => request.id === reviewId);
   const list = target ? [target, ...pendingRequests.filter(request => request !== target)] : pendingRequests;
   if (!reviewId && !pendingRequests.length && !error && !reviewError && !notice && !loading) return null;

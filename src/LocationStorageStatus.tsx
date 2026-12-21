@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { useDemo } from './store';
-import { useAccess } from './auth';
 import { locationImportAssessment } from './lib/useSharedLocationKnowledge';
 import { Modal } from './ui';
 import { KnowledgeComparison } from './KnowledgeEditor';
@@ -9,7 +8,6 @@ import './location-storage.css';
 
 export default function LocationStorageStatus() {
   const { locations } = useDemo();
-  const { preview } = useAccess();
   const { developerMode } = useTestWorkspace();
   const [review, setReview] = useState(false);
   const assessment = useMemo(() => locationImportAssessment(locations.data?.snapshot, locations.migration), [locations.data, locations.migration]);
@@ -25,9 +23,9 @@ export default function LocationStorageStatus() {
     </div>}
     {locations.pending && <div className="notice location-storage-status" role="status">
       <span>SAVE AWAITING CONFIRMATION</span>
-      <button type="button" className="button secondary" disabled={locations.busy || Boolean(preview)} onClick={() => void locations.retry()}>RETRY SAVE</button>
+      <button type="button" className="button secondary" disabled={locations.busy} onClick={() => void locations.retry()}>RETRY SAVE</button>
     </div>}
-    {migration && !preview && <div className="notice location-storage-status">
+    {migration && <div className="notice location-storage-status">
       <span>{locations.canImport ? 'BROWSER DATA AVAILABLE TO IMPORT' : 'BROWSER DATA RETAINED — ADMINISTRATOR IMPORT REQUIRED'}</span>
       {locations.canImport && <button type="button" className="button secondary" disabled={!locations.ready || locations.busy} onClick={() => setReview(true)}>REVIEW IMPORT</button>}
     </div>}
@@ -50,7 +48,7 @@ export default function LocationStorageStatus() {
         <p>{migration.knowledgeHistory.length} HISTORY ENTRIES{developerMode && <> · {migration.contributions.length} HISTORICAL CONTRIBUTIONS</>}</p>
         {locations.error && <p className="notice rose" role="alert">{locations.error}</p>}
         <div className="modal-actions"><button type="button" className="button secondary" disabled={locations.busy} onClick={() => setReview(false)}>CLOSE</button>
-          <button type="button" className="button secondary" disabled={Boolean(assessment.error) || conflicts.length > 0 || locations.busy || locations.pending || Boolean(preview)} onClick={async () => { if (await locations.importLegacy()) setReview(false); }}>IMPORT</button>
+          <button type="button" className="button secondary" disabled={Boolean(assessment.error) || conflicts.length > 0 || locations.busy || locations.pending} onClick={async () => { if (await locations.importLegacy()) setReview(false); }}>IMPORT</button>
         </div>
       </div>
     </Modal>}

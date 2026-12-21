@@ -63,7 +63,7 @@ for (const [engine, type] of [
           return route.fulfill({
             json:
               path === "session"
-                ? { user, preview: null }
+                ? { user }
                 : path === "users"
                   ? {
                       users: [user],

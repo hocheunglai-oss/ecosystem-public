@@ -22,12 +22,12 @@ async function fixture(context) {
     return route.fulfill({ status: 404, json: { message: 'Unconfigured isolated fixture.' } });
   });
   await installEmptyLiveInbox(context);
-  await installSharedLocations(context, { user: () => state.user, preview: () => state.preview });
+  await installSharedLocations(context, { user: () => state.user });
   await context.route('**/api/access/**', route => {
     assert.equal(route.request().method(), 'GET');
     const path = new URL(route.request().url()).pathname.split('/api/access/')[1];
     if (!state.user) return route.fulfill({ status: 401, json: { message: 'Sign in required.' } });
-    return route.fulfill({ status: path === 'session' ? 200 : 403, json: path === 'session' ? { user: state.user, preview: null } : { message: 'Read only.' } });
+    return route.fulfill({ status: path === 'session' ? 200 : 403, json: path === 'session' ? { user: state.user } : { message: 'Read only.' } });
   });
   await context.route('**/api/profile-tabs/**', route => {
     assert.equal(route.request().method(), 'GET');

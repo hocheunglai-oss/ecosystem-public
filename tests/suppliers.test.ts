@@ -9,7 +9,7 @@ const id='11111111-1111-4111-8111-111111111111';
 const input=()=>({requestId:id,id,revision:1,info:{paymentTerms:'30 days',qualityClaimBar:'30 days',supplierTrader:'Otto',availableGrade:'VLSFO',foBdn:'',goBdn:''},contacts:[],barges:[]});
 const config={origin:'https://eco.fcuno.com',deploymentOrigin:'https://eco-test.vercel.app'} as AuthConfig;
 const request=(path:string,value?:unknown,origin=config.origin)=>new Request(config.origin+path,{method:value===undefined?'GET':'POST',headers:{origin,'x-eco-request':'1','content-type':'application/json'},body:value===undefined?undefined:JSON.stringify(value)});
-function gateway(options:{signedIn?:boolean;preview?:boolean;authorized?:boolean;spc?:boolean;active?:boolean}={}){const calls:{name:string;args:unknown}[]=[];const g:AdministrationGateway={cookies:['renewed=cookie'],currentUser:async()=>options.signedIn===false?null:{id,isActive:options.active!==false,isAdmin:options.authorized!==false,isSpcTrader:options.spc===true} as never,getPreview:async()=>options.preview?{role:'trader'} as never:null,authenticatedRpc:async<T>(name:string,args?:unknown)=>{calls.push({name,args});return {id} as T;}};return {g,calls};}
+function gateway(options:{signedIn?:boolean;preview?:boolean;authorized?:boolean;spc?:boolean;active?:boolean}={}){const calls:{name:string;args:unknown}[]=[];const g:AdministrationGateway={cookies:['renewed=cookie'],currentUser:async()=>options.signedIn===false?null:{id,isActive:options.active!==false,isAdmin:options.authorized!==false,isSpcTrader:options.spc===true} as never,authenticatedRpc:async<T>(name:string,args?:unknown)=>{calls.push({name,args});return {id} as T;}};return {g,calls};}
 test('supplier validation rejects forged identity/provenance, duplicates and pagination bypass',()=>{
  assert.equal(supplierUpdate(input()).info.paymentTerms,'30 days');
  assert.equal(supplierUpdate({...input(),contacts:[{id:'unnamed',role:'general',name:'',phone:'+6590000000',email:'',sourceId:''}]}).contacts[0].name,'');
@@ -19,7 +19,7 @@ test('supplier validation rejects forged identity/provenance, duplicates and pag
  assert.equal(supplierDetailId(new URL('https://example.test/?id=spc-legacy')),'spc-legacy');assert.throws(()=>supplierDetailId(new URL('https://example.test/?id=a&id=b')));
 });
 test('supplier API requires live authentication, same origin and writable real view',async()=>{
- for(const [options,req,status] of [[{signedIn:false},request('/api/suppliers/list'),401],[{active:false},request('/api/suppliers/list'),401],[{authorized:false},request('/api/suppliers/update',input()),403],[{preview:true},request('/api/suppliers/update',input()),403],[{},request('/api/suppliers/update',input(),'https://attacker.test'),403]] as const){const {g,calls}=gateway(options);assert.equal((await handleSuppliers(req,config,g)).status,status);assert.equal(calls.length,'authorized' in options&&options.authorized===false?1:0);}
+ for(const [options,req,status] of [[{signedIn:false},request('/api/suppliers/list'),401],[{active:false},request('/api/suppliers/list'),401],[{authorized:false},request('/api/suppliers/update',input()),403],[{},request('/api/suppliers/update',input(),'https://attacker.test'),403]] as const){const {g,calls}=gateway(options);assert.equal((await handleSuppliers(req,config,g)).status,status);assert.equal(calls.length,'authorized' in options&&options.authorized===false?1:0);}
 });
 test('supplier closure accepts explicit booleans and directory filtering reaches the database',async()=>{
  const create={requestId:id,legalName:'Example Supplier',shortName:'EXAMPLE',countryCode:'SG',countryName:'Singapore',portName:'Singapore',background:'',info:input().info,contacts:[],barges:[]};
@@ -41,7 +41,7 @@ test('supplier routes forward only validated DTOs, preserve no-store/cookies and
  }
 });
 test('PIC options permit authenticated read-only selection without granting user-administration access',async()=>{
- for(const options of [{authorized:false},{authorized:false,spc:true},{preview:true}]){
+ for(const options of [{authorized:false},{authorized:false,spc:true}]){
   const {g,calls}=gateway(options);const r=await handleSuppliers(request('/api/suppliers/pic-options'),config,g);
   assert.equal(r.status,200);assert.deepEqual(calls,[{name:'eco_supplier_pic_options',args:undefined}]);
  }

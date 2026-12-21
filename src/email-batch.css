@@ -39,7 +39,9 @@
 .email-batch-summary input { flex: 0 1 200px; font-weight: 700; }
 :root .email-batch-line input[aria-invalid="true"] { border-color: var(--ui-danger); }
 .email-batch-status label[for] { cursor: text; }
-.email-batch-status button { width: 100%; padding-inline: 6px; }
+.email-batch-status .button { width: 100%; padding-inline: 6px; white-space: normal; overflow-wrap: anywhere; }
+.email-batch-status:has(.icon-button) { grid-column: 1 / -1; justify-content: flex-end; }
+.email-batch-status:has(.icon-button) .button { width: auto; }
 .email-batch-foot { justify-content: flex-end; }
 .email-batch .icon-button { flex-shrink: 0; }
 .email-batch-foot span { flex: 1 1 180px; }

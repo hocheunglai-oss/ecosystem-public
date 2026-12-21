@@ -39,15 +39,15 @@ for (const engine of ['chromium', 'webkit']) {
       if (process.env.ECO_TEST_THEME && theme !== process.env.ECO_TEST_THEME) continue;
       const context = await browser.newContext({viewport:{width,height},isMobile:width<850,hasTouch:width<850,reducedMotion:'reduce'});
       await installStagingCookies(context, base);
-      let user = {...administrator}, preview = null, writes = [];
+      let user = {...administrator}, writes = [];
       await installEmptyLiveInbox(context);
-      await installSharedLocations(context,{user:()=>user,preview:()=>preview,now:()=>now.toISOString()});
-      await installSharedAttachments(context,{user:()=>user,preview:()=>preview});
+      await installSharedLocations(context,{user:()=>user,now:()=>now.toISOString()});
+      await installSharedAttachments(context,{user:()=>user});
       await context.route('**/api/admin/**',route=>{if(route.request().method()!=='GET')writes.push(route.request().url());return route.fulfill({json:{count:0,previousCount:0,items:[],periodStart:'2026-10-07T16:00:00Z',periodEnd:'2026-10-14T16:00:00Z',source:'shared-feedback',timeZone:'Asia/Hong_Kong'}});});
       await context.route('**/api/access/**', route => {
         const path = new URL(route.request().url()).pathname.replace('/api/access/','');
         const reply = (json,status=200) => route.fulfill({json,status});
-        if (path === 'session') return reply({user,effectiveUser:user,preview});
+        if (path === 'session') return reply({user});
         if (path === 'phone-requests' && route.request().method() === 'GET') return reply({requests:[]});
         if (path === 'users' && route.request().method() === 'GET') return reply({users:[user],offices:[{id:'HONG KONG',name:'HONG KONG'},{id:'CREDIT',name:'CREDIT'}]});
         writes.push(path); return reply({message:'Unexpected access request'},403);
@@ -159,23 +159,19 @@ for (const engine of ['chromium', 'webkit']) {
         await page.reload({waitUntil:'networkidle'});
         await page.locator('.hud-resource-activity').click();
         await expect(page.getByRole('combobox',{name:'Contribution appearance preview'})).toHaveCount(0);
-        await expect(page.getByRole('button',{name:'View as',exact:true})).toBeVisible();
+        await expect(page.getByRole('button',{name:'View as',exact:true})).toHaveCount(0);
         // A normal user cannot see the appearance controls either.
         user={...administrator,email:'Other.User@example.com',displayName:'OTHER USER',isAdmin:false,capabilities:{appearancePreview:false,testWorkspace:false}};
         await page.reload({waitUntil:'networkidle'});
         await page.locator('.hud-resource-activity').click();
         await expect(page.getByRole('combobox',{name:'Contribution appearance preview'})).toHaveCount(0);
         await checkFit();
-        // Both actual CREDIT members and the effective CREDIT role preview omit it.
+        // Credit office members do not see contribution status.
         user={...user,officeId:'CREDIT',officeName:'CREDIT'};
         await page.reload({waitUntil:'networkidle'});
         await expect(page.locator('[data-trader-hud]')).toBeVisible();
         await expect(page.locator('.hud-resource-activity')).toHaveCount(0);
         await expect(page.locator('#hud-contribution-activity')).toHaveCount(0);
-        user={...administrator}; preview={role:'credit',officeId:'CREDIT',officeName:'CREDIT',readOnly:true};
-        await page.reload({waitUntil:'networkidle'});
-        await expect(page.locator('[data-trader-hud]')).toBeVisible();
-        await expect(page.locator('.hud-resource-activity')).toHaveCount(0);
         await shot('credit');
         assert.deepEqual(errors,[]); assert.deepEqual(writes,[]);assert.deepEqual(sharedLocations(page).requests,[],'Tier appearance and navigation never publish shared location records');
         reports.push({engine,width,height,theme,passed:true});

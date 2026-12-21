@@ -1,27 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canUseBuyerCredit, ECO_2_RELEASE_NOTICE, isBuyerCreditWorkspace, isBuyerCreditModal } from '../shared/ecoRelease';
-import { projectPreviewUser } from '../shared/rolePreview';
-import type { AccessUser, RolePreview, PreviewRole } from '../shared/access';
+import type { AccessUser } from '../shared/access';
 import { createSeedState } from '../src/lib/seed';
 import { globalSearchRecords, queryGlobalSearch } from '../src/lib/globalSearch';
 import { actorFromAccess } from '../src/lib/accessActor';
 const admin: AccessUser = { id: 'release-admin', email: 'release@example.test', displayName: 'ADMIN', officeId: 'HONG KONG', officeName: 'HONG KONG', isAdmin: true, isManager: false, isSpcTrader: true, isActive: true, activated: true, passwordChangeSuggested: false, revision: 1, capabilities: { appearancePreview: false, testWorkspace: true } };
-const preview = (role: PreviewRole): RolePreview => ({ role, officeId: role === 'credit' ? 'CREDIT' : 'HONG KONG', officeName: role === 'credit' ? 'CREDIT' : 'HONG KONG', readOnly: true });
+const ordinary = (role: string) => ({ ...admin, capabilities: undefined,
+  isAdmin: role === 'admin', isSpcTrader: role === 'spc-trader', isManager: role === 'manager',
+  officeId: role === 'credit' ? 'CREDIT' : 'HONG KONG' });
 
 test('buyer and credit availability requires the staging administrator in developer mode', () => {
   assert.equal(ECO_2_RELEASE_NOTICE, 'COMING IN ECO 2.0');
   assert.equal(canUseBuyerCredit(admin), false);
-  assert.equal(canUseBuyerCredit(admin, null, true), true);
-  assert.equal(canUseBuyerCredit({ ...admin, capabilities: undefined }, null, true), false);
+  assert.equal(canUseBuyerCredit(admin, true), true);
+  assert.equal(canUseBuyerCredit({ ...admin, capabilities: undefined }, true), false);
   for (const role of ['admin', 'trader', 'spc-trader', 'manager', 'credit'] as const) {
-    const selected = preview(role), effective = projectPreviewUser(admin, selected);
-    assert.equal(canUseBuyerCredit(effective, selected, true), false, role);
-    assert.equal(canUseBuyerCredit(admin, selected, true), false, `real administrator cannot bypass ${role} preview`);
+    const effective = ordinary(role);
+    assert.equal(canUseBuyerCredit(effective, true), false, role);
     assert.equal(canUseBuyerCredit(effective), false, `ordinary ${role} account`);
   }
-  assert.equal(canUseBuyerCredit({ ...admin, isActive: false }, null, true), false);
-  assert.equal(canUseBuyerCredit({ ...admin, activated: false }, null, true), false);
+  assert.equal(canUseBuyerCredit({ ...admin, isActive: false }, true), false);
+  assert.equal(canUseBuyerCredit({ ...admin, activated: false }, true), false);
   assert.equal(canUseBuyerCredit(null), false);
 });
 
@@ -35,14 +35,14 @@ test('workspace and contextual modal entry points share the buyer/credit release
 test('non-admin search cannot expose buyer directory results; operational records remain searchable', () => {
   const state = createSeedState();
   for (const role of ['trader', 'spc-trader', 'manager', 'credit'] as const) {
-    const selected = preview(role), user = projectPreviewUser(admin, selected), actor = actorFromAccess(user);
-    const records = globalSearchRecords(state, actor, [], [], canUseBuyerCredit(user, selected));
+    const user = ordinary(role), actor = actorFromAccess(user);
+    const records = globalSearchRecords(state, actor, [], [], canUseBuyerCredit(user));
     assert.equal(records.some(item => item.category === 'Buyer' || item.workspace === 'counterparties'), false);
     assert.equal(queryGlobalSearch(records, 'ECO20001').length, 0);
     assert.equal(queryGlobalSearch(records, 'sgsin')[0]?.context?.portId, 'port-singapore');
     assert.equal(queryGlobalSearch(records, 'jptyo').length, 0);
   }
-  const adminResults = globalSearchRecords(state, actorFromAccess(admin), [], [], canUseBuyerCredit(admin, null, true));
+  const adminResults = globalSearchRecords(state, actorFromAccess(admin), [], [], canUseBuyerCredit(admin, true));
   assert.equal(queryGlobalSearch(adminResults, 'ECO20001')[0].category, 'Buyer');
   assert.equal(globalSearchRecords(state, actorFromAccess(admin), []).some(item => item.category === 'Buyer'), false, 'search fails closed unless release access is supplied');
 });

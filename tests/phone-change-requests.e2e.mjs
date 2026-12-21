@@ -16,7 +16,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       await context.route('**/api/access/**', async route => {
         const path = new URL(route.request().url()).pathname.replace('/api/access/', '');
         const reply = (json, status = 200) => route.fulfill({ json, status });
-        if (path === 'session') return reply({ user, effectiveUser: user, preview: null });
+        if (path === 'session') return reply({ user });
         if (path === 'users' && route.request().method() === 'GET') return reply({ users: [user], offices: [{ id: 'HONG KONG', name: 'HONG KONG' }] });
         if (path === 'phone-requests' && route.request().method() === 'GET') return reply({ requests });
         if (path === 'phone-requests') {

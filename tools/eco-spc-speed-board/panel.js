@@ -429,7 +429,7 @@ function batchHeader(members) {
   header.dataset.new = String(members.some(item => !prefs.seen.includes(item.id)));
   header.dataset.amended = String(!!amendments.length);
   header.dataset.selected = String(count === members.length);
-  const toggle = button(shown ? '▾' : '▸', () => {
+  const toggle = button(shown ? '−' : '+', () => {
     if (shown) expanded.delete(id);
     else expanded.add(id);
     renderFeed();

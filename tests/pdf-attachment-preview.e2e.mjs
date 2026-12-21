@@ -50,7 +50,7 @@ async function fixture(context, theme) {
   await context.route('**/api/access/**', route => {
     const path = new URL(route.request().url()).pathname.split('/api/access/')[1];
     if (!state.user) return route.fulfill({ status: 401, json: { message: 'Sign in required.' } });
-    return route.fulfill({ json: path === 'session' ? { user: state.user, preview: null } : path === 'users' ? { users: [state.user], offices: [] } : { requests: [] } });
+    return route.fulfill({ json: path === 'session' ? { user: state.user } : path === 'users' ? { users: [state.user], offices: [] } : { requests: [] } });
   });
   await context.route('**/api/admin/**', route => route.fulfill({ json: { items: [], count: 0, source: 'shared-feedback' } }));
   await context.route('**/api/enquiries/test-policy', route => route.fulfill({ json: { enabled: false } }));

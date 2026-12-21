@@ -86,7 +86,7 @@ function dependencies(configure: PlatformBriefDependencies['configure'] = () => 
   return { configure, manifest,
     gateway: () => ({ cookies: ['eco-auth=synthetic; HttpOnly; Secure; Path=/', 'eco-refresh=synthetic; HttpOnly; Secure; Path=/'],
       currentUser: async () => ({ id: '10000000-0000-4000-8000-000000000001', email: 'admin@example.test', displayName: 'SYNTHETIC ADMIN',
-        officeId: 'HK', officeName: 'HONG KONG', isAdmin: true, isActive: true, activated: true, isManager: false, isSpcTrader: false, passwordChangeSuggested: false, revision: 1 }), getPreview: async () => null }),
+        officeId: 'HK', officeName: 'HONG KONG', isAdmin: true, isActive: true, activated: true, isManager: false, isSpcTrader: false, passwordChangeSuggested: false, revision: 1 }) }),
     storage: () => ({ read: async () => ({ bytes: png, contentType: 'image/png' }) }),
   };
 }

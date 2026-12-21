@@ -4,7 +4,7 @@ Three or more open enquiries from one ECO email share a collapsed row. Use the t
 
 SPC Traders can open **Speed Board for Chrome** under **Settings → Personal Details**. For a ZIP download, extract it to a permanent folder, then open `chrome://extensions`, enable Developer mode, and choose **Load unpacked**. Select the folder containing `manifest.json`. For an unpacked update, replace the files in the existing folder and choose **Reload** on the extension card so Chrome retains the saved shortcuts and templates.
 
-Developers can package with `node scripts/package-spc-speed-board.mjs <new-folder>`. Keep WhatsApp Web and a signed-in LIVE ECO tab in the trader’s Chrome profile. Refresh both tabs after reloading an unpacked extension. ECO checks the real administrator or SPC trader permission on every read. VIEW AS and TEST cannot use the board.
+Developers can package with `node scripts/package-spc-speed-board.mjs <new-folder>`. Keep WhatsApp Web and a signed-in LIVE ECO tab in the trader’s Chrome profile. Refresh both tabs after reloading an unpacked extension. ECO checks the real administrator or SPC trader permission on every read. TEST cannot use the board.
 
 ## Moving to the Chrome Web Store
 

@@ -12,7 +12,7 @@ const config={origin:'https://eco.fcuno.com'} as AuthConfig;
 const info={paymentTerms:'30',qualityClaimBar:'30',supplierTrader:'',availableGrade:'',foBdn:'',goBdn:''};
 const input={requestId:id,legalName:'Tokyo Supplier',shortName:'TOKYO',countryCode:'JP',countryName:'Japan',portName:'Tokyo',portId:'port-tokyo',info,background:'',contacts:[],barges:[]};
 const request=(path:string,body:unknown)=>new Request(config.origin+path,{method:'POST',headers:{origin:config.origin,'x-eco-request':'1','content-type':'application/json'},body:JSON.stringify(body)});
-function gateway(countryCode:string|null){const calls:string[]=[];const g:AdministrationGateway={cookies:[],currentUser:async()=>({id,isActive:true,isAdmin:false,isSpcTrader:false} as never),getPreview:async()=>null,authenticatedRpc:async<T>(name:string)=>{calls.push(name);return (name==='eco_supplier_detail'?(countryCode?{countryCode}:null):{id}) as T;}};return {g,calls};}
+function gateway(countryCode:string|null){const calls:string[]=[];const g:AdministrationGateway={cookies:[],currentUser:async()=>({id,isActive:true,isAdmin:false,isSpcTrader:false} as never),authenticatedRpc:async<T>(name:string)=>{calls.push(name);return (name==='eco_supplier_detail'?(countryCode?{countryCode}:null):{id}) as T;}};return {g,calls};}
 test('port resolution uses exact reference identity and country, never display name',()=>{
  assert.equal(supplierPortForLocation({id:'imported-sg',code:'SG SIN',country:'Singapore'})?.id,'port-singapore');
  assert.equal(supplierPortForLocation({id:'port-chiba',code:'',country:'Japan'})?.id,'port-chiba');

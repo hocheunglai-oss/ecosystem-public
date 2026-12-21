@@ -1,5 +1,4 @@
-import { projectPreviewUser, previewRoles } from '../../shared/rolePreview.ts';
-import { profileFields, spcSpeedBoardInstallPath, type PreviewRole } from '../../shared/access.ts';
+import { profileFields, spcSpeedBoardInstallPath } from '../../shared/access.ts';
 import type { AuthConfig } from './config.ts';
 import type { AuthGateway } from './gateway.ts';
 import { accountPrivacyNotice } from './privacy.ts';
@@ -36,13 +35,9 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
       if (!body || Array.isArray(body) || typeof body !== 'object') throw new ApiError(400, 'Invalid request.');
     }
     const historyQuery = path === '/api/access/fixture-history' && request.method === 'GET' ? fixtureHistoryQuery(url) : null;
-    // Read incoming identity/preview before any route can replace its cookie.
+    // Read incoming identity before any route can replace its cookie.
     const replacingSession = path === '/api/access/login' || path === '/api/access/activate';
     const incoming = replacingSession && !request.headers.get('cookie') ? null : await gateway.currentUser();
-    const preview = incoming ? await gateway.getPreview() : null;
-    if (preview && request.method === 'POST' && !['/api/access/preview', '/api/access/preview/end', '/api/access/logout'].includes(path)) {
-      throw new ApiError(403, 'Preview is read only.');
-    }
     if (path === '/api/access/login' && request.method === 'POST') {
       if (incoming) throw new ApiError(409, 'Sign out before signing in to another account.');
       const address = email(body.email), secret = password(body.password);
@@ -61,14 +56,14 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
       return response({ user });
     }
     const user = incoming;
-    if (path === '/api/access/session' && request.method === 'GET') return response(user ? { user, effectiveUser: projectPreviewUser(user, preview), preview } : {user:null}, user ? 200 : 401);
+    if (path === '/api/access/session' && request.method === 'GET') return response({ user }, user ? 200 : 401);
     if (path === '/api/access/logout' && request.method === 'POST') {
       await gateway.signOut(); return response({ user: null });
     }
     if (!user) throw new ApiError(401, 'Sign in required.');
     if (path === '/api/access/fixture-history') {
       if (!historyQuery) throw new ApiError(405, 'Method not allowed.');
-      if (preview || request.headers.get('x-eco-data-mode') !== 'live' || request.headers.get('sec-fetch-site') === 'cross-site') {
+      if (request.headers.get('x-eco-data-mode') !== 'live' || request.headers.get('sec-fetch-site') === 'cross-site') {
         throw new ApiError(403, 'Access denied.');
       }
       if (historyQuery.deleted && !user.isAdmin) throw new ApiError(403, 'Access denied.');
@@ -76,7 +71,7 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
     }
     if (path === '/api/access/port-fixtures') {
       if (request.method !== 'GET') throw new ApiError(405, 'Method not allowed.');
-      if (preview || request.headers.get('x-eco-data-mode') !== 'live' || request.headers.get('sec-fetch-site') === 'cross-site') {
+      if (request.headers.get('x-eco-data-mode') !== 'live' || request.headers.get('sec-fetch-site') === 'cross-site') {
         throw new ApiError(403, 'Access denied.');
       }
       const query = portFixtureQuery(url);
@@ -85,7 +80,7 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
     }
     if (path === spcSpeedBoardInstallPath) {
       if (request.method !== 'GET') throw new ApiError(405, 'Method not allowed.');
-      if (preview || !user.isActive || !user.isSpcTrader || request.headers.get('sec-fetch-site') === 'cross-site') {
+      if (!user.isActive || !user.isSpcTrader || request.headers.get('sec-fetch-site') === 'cross-site') {
         throw new ApiError(403, 'Access denied.');
       }
       if (url.search && url.search !== '?status=1') throw new ApiError(400, 'Invalid Speed Board request.');
@@ -93,21 +88,6 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
       return await speedBoardInstall(config, responseHeaders(), Boolean(url.search));
     }
     if (path === '/api/access/privacy' && request.method === 'GET') return response(accountPrivacyNotice);
-    if (path === '/api/access/preview/end' && request.method === 'POST') {
-      await gateway.setPreview(null);
-      return response({user, effectiveUser:user, preview:null});
-    }
-    if (path === '/api/access/preview/options' && request.method === 'GET') {
-      if (!user.isAdmin) throw new ApiError(403, 'Access denied.');
-      return response(await gateway.previewOptions());
-    }
-    if (path === '/api/access/preview' && request.method === 'POST') {
-      if (!user.isAdmin) throw new ApiError(403, 'Access denied.');
-      if (!previewRoles.includes(body.role as PreviewRole) || typeof body.officeId !== 'string' || !body.officeId || body.officeId.length>80 ||
-          Object.keys(body).some(key => !['role','officeId'].includes(key)) || (body.role==='credit' && body.officeId!=='CREDIT')) throw new ApiError(400,'Invalid preview.');
-      const next = await gateway.setPreview({role:body.role as PreviewRole, officeId:body.officeId});
-      return response({user, effectiveUser:projectPreviewUser(user,next), preview:next});
-    }
     if (path === '/api/access/password-prompt' && request.method === 'POST') {
       await gateway.dismissPasswordPrompt();
       const refreshed = await gateway.currentUser();
@@ -135,7 +115,7 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
     if (path === '/api/access/phone-requests' && request.method === 'POST') {
       return response({ request: await gateway.requestPhoneChange(phoneChange(body)) });
     }
-    if (!projectPreviewUser(user,preview).isAdmin) throw new ApiError(403, 'Access denied.');
+    if (!user.isAdmin) throw new ApiError(403, 'Access denied.');
     if (path === '/api/access/phone-requests/review' && request.method === 'POST') {
       return response({ request: await gateway.reviewPhoneChange(phoneChangeReview(body)) });
     }

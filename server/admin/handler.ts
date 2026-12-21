@@ -1,11 +1,10 @@
 import type { AdminPage, AuditItem } from '../../shared/admin.ts';
 import { auditDescription } from './auditDescription.ts';
-import { projectPreviewUser } from '../../shared/rolePreview.ts';
 import type { AuthConfig } from '../auth/config.ts';
 import type { AuthGateway } from '../auth/gateway.ts';
 import { ApiError } from '../auth/validation.ts';
 import { feedbackCreate, feedbackDelete, feedbackTriage, importBegin, importTransition, importRetry, listQuery } from './validation.ts';
-export interface AdministrationGateway extends Pick<AuthGateway, 'cookies' | 'currentUser' | 'getPreview'> {
+export interface AdministrationGateway extends Pick<AuthGateway, 'cookies' | 'currentUser'> {
   authenticatedRpc<T>(name: string, args?: Record<string, unknown>): Promise<T>;
 }
 export interface AdministrationServices { health(gateway: AdministrationGateway): Promise<unknown>; system(gateway: AdministrationGateway): Promise<unknown> }
@@ -24,9 +23,7 @@ export async function handleAdministration(request: Request, config: AuthConfig,
       if(!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400,'Invalid request.');
     }
     const user = await gateway.currentUser(); if(!user) throw new ApiError(401,'Sign in required.');
-    const preview = await gateway.getPreview();
-    if(preview && request.method === 'POST') throw new ApiError(403,'Preview is read only.');
-    const isAdmin = projectPreviewUser(user,preview).isAdmin;
+    const isAdmin = user.isAdmin;
     const call = <T>(name: string, args?: Record<string,unknown>) => gateway.authenticatedRpc<T>(name,args);
     if(path === '/api/admin/feedback/contributions' && request.method === 'GET') {
       const period = url.searchParams.get('period') ?? '7d';

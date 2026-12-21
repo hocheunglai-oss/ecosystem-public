@@ -4,7 +4,7 @@ import { accessRequest, useAccess } from './auth';
 import './privacy.css';
 
 export default function PrivacyDetails() {
-  const { realUser } = useAccess();
+  const { user: realUser } = useAccess();
   return realUser ? <AccountPrivacy key={realUser.id} /> : null;
 }
 

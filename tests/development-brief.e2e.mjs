@@ -132,12 +132,17 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
         await expect(pictures).toHaveCount(3);
         await expect(articles.first().locator('a[download]')).toHaveCount(3);
         await shot('latest');
-        for (const picture of await pictures.all()) {
+        const sizes = [[3200, 1800], [3200, 1800], [4320, 2278]];
+        for (const [index, picture] of (await pictures.all()).entries()) {
+          const [width, height] = sizes[index];
+          await expect(picture.locator('img')).toHaveAttribute('width', String(width));
+          await expect(picture.locator('img')).toHaveAttribute('height', String(height));
           await picture.click();
           const image = frame.locator('#image-dialog-image');
           await expect(image).toBeVisible();
-          await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBe(3200);
+          await expect.poll(() => image.evaluate(img => [img.naturalWidth, img.naturalHeight])).toEqual(sizes[index]);
           await expect(image).toHaveAttribute('src', await picture.evaluate(link => link.href));
+          await shot('illustration-' + index);
           await frame.locator('#image-dialog-close').press('Escape');
           await expect(frame.locator('#image-dialog')).toBeHidden();
           await expect(picture).toBeFocused();

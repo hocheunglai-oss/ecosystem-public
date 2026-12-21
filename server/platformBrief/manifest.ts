@@ -23,22 +23,22 @@ export function platformBriefContentType(name: string): string | null {
 
 // Immutable files are stored privately; each authenticated response verifies these pins.
 export const platformBriefManifest = Object.freeze({
-  prefix: 'versions/20261223-98a62f44c4646628c4e8',
+  prefix: 'versions/20261223-40e87cb8694d39157d1c',
   assets: Object.freeze({
   "index.html": {
     "contentType": "text/html",
-    "size": 17562,
-    "sha256": "35fa55c4cf55106f6897a609cfbb1ecaf0fba4dc4369c1b0dafc21f6807e677a"
+    "size": 16767,
+    "sha256": "faa1b0880957ca4e0343042d10053d4affedba87a8147d814101735e3a7ddea8"
   },
   "brief.css": {
     "contentType": "text/css",
-    "size": 40091,
-    "sha256": "d275f3f5e232688371c03b3ce73c27490720b4be923d3ab2f0f3811c346bee9c"
+    "size": 40196,
+    "sha256": "de27aea7e4cccb82d637ad8a8a6eae3e43f713366b42ecf5c97f5692a786057a"
   },
   "brief.js": {
     "contentType": "application/javascript",
-    "size": 4142,
-    "sha256": "98abaf7095312efa2d6b56a5adbd16c0cee5708ee1f2ab25a996fff6de765436"
+    "size": 4149,
+    "sha256": "bccc0e58265adf7303b46b0301973d30b779b0f6af1a3da049c7b3bc0a7e73e8"
   },
   "assets/home.png": {
     "contentType": "image/png",
@@ -107,18 +107,18 @@ export const platformBriefManifest = Object.freeze({
   },
   "assets/access-overview.png": {
     "contentType": "image/png",
-    "size": 164793,
-    "sha256": "5875f640bb3f444008f968bb2ffeb89cc9d662c97a43fabf3ebd49c5766ef0f2"
+    "size": 220090,
+    "sha256": "2fda32bcf5af124fdb117c5b5ccbf003796c3eadb936179df3d32723174661f0"
   },
   "assets/enquiry-routes.png": {
     "contentType": "image/png",
-    "size": 213564,
-    "sha256": "6ccceaaffb2388efbe548fae5daa35d9b01b70fc43a9c96d0a5740514588a1d9"
+    "size": 298172,
+    "sha256": "2ddaff6c61a33c8b76c57434a205cea59f70aa8da719920050ff1e96da00bddf"
   },
   "assets/credit-example.png": {
     "contentType": "image/png",
-    "size": 541014,
-    "sha256": "77eae1f23c77c2584f5c798751ebbf289ddcc72d8d48bf9291922a1a1b17e6ea"
+    "size": 656372,
+    "sha256": "179cd101a51d998265338860cd23730225c48e73def0f285b6d9e0d091578adb"
   }
 }),
 }) satisfies PlatformBriefManifest;

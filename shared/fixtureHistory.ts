@@ -81,7 +81,7 @@ export interface FixtureRegisterFields {
 export interface FixtureRegisterEditor {
   version: string;
   item: FixtureSummary & { supplierTrader: string; supplierOfficeCode: string; buyerTrader: string; buyerOfficeCode: string;
-    sourceReinstated?: boolean; cancellation?: { at: string; by: string } | null };
+    canDelete: boolean; sourceReinstated?: boolean; cancellation?: { at: string; by: string } | null };
   fields: FixtureRegisterFields;
   canConfirm: boolean;
   canCancel: boolean;

@@ -119,6 +119,18 @@
 .fixture-editor__lines { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 12px 0; }
 .fixture-editor__lines :is(td,th) { padding: 5px; text-align: start; border: 1px solid var(--ui-line); }
 .fixture-editor__lines th { background: var(--ui-raised); white-space: normal; }
+#root .fixture-editor__lines[data-pending] :is(th,td):nth-child(n+3):nth-child(-n+6) {
+ background: color-mix(in srgb, var(--ui-link) 10%, var(--ui-surface));
+ --ui-weight-body: 600;
+}
+#root .fixture-editor__lines[data-pending] :is(th,td):nth-child(n+3):nth-child(-n+6) :is(input,select) {
+ --ui-line: color-mix(in srgb, var(--ui-link) 65%, var(--ui-surface));
+}
+#root .fixture-editor__lines[data-pending] thead th:nth-child(n+3):nth-child(-n+6):not(:last-child) {
+ background: color-mix(in srgb, var(--ui-link) 16%, var(--ui-surface));
+ color: var(--ui-link);
+}
+#root .fixture-editor__lines [aria-invalid="true"]:not(:focus-visible) { outline: 2px solid var(--ui-warning); outline-offset: -2px; }
 .fixture-editor__lines th:nth-child(3) { width: 23%; }
 .fixture-editor__lines th:last-child { width: 56px; }
 .fixture-editor__lines :is(input,select), .fixture-editor__booking :is(input,select) { width: 100%; min-width: 0; }

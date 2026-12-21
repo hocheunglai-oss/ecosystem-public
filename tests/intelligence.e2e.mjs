@@ -242,7 +242,11 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       dialog = await openPort(page);
       await expect(ranking).toContainText('SECOND SUPPLIER 12');
       await expect(ranking).not.toContainText('SYNTHETIC SUPPLIER');
-      await expect(dialog.getByRole('tab', { name: 'SPC Statistics', exact: true })).toHaveCount(0);
+      await dialog.getByRole('tab', { name: 'SPC Statistics', exact: true }).click();
+      await expect(statistics.getByRole('heading', { name: 'MONTHLY VOLUME' })).toBeVisible();
+      await statistics.getByRole('heading', { name: 'BUYER TRADER HIT RATE' }).scrollIntoViewIfNeeded();
+      await expect(statistics).toContainText('25%');
+      await shot('trader-statistics');
 
       state.user = null; await invalidateFixtureAuthority(page, { user: state.user }); await expect(button(page, 'Sign in')).toBeVisible();
       const signedOutRequests = state.requests, signedOutSupplierRequests = state.supplierRequests; await focus(page); await page.waitForTimeout(100); assert.equal(state.requests, signedOutRequests, 'Signed-out does not fetch private references');

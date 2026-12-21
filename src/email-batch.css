@@ -62,3 +62,26 @@
 }
 .email-batch .batch-check { color: var(--ui-danger); padding-bottom: 8px; }
 .email-batch .batch-citation { grid-column: 1 / -1; text-align: right; font-size: var(--ui-text-meta); }
+
+.sent-batch { padding-block: 12px 2px; }
+.sent-batch-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; column-gap: 10px; padding: 12px 4px;
+  font-size: var(--ui-text-body); overflow-wrap: anywhere;
+}
+.sent-batch-row + .sent-batch-row { border-top: 1px solid var(--ui-line); }
+.sent-batch-row:has(input) { cursor: pointer; }
+.sent-batch-row > input { width: 18px; height: 18px; margin: 0; }
+.sent-batch-row > span { grid-column: 2; }
+.sent-batch-state {
+  display: flex; align-items: center; gap: 6px;
+  color: var(--ui-warning); font-size: var(--ui-text-label);
+}
+.sent-batch-state svg { flex-shrink: 0; }
+.sent-batch-row[data-delivery="sent"] .sent-batch-state { color: var(--ui-success); }
+.sent-batch-row[data-delivery="failed_before_send"] .sent-batch-state { color: var(--ui-danger); }
+@media (max-width: 750px) {
+  .sent-batch-row { grid-template-columns: auto minmax(0, 1fr); row-gap: 6px; }
+  .sent-batch-state { grid-column: 2; }
+  .sent-batch .email-batch-foot button { flex: 1 1 150px; }
+}

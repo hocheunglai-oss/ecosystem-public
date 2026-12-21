@@ -18,7 +18,7 @@ import { FixtureHandoff } from './FixtureDialogs';
 import { EnquiryDecisionDialog } from './EnquiryDecisionDialog';
 import type { BatchLookups } from './lib/emailBatch';
 import './email-batch.css';
-import type { EmailBatchWrite } from '../shared/commercialEnquiries';
+import type { EmailBatchWrite, SentBatchWrite } from '../shared/commercialEnquiries';
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -171,8 +171,9 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   const [linked, setLinked] = useState<Record<string, string>>({});
   const buyerCreditAvailable = useBuyerCreditAvailable();
   const { items, selected, select, clearSelection, retry: refreshInbox } = useInbox();
-  const [batchId, setBatchId] = useState(liveEnabled && canTrade(actor) && selected?.batchId === context?.emailBatchId
-    ? context?.emailBatchId ?? '' : '');
+  const [batch, setBatch] = useState<{ id: string; sent: boolean } | null>(
+    liveEnabled && canTrade(actor) && context?.emailBatchId && selected?.batchId === context.emailBatchId
+      ? { id: context.emailBatchId, sent: false } : null);
   const batchLookups = useMemo<BatchLookups>(() => ({ results: new Map(), starts: [] }), [actor.id, liveEnabled]);
   const [batchOpen, setBatchOpen] = useState<Record<string, boolean>>({});
   const incomingVessels = useMemo(() => new Map(items.map(item => [item.id, enquiryVesselName(item.rawText)])), [items]);
@@ -350,10 +351,21 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   function newEnquiry() {
     void navigate({ kind: 'new', id: uid('draft') });
   }
-  async function reviewBatch(id: string) {
+  async function reviewBatch(id: string, sent = false) {
     if (selectionPending.current || !liveEnabled || !canTrade(actor)) return;
     if (flushDraft.current && !await flushDraft.current()) return;
-    setBatchId(id);
+    setBatch({id, sent});
+  }
+  function sentBatchComplete(write: Omit<SentBatchWrite, 'requestId'>) {
+    setBatch(null);
+    const selected = write.items.some(({id}) => id === recordId || id === drafts.current.get(key)?.savedId);
+    for (const {id} of write.items) discardDrafts(id);
+    if (selected) {
+      if (write.action === 'cancel-batch') newEnquiry();
+      else reloadRecord();
+    }
+    notify(write.action === 'retry-batch' ? 'Queued one WhatsApp message for SPC.' : 'Enquiries cancelled.');
+    void commercial.reload();
   }
   function batchComplete(write: EmailBatchWrite, editId?: string) {
     const links: Record<string, string> = {};
@@ -362,7 +374,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       drafts.current.delete('incoming:' + item.source.inboxId);
       discardDrafts(item.id);
     }
-    setBatchId('');
+    setBatch(null);
     setLinked(current => ({ ...current, ...links }));
     setUnreadOnly(false);
     setBatchOpen(current => ({ ...current, [write.batchId]: true }));
@@ -511,33 +523,43 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       ...unlinked.map(item => ({ item, name: incomingVessels.get(item.id) || 'Enquiry' })),
       ...(live && !unreadOnly ? commercial.rows.filter(item => item.status === 'draft').map(item => ({ item, name: item.vessel })) : []),
     ];
-    const groups = new Map<string, typeof entries>();
+    return groupEmail(entries, false, ({item, name}) => 'rawText' in item ? newRow({ kind: 'incoming', id: item.id }, name,
+      incomingBuyer(item), item.receivedAt, !item.read) : sharedRow(item));
+  }
+  function sentQueue(postponed: boolean) {
+    const rows = commercial.rows.filter(item => item.status === 'confirmed' && !item.fixture && (item.outcome === 'postponed') === postponed);
+    if (postponed) return rows.map(sharedRow);
+    return groupEmail(rows.map(item => ({ item, name: item.vessel })), true, ({item}) => sharedRow(item));
+  }
+  function groupEmail<T extends {item: IncomingEnquiry | CommercialEnquirySummary; name: string}>(
+    entries: T[], sent: boolean, render: (member: T) => React.ReactNode,
+  ) {
+    const groups = new Map<string, T[]>();
     for (const entry of entries) {
-      const group = liveEnabled && !unreadOnly && entry.item.batchId || entry.item.id;
+      const {item} = entry;
+      const group = liveEnabled && !unreadOnly && (!sent || 'queue' in item && item.queue?.delivery) && item.batchId || item.id;
       if (!groups.has(group)) groups.set(group, []);
       groups.get(group)!.push(entry);
-    }
-    function render({item, name}: typeof entries[number]) {
-      return 'rawText' in item ? newRow({ kind: 'incoming', id: item.id }, name,
-        incomingBuyer(item), item.receivedAt, !item.read) : sharedRow(item);
     }
     return [...groups].map(([id, members]) => {
       const first = members[0].item;
       if (!first.batchId || id !== first.batchId || !first.batchSize) return render(members[0]);
-      const sent = commercial.rows.filter(row => row.batchId === id && row.status === 'confirmed').length;
-      const size = Math.max(members.length, first.batchSize - sent);
+      const sentCount = sent ? 0 : commercial.rows.filter(row => row.batchId === id && row.status === 'confirmed').length;
+      const size = Math.max(members.length, first.batchSize - sentCount);
       if (size === 1) return render(members[0]);
-      const expanded = batchOpen[id] ?? (size < 3 || members.some(({item}) => item.id === selection.id));
+      const count = size === members.length ? size + ' ENQUIRIES' : first.batchSize + ' IN EMAIL';
+      const groupKey = sent ? 'sent:' + id : id;
+      const expanded = batchOpen[groupKey] ?? (sent || size < 3 || members.some(({item}) => item.id === selection.id));
       const prefix = members[0].name.trim().split(/\s+/)[0]?.toUpperCase();
       const label = prefix && members.every(m => m.name.trim().split(/\s+/)[0]?.toUpperCase() === prefix)
         ? prefix : 'EMAIL';
       return <div key={id} className="email-batch-group">
         <div className="email-batch-bar">
           <button type="button" className="email-batch-toggle" aria-expanded={expanded}
-            onClick={() => setBatchOpen(current => ({ ...current, [id]: !expanded }))}>
-            <ChevronRight size={16} /><strong>{label} - {size === members.length ? size + ' ENQUIRIES' : first.batchSize + ' IN EMAIL'}</strong>
+            onClick={() => setBatchOpen(current => ({ ...current, [groupKey]: !expanded }))}>
+            <ChevronRight size={16} /><strong>{label} - {count}</strong>
           </button>
-          {canTrade(actor) && <button type="button" className="button secondary" onClick={() => void reviewBatch(id)}>
+          {canTrade(actor) && <button type="button" className="button secondary" onClick={() => void reviewBatch(id, sent)}>
             BULK REVIEW</button>}
         </div>
         {expanded && members.sort((a,b) => (a.item.batchPosition ?? 0) - (b.item.batchPosition ?? 0)).map(render)}
@@ -546,8 +568,9 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   }
   return (
     <div className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
-      {batchId && liveEnabled && <Suspense fallback={<p role="status">Loading batch...</p>}>
-        <EmailBatchDialog key={batchId} batchId={batchId} lookups={batchLookups} onClose={() => setBatchId('')} onComplete={batchComplete} />
+      {batch && liveEnabled && <Suspense fallback={<p role="status">Loading batch...</p>}>
+        <EmailBatchDialog key={batch.id} batchId={batch.id} onClose={() => setBatch(null)}
+          {...batch.sent ? {owner: actor.id, onComplete: sentBatchComplete} : {lookups: batchLookups, onComplete: batchComplete}} />
       </Suspense>}
       {decision && <EnquiryDecisionDialog enquiry={decision.enquiry} action={decision.action}
         onClose={() => setDecision(undefined)} onSaved={finishDecision} />}
@@ -616,7 +639,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
             {!unreadOnly && [false, true].map(postponed => {
               const label = postponed ? 'Postponed enquiries' : 'Sent enquiries';
               const rows = live
-                ? commercial.rows.filter(item => item.status !== 'draft' && !item.fixture && (item.outcome === 'postponed') === postponed).map(sharedRow)
+                ? sentQueue(postponed)
                 : active.filter(item => item.status === (postponed ? 'postponed' : 'sent')).map(queueRecord);
               if (postponed && !rows.length) return null;
               return <section className="center-queue-confirmed" key={label} aria-label={label}>
@@ -1439,6 +1462,7 @@ function Composer({
               <Field label="Remarks">
                 <textarea
                   rows={3}
+                  className={fields.remarks.trim() ? 'enquiry-remarks-present' : undefined}
                   value={fields.remarks}
                   onChange={(event) => update("remarks", event.target.value)}
                 />

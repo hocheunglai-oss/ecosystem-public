@@ -46,6 +46,30 @@ test('vessel lookup uses a scoped read and rejects extra identity, invalid data 
    assert.deepEqual(blocked.calls,[]);
  }
 });
+test('sent email batches check owner, LIVE mode and exact revision lists before a single RPC',async()=>{
+ const batchId=randomUUID(),item={id:randomUUID(),expectedRevision:2};
+ const body={action:'retry-batch',dataMode:'live',batchId,requestId:randomUUID(),items:[item]};
+ const endpoint='?sentBatch='+batchId;
+ const submit=(data:unknown, f=fixture())=>handleCommercialEnquiries(new Request(url+endpoint,post(data)),config,f.gateway);
+ for(const action of ['retry-batch','cancel-batch']){
+   const f=fixture();
+   assert.equal((await submit({...body,action},f)).status,200);
+   assert.deepEqual(f.calls,[{name:'eco_sent_email_batch',args:{p_input:{...body,action}}}]);
+ }
+ for(const change of [{items:[]},{items:[item,item]},{items:[{...item,expectedRevision:0}]},{items:[{...item,vessel:'EDIT'}]},
+   {action:'confirm-batch'},{action:'lost'},{batchId:randomUUID()},{dataMode:'test'},{ownerId:user.id}]){
+   const f=fixture();
+   assert.equal((await submit({...body,...change},f)).status,400);
+   assert.deepEqual(f.calls,[]);
+ }
+ assert.equal((await submit(body,fixture(null))).status,401);
+ const f=fixture();
+ assert.equal((await handleCommercialEnquiries(get(endpoint+'&batch='+batchId),config,f.gateway)).status,400);
+ for(const ownerId of [user.id,randomUUID()]){
+   f.gateway.authenticatedRpc=async<T>()=>({batchId,ownerId:user.id,items:[{ownerId,batchId}]} as T);
+   assert.equal((await handleCommercialEnquiries(get(endpoint),config,f.gateway)).status,ownerId===user.id?200:404);
+ }
+});
 test('complete owned email batches use one RPC and reject skipped checks before dispatch',async()=>{
  const batchId=randomUUID(), items=[1,2].map(()=>({...payload(),source:{...payload().source,inboxId:randomUUID()}}));
  const batch={action:'confirm-batch',dataMode:'live',batchId,requestId:randomUUID(),items};

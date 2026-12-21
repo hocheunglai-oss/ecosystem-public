@@ -54,6 +54,11 @@
 .record-sheet { min-height: 0; }
 .record-sheet__grid { min-height: 120px; max-height: none; }
 .record-sheet__toolbar, .record-sheet__pagination { flex-shrink: 0; }
+/* The frame supplies the right and bottom edges, including on short searches. */
+.record-sheet--lost .record-sheet__grid { flex: 0 1 auto; min-height: 0; }
+.record-sheet--lost .record-sheet__vessel { left: 0; box-shadow: none; }
+.record-sheet--lost tr > :last-child { border-right: 0; }
+.record-sheet--lost tbody tr:last-child td { border-bottom: 0; }
 @media(max-width:700px) {
  .workspace-window:is([data-workspace="fixtures"],[data-workspace="lost"]) .window-content { padding: 16px; }
 }

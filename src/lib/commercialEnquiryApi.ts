@@ -1,6 +1,6 @@
 import { isBuyerReason, isLostRecordSummary, deliveryStates } from '../../shared/commercialEnquiries';
 import type {
-  EmailBatchRow, EmailBatchWrite,
+  EmailBatchRow, EmailBatchWrite, SentBatchRow, SentBatchWrite,
   CommercialDeliveryRetry, CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquiryMutationResult,
   CommercialEnquiryPage, CommercialEnquiryScope, CommercialEnquirySummary, VesselHistoryRow, EnquiryVesselQuery,
 } from '../../shared/commercialEnquiries';
@@ -25,6 +25,7 @@ function summary(value: unknown, owner: string): CommercialEnquirySummary {
     || !Array.isArray(value.products) || value.products.some(item => !record(item) || !['HSFO', 'VLSFO', 'LSMGO'].includes(String(item.grade)) || typeof item.quantityText !== 'string')
     || value.port !== null && !strings(value.port, ['id', 'countryCode', 'countryName', 'portName'])
     || value.queue !== null && (!record(value.queue) || value.queue.status !== 'awaiting_connection' || typeof value.queue.queuedAt !== 'string'
+      || value.queue.retry !== undefined && (value.queue.delivery !== 'queued' || value.queue.retry !== 1 && value.queue.retry !== 2)
       || value.queue.delivery !== undefined && !(deliveryStates as readonly unknown[]).includes(value.queue.delivery))) throw unavailable();
   // List rows intentionally omit all source text, buyer data and private notes.
   const item = Object.fromEntries(['id', 'reference', 'ownerId', 'ownerName', 'revision', 'status', 'vessel', 'imo', 'eta', 'products', 'port', 'queue', 'createdAt', 'updatedAt', 'confirmedAt']
@@ -59,7 +60,7 @@ export function commercialPage(value: unknown, owner: string, scope: CommercialE
     return summary(item, item.ownerId);
   }), nextCursor: value.nextCursor };
 }
-async function request(query: URLSearchParams, input?: EnquiryVesselQuery | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | EmailBatchWrite | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
+async function request(query: URLSearchParams, input?: EnquiryVesselQuery | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | EmailBatchWrite | SentBatchWrite | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
   // Keep LIVE records out of TEST.
   assertSessionAvailable(); assertLiveDataWritable();
   const path = resource === 'fixture-history' ? '/api/access/fixture-history' : `/api/enquiries/${resource}`;
@@ -77,6 +78,12 @@ async function request(query: URLSearchParams, input?: EnquiryVesselQuery | Comm
   if (!response.ok) throw Object.assign(new Error(record(data) && typeof data.message === 'string' ? data.message : 'Enquiry could not be saved.'), { status: response.status });
   return data;
 }
+async function batchRows(owner: string, id: string, signal: AbortSignal, key: 'batch' | 'sentBatch'): Promise<unknown[]> {
+  const data = await request(new URLSearchParams({ [key]: id }), undefined, signal);
+  if (!record(data) || data.ownerId !== owner || data.batchId !== id || !Array.isArray(data.items)
+    || !data.items.length || data.items.length > 60) throw unavailable();
+  return data.items;
+}
 export const commercialEnquiryApi = {
   vesselHistory: async (query: Pick<EnquiryVesselQuery, 'imo' | 'vessel' | 'products'>, signal: AbortSignal): Promise<VesselHistoryRow[]> => {
     const data = await request(new URLSearchParams(), { ...query, action: 'vessel-history', dataMode: 'live' }, signal);
@@ -85,10 +92,7 @@ export const commercialEnquiryApi = {
     return data;
   },
   batch: async (owner: string, batch: string, signal: AbortSignal): Promise<EmailBatchRow[]> => {
-    const data = await request(new URLSearchParams({ batch }), undefined, signal);
-    if (!record(data) || data.ownerId !== owner || data.batchId !== batch || !Array.isArray(data.items)
-      || !data.items.length || data.items.length > 60) throw unavailable();
-    return data.items.map(row => {
+    return (await batchRows(owner, batch, signal, 'batch')).map(row => {
       if (!record(row) || !uuid(row.inboxId) || typeof row.rawText !== 'string' || typeof row.receivedAt !== 'string'
         || !Number.isFinite(Date.parse(row.receivedAt))) throw unavailable();
       const item = row.record === null ? null : commercialDetail(row.record, owner);
@@ -96,8 +100,20 @@ export const commercialEnquiryApi = {
       return { inboxId: row.inboxId, rawText: row.rawText, receivedAt: row.receivedAt, record: item };
     });
   },
-  writeBatch: async (input: EmailBatchWrite, signal: AbortSignal) => {
-    const data = await request(new URLSearchParams({ batch: input.batchId }), input, signal);
+  sentBatch: async (owner: string, sentBatch: string, signal: AbortSignal): Promise<SentBatchRow[]> => {
+    let position = 0;
+    return (await batchRows(owner, sentBatch, signal, 'sentBatch')).map(row => {
+      const item = summary(row, owner);
+      if (!record(row) || typeof row.canResend !== 'boolean' || item.batchId !== sentBatch
+        || !item.batchPosition || item.batchPosition <= position || item.status !== 'confirmed' || item.fixture || item.outcome
+        || !item.queue?.delivery || row.canResend && item.queue.delivery !== 'failed_before_send') throw unavailable();
+      position = item.batchPosition;
+      return { ...item, canResend: row.canResend };
+    });
+  },
+  writeBatch: async (input: EmailBatchWrite | SentBatchWrite, signal?: AbortSignal) => {
+    const sent = input.action === 'retry-batch' || input.action === 'cancel-batch';
+    const data = await request(new URLSearchParams({ [sent ? 'sentBatch' : 'batch']: input.batchId }), input, signal);
     if (!record(data) || data.requestId !== input.requestId || !Array.isArray(data.ids)
       || data.ids.length !== input.items.length || data.ids.some((id, i) => id !== input.items[i].id)) throw unavailable();
   },

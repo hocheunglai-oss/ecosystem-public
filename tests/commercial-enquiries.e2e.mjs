@@ -300,7 +300,7 @@ async function exerciseBatch(page, shot) {
     }
     return route.fulfill({json:{items:sent?[]:rows,unreadCount:sent?0:rows.filter(r=>!r.read&&!r.dismissed).length,nextCursor:null}});
   });
-  await page.route('**/api/enquiries/records?batch=*',route=>{
+  await page.route('**/api/enquiries/records?batch=*',async route=>{
     if(route.request().method()==='GET') return route.fulfill({json:{ownerId:owner.id,batchId,
       items:rows.map(({id,receivedAt,rawText})=>({inboxId:id,rawText,receivedAt,record:null}))}});
     const body=route.request().postDataJSON();
@@ -309,6 +309,35 @@ async function exerciseBatch(page, shot) {
       return route.fulfill({status:503,json:{message:'Service unavailable'}});
     }
     sent=body;
+    const stamp=rows[0].receivedAt;
+    const confirmed=sent.items.map(({id,reviewed},i)=>({
+      id,reference:'SAMPLE-'+i,ownerId:owner.id,ownerName:owner.displayName,revision:2,status:'confirmed',
+      vessel:reviewed.vessel,imo:reviewed.imo,eta:reviewed.eta,products:reviewed.products,port:sg,
+      createdAt:stamp,confirmedAt:stamp,updatedAt:stamp,batchId,batchPosition:i+1,batchSize:3,
+      queue:{status:'awaiting_connection',queuedAt:stamp,delivery:i===1?'sent':'failed_before_send'},canResend:i!==1,
+    }));
+    // Simulate a page boundary. The last member is visible only in bulk review.
+    await page.route('**/api/enquiries/records?scope=workbench*',r=>r.fulfill({json:{
+      items:confirmed.filter(row=>!row.outcome).slice(0,2),nextCursor:null,
+    }}));
+    await page.route('**/api/enquiries/records?sentBatch=*',r=>{
+      const req=r.request();
+      assert.equal(new URL(req.url()).searchParams.get('sentBatch'),batchId);
+      if(req.method()==='GET')return r.fulfill({json:{ownerId:owner.id,batchId,items:confirmed.filter(v=>!v.outcome)}});
+      const input=req.postDataJSON();
+      const retry=input.action==='retry-batch';
+      assert.ok(retry||input.action==='cancel-batch');
+      assert.equal(input.dataMode,'live');
+      assert.equal(input.batchId,batchId);
+      const selection=retry?[confirmed[0],confirmed[2]]:[confirmed[1]];
+      assert.deepEqual(input.items,selection.map(({id,revision})=>({id,expectedRevision:revision})));
+      for(const item of selection){
+        item.revision++;
+        if(retry){item.canResend=false;item.queue.delivery='sent';}
+        else item.outcome='cancelled';
+      }
+      return r.fulfill({json:{requestId:input.requestId,ids:selection.map(v=>v.id)}});
+    });
     return route.fulfill({json:{requestId:sent.requestId,ids:sent.items.map(row=>row.id)}});
   });
   let reads=0;
@@ -445,6 +474,34 @@ async function exerciseBatch(page, shot) {
   assert.equal(sent.items[1].reviewed.vessel,'SAMPLE BAY');
   assert.deepEqual(sent.items.map(i=>i.source.inboxId),rows.map(i=>i.id));
   assert.deepEqual(sent.items.map(i=>i.reviewed.imo),['9310226','9876543','9310226']);
+  const list=dialog.getByRole('region',{name:'Sent enquiries',exact:true});
+  const bulk=list.getByRole('button',{name:'BULK REVIEW',exact:true});
+  const individual=list.locator('[data-commercial-id="'+sent.items[0].id+'"]');
+  for(const action of ['AMEND','STEM','LOST','POSTPONE'])await expect(individual.getByRole('button',{name:action,exact:true})).toHaveCount(1);
+  await bulk.click();
+  const review=page.locator('.sent-batch');
+  await expect(review.locator('.sent-batch-row')).toHaveCount(3);
+  await expect(review.locator('[data-delivery="failed_before_send"]')).toHaveCount(2);
+  await expect(review.getByRole('button',{name:'BULK CANCEL (3)'})).toBeEnabled();
+  await expect(review.getByRole('button',{name:/AMEND|STEM|LOST|POSTPONE/})).toHaveCount(0);
+  assert.ok(await review.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await shot('sent-batch');
+  await review.getByRole('button',{name:'BULK RESEND (2)'}).click();
+  await expect(review).not.toContainText('SAMPLE BAY');
+  await expect(review.getByRole('checkbox')).toHaveCount(2);
+  await shot('bulk-resend');
+  await review.getByRole('button',{name:'CONFIRM RESEND (2)'}).click();
+  await expect(review).toHaveCount(0);
+  await expect(individual).toHaveAttribute('data-delivery','sent');
+  await bulk.click();
+  await expect(review.getByRole('button',{name:'BULK RESEND (0)'})).toBeDisabled();
+  await review.getByRole('button',{name:'BULK CANCEL (3)'}).click();
+  await review.getByRole('checkbox').first().uncheck();
+  await review.getByRole('checkbox').last().uncheck();
+  await shot('bulk-cancel');
+  await review.getByRole('button',{name:'CONFIRM CANCEL (1)'}).click();
+  await expect(review).toHaveCount(0);
+  await expect(list.locator('[data-commercial-id="'+sent.items[1].id+'"]')).toHaveCount(0);
   await page.unrouteAll({behavior:'wait'});
 }
 async function assertCardText(card, vessel){
@@ -559,6 +616,8 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(history).toContainText('Name only');
       await expect(history).toContainText('6 Oct 2026NOT TIMELY OFFERED');
       await history.scrollIntoViewIfNeeded();
+      assert.ok(await history.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && [...el.children].every(row=>
+        getComputedStyle(row).borderInlineStartWidth==='4px' && row.scrollWidth<=row.clientWidth+1)));
       await shot('vessel-history');
       await assertCardText(dialog.locator(`[data-commercial-id="${id}"]`),longVessel);
       await dialog.locator(`[data-commercial-id="${id}"]`).scrollIntoViewIfNeeded();await shot('saved-draft');
@@ -857,6 +916,14 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       const peerRow=lostRecords.locator('[data-record-id="'+peerId+'"]');
       await expect(peerRow).toContainText('SYNTHETIC PEER');
       await expect(peerRow.locator('button,a')).toHaveCount(0);
+      assert.ok(await lostRecords.locator('.record-sheet__grid').evaluate(grid=>{
+        const row=grid.querySelector('tbody tr:last-child');
+        return getComputedStyle(grid).borderBottomWidth==='1px' &&
+          Math.abs(row.getBoundingClientRect().bottom-grid.getBoundingClientRect().top-grid.clientHeight-1)<2 &&
+          [...row.children].every((td,i)=>getComputedStyle(td).borderRightWidth===(i===9?'0px':'1px')
+            && getComputedStyle(td).borderBottomWidth==='0px' && getComputedStyle(td).boxShadow==='none');
+      }),'The frame and cells must share a single bottom and side rule');
+      await shot('lost-grid');
 
       state.user=null;await page.reload({waitUntil:'domcontentloaded'});await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
       assert.deepEqual(errors,[]);results.push({engine,width,theme,ok:true});console.log(`PASS ${engine} ${width} ${theme}`);

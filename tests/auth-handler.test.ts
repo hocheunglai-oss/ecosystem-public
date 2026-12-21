@@ -376,11 +376,15 @@ test('only durable admin operation failure is marked safe for starting a new req
 });
 
 test('only authenticated identity is returned and legacy role selection is unavailable', async () => {
+  const retiredRoutes = ['preview', 'preview/options', 'preview/end'];
+  for (const path of retiredRoutes) {
+    await assert.rejects(readFile('api/access/' + path + '.ts'), { code: 'ENOENT' });
+  }
   for (const isAdmin of [false, true]) {
     const member = { ...user, isAdmin }, f = fixture(member);
     const session = await handleAuth(request('session'), config, f.gateway);
     assert.deepEqual(await session.json(), { user: member });
-    for (const path of ['preview', 'preview/options', 'preview/end']) {
+    for (const path of retiredRoutes) {
       const r = await handleAuth(request(path, path.endsWith('options') ? undefined : { role: 'admin' }), config, f.gateway);
       assert.equal(r.status, isAdmin ? 404 : 403);
     }

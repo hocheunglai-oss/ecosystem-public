@@ -3,7 +3,7 @@ import { usePrivateProfileTabs, PrivateProfileTabPanel, PrivateProfileTabsStatus
 import KnowledgeUpdateButton from "./KnowledgeUpdateButton";
 import AttachmentsButton from "./AttachmentsButton";
 import { lazy, Suspense, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, Check, FileText, History, Plus, Search, X } from "lucide-react";
+import { ArrowUpRight, Check, FileText, History, Plus, Search, Settings2, X } from "lucide-react";
 import { useDemo } from "./store";
 import { actors } from "./lib/model";
 import { isEmailText } from "./lib/uppercase";
@@ -127,6 +127,29 @@ export function KnowledgePage({
   );
 }
 
+function LocationSettings({ children }: { children: ReactNode }) {
+  const id = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  return <div className="knowledge-settings">
+    <button type="button" className="icon-button" aria-label="Location settings" title="Settings" popoverTarget={id}
+      onClick={event => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (menu.current) {
+          menu.current.style.top = `${bounds.bottom + 6}px`;
+          menu.current.style.right = `${window.innerWidth - bounds.right}px`;
+        }
+      }}><Settings2 size={17} /></button>
+    <div id={id} ref={menu} popover="auto" className="knowledge-settings-panel"
+      onClickCapture={event => {
+        if (event.target instanceof Element && event.currentTarget.contains(event.target) && event.target.closest("button")) {
+          event.currentTarget.hidePopover();
+        }
+      }}>
+      {children}
+    </div>
+  </div>;
+}
+
 export function KnowledgePanel({
   target,
   open,
@@ -135,6 +158,7 @@ export function KnowledgePanel({
   fixedLayout = false,
   visible = true,
   navigation,
+  extractor,
   supplierInformation,
   supplierInformationSearch,
   onDirtyChange,
@@ -147,6 +171,7 @@ export function KnowledgePanel({
   fixedLayout?: boolean;
   visible?: boolean;
   navigation?: ReactNode;
+  extractor?: ReactNode;
   supplierInformation?: ReactNode;
   supplierInformationSearch?: string;
   onDirtyChange?: (dirty: boolean) => void;
@@ -365,15 +390,30 @@ export function KnowledgePanel({
     && source.target.id === editing.target.id && source.sectionId === editing.sectionId)) ?? [] : [];
   const statisticsMatch = searching && hasStatistics && matchesKnowledgeSearch(query, statisticsTab.title);
   const searchPending = priceSearchReport.loading || (checkSupplierMatches && supplierMatches.loading);
+  const showTabActions = !editing && !activePrivate && !panel && !searching && active && !readOnlySection;
+  const editAction = showTabActions && canEdit && <div className="knowledge-inline-tools">
+    <KnowledgeUpdateButton onClick={() => { content.current?.scrollTo({ top: 0 }); openEditor('edit'); }} />
+  </div>;
+  const profileTools = !activePrivate && <>
+    <AttachmentsButton scope={{ target: actual }} />
+    <button
+      className={panel === "history" ? "selected" : ""}
+      onClick={() => leaveEditor(() => setPanel(panel === "history" ? null : "history"))}
+      aria-pressed={panel === "history"}
+    >
+      <History size={14} /> History {historyTotal !== undefined && <small>{historyTotal}</small>}
+    </button>
+  </>;
   return (
     <section className={`knowledge${managedProfile ? " knowledge--open" : ""}${fixedLayout ? " knowledge-fixed-layout" : ""}`} aria-label={`${knowledgeName(state, actual)} information`}>
-      <header className="knowledge-header">
+      <header className={isLocation ? "knowledge-header knowledge-location-header" : "knowledge-header"}>
         <div className="knowledge-name">
           {target.kind === "company" ? (
             <h3>General Information</h3>
           ) : (
             <h2>{knowledgeName(state, actual)}</h2>
           )}
+          {isLocation && editAction && <div className="knowledge-content-toolbar">{editAction}</div>}
           {port && <PortCurrentTime port={port} />}
           {port && countryTarget && holidayCountry && holidayCountry.toLowerCase() !== port.name.toLowerCase() && <span className="knowledge-profile-country">{holidayCountry}</span>}
           {isLocation && holidayCountry && <CountryPublicHolidays country={holidayCountry} port={port} />}
@@ -386,16 +426,8 @@ export function KnowledgePanel({
             onKeyDown={event => { if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); setQuery(""); } }} />
           {query && <button type="button" aria-label="Clear information search" onClick={() => setQuery("")}><X size={13} /></button>}
         </label>
-        <div className="knowledge-tools">
-          {!activePrivate && <AttachmentsButton scope={{ target: actual }} />}
-          {!activePrivate && <button
-            className={panel === "history" ? "selected" : ""}
-            onClick={() => leaveEditor(() => setPanel(panel === "history" ? null : "history"))}
-            aria-pressed={panel === "history"}
-          >
-            <History size={14} /> History {historyTotal !== undefined && <small>{historyTotal}</small>}
-          </button>}
-        </div>
+        {isLocation ? (extractor || !activePrivate) && <LocationSettings>{extractor}{profileTools}</LocationSettings>
+          : <div className="knowledge-tools">{profileTools}</div>}
       </header>
       <div className="knowledge-layout">
         <ProfileTabs tabs={[...(hasPortsTab ? [{ id: portsTabId, title: "Ports", visibility: 'shared' as const }] : []), ...navigationTabs, ...privateEntries.map(({ id, tab }) => ({ ...tab, id }))]}
@@ -414,17 +446,15 @@ export function KnowledgePanel({
           aria-labelledby={panel || searching ? undefined : `${tabId}-tab-${selectedTabId}`}
           tabIndex={panel ? undefined : 0}
         >
-          {!editing && !activePrivate && !panel && !searching && active && !readOnlySection && <header className="knowledge-content-toolbar">
+          {!isLocation && showTabActions && <header className="knowledge-content-toolbar">
             <h3>{active.title}</h3>
-            {canEdit && <div className="knowledge-inline-tools">
-              <KnowledgeUpdateButton onClick={() => openEditor('edit')} />
-            </div>}
+            {editAction}
           </header>}
           {editing ? (<>
         {editingSources.length > 1 && <label className="knowledge-edit-source">Information source<select aria-label="Information source" value={`${editing.target.kind}:${editing.target.id}:${editing.sectionId}`} onChange={event => {
           const source = editingSources.find(item => `${item.target.kind}:${item.target.id}:${item.sectionId}` === event.target.value);
           if (source) leaveEditor(() => openEditor('edit', source));
-        }}>{editingSources.map(source => <option key={`${source.target.kind}:${source.target.id}`} value={`${source.target.kind}:${source.target.id}:${source.sectionId}`}>{refineries?.sources.includes(source) ? 'Refineries · ' : ''}{knowledgeName(state, source.target)} ({source.target.kind})</option>)}</select></label>}
+        }}>{editingSources.map(source => <option key={`${source.target.kind}:${source.target.id}:${source.sectionId}`} value={`${source.target.kind}:${source.target.id}:${source.sectionId}`}>{refineries?.sources.includes(source) ? 'Refineries · ' : ''}{knowledgeName(state, source.target)} ({source.target.kind})</option>)}</select></label>}
         <KnowledgeEditor
           key={`${editing.target.kind}:${editing.target.id}:${editing.sectionId}:${editing.blockId ?? ''}:${editing.mode}`}
           embedded

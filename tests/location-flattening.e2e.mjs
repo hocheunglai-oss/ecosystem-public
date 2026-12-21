@@ -1,5 +1,5 @@
 import { activateDeveloperMode, installTestWorkspacePolicy } from './fixtures/test-workspace.mjs';
-import { installSharedLocations, sharedLocations } from './fixtures/shared-locations.mjs';
+import { openLocationSettings, installSharedLocations, sharedLocations } from './fixtures/shared-locations.mjs';
 import { installSharedAttachments } from './fixtures/shared-attachments.mjs';
 import { installEmptyLiveInbox } from './fixtures/empty-live-inbox.mjs';
 import assert from 'node:assert/strict';
@@ -59,6 +59,7 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await workspace.getByRole('button', { name: 'Port Index', exact: true }).click(); await workspace.getByLabel('Country or port', { exact: true }).fill('Chiba'); await expect(workspace.getByRole('columnheader', { name: 'Country', exact: true })).toBeVisible(); await expect(workspace.getByText('Tokyo Bay', { exact: true })).toHaveCount(0); await shot('directory');
       await workspace.locator('.location-table').getByRole('button', { name: 'Chiba', exact: true }).click(); await expect(workspace.getByRole('heading', { name: 'Chiba', exact: true })).toBeVisible(); await expect(workspace.locator('.location-parent-path')).toContainText('Japan'); await expect(workspace.locator('.location-parent-path')).not.toContainText('Tokyo Bay'); await shot('port');
       await workspace.locator('.location-parent-path').getByRole('button', { name: 'Japan', exact: true }).click(); await workspace.getByRole('tab', { name: /^Ports$/i }).click(); await expect(workspace.getByRole('region', { name: 'Ports in this country' })).toContainText('Chiba'); await shot('country');
+      await openLocationSettings(workspace);
       await workspace.locator('.knowledge-header .attachments-trigger').click(); const attachments = page.getByRole('dialog', { name: 'Attachments', exact: true }); await attachments.locator('.attachment-folder-tile').filter({ hasText: /Tokyo Bay/i }).click(); await expect(attachments.locator('.attachment-file-tile').filter({ hasText: 'ORIGINAL SOURCE.txt' })).toBeVisible(); await expect(attachments.getByText('(Area)', { exact: false })).toHaveCount(0); await shot('preserved-files');
       await attachments.getByRole('button', { name: 'Close dialog', exact: true }).click();
       await workspace.getByRole('button', { name: 'Add location', exact: true }).click(); let editor = page.getByRole('dialog', { name: 'Add location', exact: true }); assert.deepEqual(await editor.getByLabel('Type', { exact: true }).locator('option').evaluateAll(options => options.map(option => option.value)), ['country', 'port']); await expect(editor.getByLabel('Area (optional)', { exact: true })).toHaveCount(0); await shot('add-port');

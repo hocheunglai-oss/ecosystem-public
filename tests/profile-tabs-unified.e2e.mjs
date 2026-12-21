@@ -339,7 +339,8 @@ async function verifySharedEditing(page, state, width, shot) {
   for (const kind of ['country', 'port']) {
     const profile = await openProfile(page, kind);
     await (await tab(profile, sharedTitles[0])).click();
-    await expect(profile.locator('.knowledge-header').getByRole('button', { name: 'EDIT', exact: true })).toHaveCount(0);
+    await expect(button(profile.locator('.knowledge-header'), 'EDIT')).toHaveCount(1);
+    await expect(button(profile.locator('.knowledge-content'), 'EDIT')).toHaveCount(0);
     const before = await sharedLocations(page).browserState(page, user.id);
     await button(profile.locator('.knowledge-content-toolbar'), 'EDIT').click();
     const editor = profile.locator('.knowledge-editor');

@@ -1,6 +1,20 @@
 .knowledge-local-time time{display:inline-block;inline-size:8ch;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;text-align:center}
 .public-holidays-control{position:relative;display:inline-flex;max-width:100%;min-width:0}
-.public-holidays-trigger{max-width:100%;text-align:left;overflow-wrap:anywhere}
+.public-holidays-control .public-holidays-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: var(--ui-control-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-label);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.public-holidays-trigger:is(:hover,:focus-visible) span { text-decoration: underline; text-underline-offset: 3px; }
 .public-holidays-trigger svg{flex-shrink:0}
 .public-holidays-today{color:var(--ui-danger)}
 .public-holidays-hint{position:absolute;inset:100% 0 auto;z-index:5;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:var(--ui-radius-control);background:var(--surface);color:var(--ink);font-size:var(--ui-text-meta);line-height:1.5;overflow-wrap:anywhere;visibility:hidden}

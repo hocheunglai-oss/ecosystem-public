@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium, webkit, expect } from '@playwright/test';
 import { installSharedAttachments } from './fixtures/shared-attachments.mjs';
-import { installSharedLocations, selectSingaporeProfile } from './fixtures/shared-locations.mjs';
+import { openLocationSettings, installSharedLocations, selectSingaporeProfile } from './fixtures/shared-locations.mjs';
 import { syntheticPdf } from './fixtures/pdf-document.mjs';
 import { installEmptyLiveInbox } from './fixtures/empty-live-inbox.mjs';
 import { installStagingCookies } from './fixtures/protection-cookies.mjs';
@@ -83,6 +83,7 @@ for (const engine of engines) {
       await button(nav, 'Ports & Suppliers').click(); await button(nav, 'Countries & Ports').click();
       const workspace = page.getByRole('dialog', { name: 'Countries & Ports', exact: true });
       await selectSingaporeProfile(workspace);
+      await openLocationSettings(workspace);
       await workspace.locator('.knowledge-header .attachments-trigger').first().click();
       const files = page.getByRole('dialog', { name: 'Attachments', exact: true });
       await expect(button(files, 'Upload files')).toBeEnabled();

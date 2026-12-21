@@ -172,10 +172,14 @@ export default function LocationWorkspace({
     : [];
   const directory = developerMode && Boolean(index || normalized);
   const landing = developerMode && !current && !directory;
+  const extractor = <button type="button" className="button secondary" disabled={!locations.ready || Boolean(preview) || (!developerMode && !current)}
+    onClick={() => { if (leaveProfile()) setExtracting(true); }}>
+    <ClipboardPaste size={15} /> Information extractor
+  </button>;
   return (
     <div className={`location-workspace${current && !directory ? " location-workspace-profile" : ""}`}>
       <LocationStorageStatus />
-      <div className="location-toolbar">
+      {(developerMode || !current) && <div className="location-toolbar">
         {developerMode && !landing && <button className="location-back" aria-label="Back to Countries & Ports" title="Back to Countries & Ports" onClick={showLanding}><ArrowLeft size={17} /></button>}
         {developerMode && <label className="location-search">
           <Search size={16} />
@@ -196,9 +200,7 @@ export default function LocationWorkspace({
           )}
         </label>}
         <div className="location-toolbar-actions">
-          <button className="button secondary" disabled={!locations.ready || Boolean(preview) || (!developerMode && !current)} onClick={() => { if (leaveProfile()) setExtracting(true); }}>
-            <ClipboardPaste size={14} /> Information extractor
-          </button>
+          {(!current || directory) && extractor}
           {developerMode && <>
           <button
             className="button secondary location-add"
@@ -223,7 +225,7 @@ export default function LocationWorkspace({
           </button>
           </>}
         </div>
-      </div>
+      </div>}
       {landing ? (
         <div className="location-body">
           <section className="location-recents" aria-label="Recently viewed">
@@ -273,6 +275,7 @@ export default function LocationWorkspace({
           <KnowledgePanel
             key={current.key}
             target={current.target}
+            extractor={extractor}
             onDirtyChange={dirty => { profileDirty.current = dirty; }}
             open={open}
             visible={visible}
@@ -284,7 +287,7 @@ export default function LocationWorkspace({
             </nav> : undefined}
           />
       ) : null}
-      {extracting && <KnowledgeExtractor key={developerMode ? 'directory' : current?.key} current={current}
+      {extracting && <KnowledgeExtractor key={developerMode ? 'directory' : `extractor:${current?.key}`} current={current}
         locationKey={developerMode ? undefined : current?.key} onClose={() => setExtracting(false)} onSaved={key => {
           setExtracting(false);
           const record = records.find(item => item.key === key);

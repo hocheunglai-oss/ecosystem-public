@@ -732,7 +732,7 @@ body {
 }
 .enquiry-review ul {
   padding-left: 16px;
-  margin: 8px 0;
+  margin: 8px 0 0;
   display: grid;
   gap: 6px;
 }
@@ -1195,7 +1195,7 @@ body {
   overflow-wrap: anywhere;
 }
 .enquiry-review, .enquiry-imo-review { --notice-tone: var(--ui-danger); }
-.enquiry-review ul { margin-bottom: 0; }
+.enquiry-review { background: none; }
 #root .workspace-window .center-account-notice :is(p, span) {
   color: var(--ui-warning);
   font-size: var(--ui-text-label);

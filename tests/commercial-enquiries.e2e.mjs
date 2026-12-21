@@ -352,7 +352,7 @@ async function exerciseBatch(page, shot) {
   await expect(vessel).toHaveValue('SAMPLE LAKE');
   await expect(inputs.nth(1)).toHaveValue('');
   await expect(send).toBeDisabled();
-  await expect(modal.getByRole('button',{name:'SAVE DRAFTS'})).toBeDisabled();
+  await expect(modal.getByRole('button',{name:'SAVE DRAFTS',exact:true})).toBeDisabled();
   await shot('batch-suggestion');
   await modal.getByRole('button',{name:/Confirm MSC NICOLE X/i}).click();
   await expect(vessel).toHaveValue('MSC NICOLE X');

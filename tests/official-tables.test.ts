@@ -117,10 +117,10 @@ test('same-day distinct releases require review instead of silently preferring t
 const config = { origin: 'https://example.test', deploymentOrigin: 'https://stage.example.test' } as AuthConfig;
 function gateway(options: { signedIn?: boolean; active?: boolean; activated?: boolean; failure?: boolean } = {}) {
   const calls: string[] = [];
-  const value: AdministrationGateway = { cookies: ['renewed=synthetic; HttpOnly'], currentUser: async () => options.signedIn === false ? null : { isActive: options.active !== false, activated: options.activated !== false } as never, getPreview: async () => ({ readOnly: true }) as never, authenticatedRpc: async <T>(name: string) => { calls.push(name); if (options.failure) throw new Error('private diagnostic'); return { snapshot: unavailable() } as T; } };
+  const value: AdministrationGateway = { cookies: ['renewed=synthetic; HttpOnly'], currentUser: async () => options.signedIn === false ? null : { isActive: options.active !== false, activated: options.activated !== false } as never, authenticatedRpc: async <T>(name: string) => { calls.push(name); if (options.failure) throw new Error('private diagnostic'); return { snapshot: unavailable() } as T; } };
   return { value, calls };
 }
-test('snapshot requires active real session, permits VIEW AS reads and has no mutation surface', async () => {
+test('snapshot requires active real session, and has no mutation surface', async () => {
   for (const options of [{ signedIn: false }, { active: false }, { activated: false }]) { const g = gateway(options); assert.equal((await handleOfficialTable(new Request(`${config.origin}/api/official-tables/snapshot`), config, g.value)).status, 401); assert.deepEqual(g.calls, []); }
   const g = gateway(), response = await handleOfficialTable(new Request(`${config.origin}/api/official-tables/snapshot`), config, g.value);
   assert.equal(response.status, 200); assert.deepEqual(g.calls, ['eco_official_table_snapshot']); assert.match(response.headers.get('cache-control')!, /private, no-store/); assert.equal(response.headers.getSetCookie().length, 1);

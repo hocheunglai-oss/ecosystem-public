@@ -32,13 +32,11 @@ const control = page => page.locator('.home-display-controls').getByRole('button
 const panel = page => page.getByRole('region', { name: 'Notifications', exact: true });
 async function openInbox(page) { const toggle = page.getByRole('button', { name: 'Notifications', exact: true }); if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click(); return panel(page); }
 async function fixture(context, shared) {
-  const session = { user: { ...otto }, preview: null, latency: 0, getError: false, failWrite: false, hold: null, holdWrite: null, calls: [], writes: [] };
+  const session = { user: { ...otto }, latency: 0, getError: false, failWrite: false, hold: null, holdWrite: null, calls: [], writes: [] };
   await context.route('**/api/access/**', async route => {
     const path = new URL(route.request().url()).pathname.split('/api/access/')[1];
-    if (path === 'preview') { const input = route.request().postDataJSON(); session.preview = { ...input, officeName: input.officeId, readOnly: true }; }
-    if (path === 'preview/end') session.preview = null;
-    if (['session', 'preview', 'preview/end'].includes(path)) {
-      const response = { status: session.user ? 200 : 401, json: session.user ? structuredClone({ user: session.user, preview: session.preview }) : { message: 'Sign in required.' } };
+    if (path === 'session') {
+      const response = { status: session.user ? 200 : 401, json: session.user ? structuredClone({ user: session.user }) : { message: 'Sign in required.' } };
       if (path === 'session' && session.latency > 0) await new Promise(resolve => setTimeout(resolve, session.latency));
       return route.fulfill(response).catch(() => {});
     }
@@ -232,15 +230,12 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await openInbox(page); await expect(panel(page).locator('.inbox-list')).toHaveAttribute('aria-busy', 'false');
       await page.getByRole('button', { name: 'Notifications', exact: true }).click();
       shared.items.unshift(record(55)); await page.clock.fastForward(5000); await expect(page.locator('.inbox-count')).toHaveText('1'); await page.clock.resume();
-      await page.locator('.home-display-controls').getByRole('button', { name: 'View as', exact: true }).click(); await page.locator('.home-display-controls').getByRole('button', { name: 'Normal trader', exact: true }).click(); await expect(page.getByRole('status', { name: 'Role preview' }).first()).toBeVisible(); const previewCalls = session.calls.length;
-      await openInbox(page); await expect(panel(page).locator('.inbox-notification-row')).toHaveCount(0); await expect(page.locator('.inbox-count')).toHaveCount(0); await focus(page); assert.equal(session.calls.length, previewCalls); await shot('preview');
-      await page.getByRole('button', { name: 'Back to SAMPLE TRADER', exact: true }).first().click(); await expect(page.locator('.inbox-count')).toHaveText('1');
       session.latency = sessionLatency;
       let release; let started; const pending = new Promise(resolve => { started = resolve; }); session.hold = () => { started(); return new Promise(resolve => { release = resolve; }); }; await focus(page); await pending;
       shared.items.push(record(99, other.id)); session.user = { ...other }; await invalidateSession(page, other.id); await expect(page.locator('.hud-identity')).toContainText('OTHER TRADER'); release(); await openInbox(page); await expect(panel(page)).toContainText('FIXTURE 99'); await expect(panel(page)).not.toContainText('FIXTURE 54'); await expect(panel(page)).not.toContainText('FIXTURE 55'); await shot('other-user');
       session.user = null; await invalidateSession(page, null); await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible(); await expect(page.locator('.inbox-count')).toHaveCount(0); await shot('signed-out');
       const local = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.includes(':inbox'))); assert.ok(local.every(([key, value]) => key.includes('ecosystem.test.') || value.includes('LEGACY PRIVATE MESSAGE'))); assert.deepEqual(errors, []);
-      results.push({ engine, width, theme, passed: true }); console.log(`PASS ${engine} ${width} ${theme}: server pagination, parser selection, cross-device read, reload, retry receipt, TEST, preview, late read/write, 5s single-flight polling/backoff/visibility/online, signed out`);
+      results.push({ engine, width, theme, passed: true }); console.log(`PASS ${engine} ${width} ${theme}: server pagination, parser selection, cross-device read, reload, retry receipt, TEST, late read/write, 5s single-flight polling/backoff/visibility/online, signed out`);
     } catch (failure) { await shot('failure'); throw failure; } finally { await context.close(); await device2.close(); }
   } } finally { await browser.close(); }
 }

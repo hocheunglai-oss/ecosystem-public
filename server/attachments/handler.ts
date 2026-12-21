@@ -54,7 +54,6 @@ export async function handleAttachments(request:Request,config:AuthConfig,gatewa
    try{input=JSON.parse(raw);}catch{throw new ApiError(400,'Invalid attachment request.');}
   }
   const actor=await gateway.currentUser();if(!actor?.isActive||!actor.activated)throw new ApiError(401,'Sign in required.');
-  if(['prepare','complete','mutate'].includes(route)&&await gateway.getPreview())throw new ApiError(403,'Preview is read only.');
   if(route==='list')return respond(await gateway.authenticatedRpc('eco_list_profile_attachments'));
   if(route==='mutate')return respond(await gateway.authenticatedRpc('eco_mutate_profile_attachment',{p_input:mutation(input)}));
   if(route==='prepare'){

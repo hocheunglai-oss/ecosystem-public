@@ -9,7 +9,7 @@ import {
 } from './manifest.ts';
 import { platformBriefSignInHtml, platformBriefSignInPolicy, platformBriefSignInScript } from './signin.ts';
 
-export type PlatformBriefGateway = Pick<AuthGateway, 'cookies' | 'currentUser' | 'getPreview'>;
+export type PlatformBriefGateway = Pick<AuthGateway, 'cookies' | 'currentUser'>;
 export interface PlatformBriefStorage {
   read(path: string, maximumBytes: number): Promise<{ bytes: Uint8Array; contentType: string }>;
 }
@@ -83,7 +83,7 @@ export async function handlePlatformBrief(
       if (documentRequest) return signIn();
       throw new ApiError(401, 'Sign in required.');
     }
-    if (!user.isAdmin || await gateway.getPreview()) throw new ApiError(403, 'Access denied.');
+    if (!user.isAdmin) throw new ApiError(403, 'Access denied.');
 
     const asset = manifest.assets[name], objectPath = manifest.prefix + '/' + name;
     if (!Object.hasOwn(manifest.assets, name) || !asset || !platformBriefObjectPath.test(objectPath)

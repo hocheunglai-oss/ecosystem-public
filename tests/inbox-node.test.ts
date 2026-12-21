@@ -14,7 +14,7 @@ test('Vercel parsed JSON, raw string, buffer and streamed JSON reach the same au
  const body={requestId:'11111111-1111-4111-8111-111111111111',action:'dismiss-all'};
  for(const r of [req(body),req(JSON.stringify(body)),req(Buffer.from(JSON.stringify(body))),req(undefined,[JSON.stringify(body)])]){
   const calls:unknown[]=[];
-  const gateway={cookies:[],currentUser:async()=>({id:'owner',isActive:true,activated:true}),getPreview:async()=>null,authenticatedRpc:async(name:string,args:unknown)=>{calls.push({name,args});return {};}} as unknown as AdministrationGateway;
+  const gateway={cookies:[],currentUser:async()=>({id:'owner',isActive:true,activated:true}),authenticatedRpc:async(name:string,args:unknown)=>{calls.push({name,args});return {};}} as unknown as AdministrationGateway;
   const response=await handleInbox(await inboxNodeRequest(r,origin),{origin} as AuthConfig,gateway);
   assert.equal(response.status,200);assert.deepEqual(calls,[{name:'eco_mutate_enquiry_inbox',args:{p_input:{dataMode:'live',...body}}}]);
  }

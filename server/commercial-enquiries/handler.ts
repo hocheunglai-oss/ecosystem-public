@@ -65,7 +65,6 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
     const query = request.method === 'GET' && !board && !batchId ? fixtures ? fixtureQuery(url) : commercialQuery(url) : null;
     const actor = await gateway.currentUser();
     if (!actor?.isActive || !actor.activated) throw new ApiError(401,'Sign in required.');
-    if (await gateway.getPreview()) throw new ApiError(403,'Shared enquiries are unavailable in preview.');
     if (input?.action === 'vessel-history') {
       const { dataMode, imo, vessel, products } = input;
       const result = await gateway.authenticatedRpc<EnquiryVesselHistory>('eco_enquiry_vessel_history', { p_query: { dataMode, imo, vessel, products } });

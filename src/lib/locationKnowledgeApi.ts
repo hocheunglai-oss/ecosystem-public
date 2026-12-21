@@ -2,7 +2,7 @@ import type { Action, Contribution } from './model';
 import type { KnowledgeRevision, KnowledgeTarget } from './knowledge';
 import type { ContributionActivitySummary, ContributionPeriod } from './contributionActivity';
 import { parseLocationSnapshot, parseLocationContribution, parseLocationRevision, type LocationSnapshot } from './sharedLocationKnowledge';
-import { assertPreviewWritable } from './previewGuard';
+import { assertSessionAvailable } from './sessionGuard';
 import { assertLiveDataWritable } from './testWorkspaceGuard';
 
 export interface LocationKnowledgeEnvelope {
@@ -19,7 +19,7 @@ export type LocationKnowledgeWrite = {
 } & ({ action: Action } | { snapshot: LocationSnapshot });
 
 async function request<T>(path: string, body?: LocationKnowledgeWrite, signal?: AbortSignal): Promise<T> {
-  if (body) { assertPreviewWritable(); assertLiveDataWritable(); }
+  if (body) { assertSessionAvailable(); assertLiveDataWritable(); }
   const response = await fetch(`/api/location-knowledge/${path}`, {
     method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
     headers: { 'X-Eco-Data-Mode': 'live', ...(body ? { 'Content-Type': 'application/json', 'X-Eco-Request': '1' } : {}) },

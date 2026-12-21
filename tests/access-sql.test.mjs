@@ -380,80 +380,23 @@ test('access SQL against isolated native PostgreSQL', async t => {
       assert.equal(await query(`select (access_hold_request is null)::text from eco_private.users where id=${literal(ids[2])}`),'true');
       await assert.rejects(as(2,'select public.eco_current_user()'),/Unauthorized/);
     });
-    await t.test('role preview is session-bound, private, audited and never changes stored authority', async () => {
+    await t.test('only the current active session is available, with no role-selection routines or state', async () => {
       await seed();
-      const before=JSON.parse(await as(0,'select public.eco_current_user()'));
-      const preview=JSON.parse(await as(0,"select public.eco_set_preview('trader','sg')"));
-      assert.deepEqual(preview,{role:'trader',officeId:'sg',officeName:'Singapore',readOnly:true});
-      assert.deepEqual(JSON.parse(await as(0,'select public.eco_current_user()')),before);
-      assert.equal(JSON.parse(await as(0,'select public.eco_preview_state()')).preview.role,'trader');
-      assert.equal(JSON.parse(await as(1,'select public.eco_preview_state()')).preview,null);
-      for(const sql of ['select * from eco_private.role_previews',"select eco_private.update_user_before_preview('{}'::jsonb)",'select eco_private.list_users_before_preview()']) await assert.rejects(as(0,sql),/permission denied/);
-      await assert.rejects(as(2,"select public.eco_set_preview('admin','hk')"),/Forbidden/);
-      await assert.rejects(as(2,'select public.eco_preview_options()'),/Forbidden/);
-      assert.equal(await query("select count(*) from eco_private.access_audit where action='set-role-preview'"),'1');
-      await as(0,'select public.eco_set_preview(null,null)');
-      assert.equal(JSON.parse(await as(0,'select public.eco_preview_state()')).preview,null);
-    });
-    await t.test('every preview role denies direct authenticated writes; only ADMIN may read the directory', async () => {
-      await seed();
-      for(const [role,office] of [['admin','hk'],['trader','hk'],['spc-trader','hk'],['manager','hk'],['credit','CREDIT'],['manager','CREDIT']]){
-        await as(0,`select public.eco_set_preview(${literal(role)},${literal(office)})`);
-        for(const sql of [update(patch()),'select public.eco_dismiss_password_prompt()','select public.eco_finish_activation()']) await assert.rejects(as(0,sql),/Preview is read only/);
-        if(role==='admin')assert.ok(JSON.parse(await as(0,'select public.eco_list_users()')).users.length);else await assert.rejects(as(0,'select public.eco_list_users()'),/Forbidden/);
+      assert.equal(await query("select to_regclass('eco_private.role_previews') is null"),'t');
+      for (const name of ['public.eco_set_preview(text,text)','public.eco_preview_options()', 'eco_private.preview_json(uuid)']) {
+        assert.equal(await query('select to_regprocedure('+literal(name)+') is null'),'t');
       }
-      await assert.rejects(as(0,"select public.eco_set_preview('credit','hk')"),/Invalid preview/);
-      await assert.rejects(as(0,"select public.eco_set_preview('root','hk')"),/Invalid preview/);
-      await assert.rejects(as(0,"select public.eco_set_preview('admin','unknown')"),/Invalid preview/);
-    });
-    await t.test('preview cannot follow a revoked/deleted session or restore authority after demotion', async () => {
-      await seed();await as(0,"select public.eco_set_preview('admin','hk')");
-      await query(`update eco_private.users set is_admin=false where id=${literal(ids[0])}`);
-      assert.equal(JSON.parse(await as(0,'select public.eco_preview_state()')).preview,null);
-      await assert.rejects(as(0,"select public.eco_set_preview('admin','hk')"),/Forbidden/);
-      await seed();await as(0,"select public.eco_set_preview('manager','sg')");
-      await query(`insert into eco_private.revoked_sessions(session_id,user_id) values(${literal(sessions[0])},${literal(ids[0])})`);
-      await assert.rejects(as(0,'select public.eco_preview_state()'),/Unauthorized/);
-      await query(`delete from auth.sessions where id=${literal(sessions[0])}`);
-      assert.equal(await query('select count(*) from eco_private.role_previews'),'0');
-    });
-    await t.test('fresh password proof cannot escape original-session preview and pending credentials block entry', async () => {
-      await seed();const proof='dddddddd-dddd-4ddd-8ddd-dddddddddddd', req='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-      await query(`insert into auth.sessions(id,user_id) values(${literal(proof)},${literal(ids[0])})`);
-      const reset=`select public.eco_begin_admin_operation_v2(${literal(ids[0])},${literal(proof)},${literal(req)},'reset-password',${literal(JSON.stringify({id:ids[2],expectedRevision:1}))}::jsonb,${literal('a'.repeat(64))},${literal(sessions[0])})`;
-      const own=`select public.eco_begin_password_change_v3(${literal(ids[0])},${literal(proof)},${literal(sessions[0])})`;
-      await as(0,"select public.eco_set_preview('trader','hk')");
-      await assert.rejects(query(`set role service_role;${reset}`),/Preview is read only/);
-      await assert.rejects(query(`set role service_role;${own}`),/Preview is read only/);
-      assert.equal(await query('select count(*) from eco_private.admin_operations'),'0');
-      await as(0,'select public.eco_set_preview(null,null)');
-      await query(`set role service_role;${reset}`);
-      await assert.rejects(as(0,"select public.eco_set_preview('admin','hk')"),/Account operation pending/);
-      await assert.rejects(as(0,reset),/permission denied/);
-    });
-    await t.test('concurrent preview and password approval serialize on the same lock in either order', async () => {
-      const proof='dddddddd-dddd-4ddd-8ddd-dddddddddddd', req='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-      const waitForLock=async()=>{
-        for(let n=0;n<100;n++){
-          if(await query("select exists(select 1 from pg_catalog.pg_locks where locktype='advisory' and classid=1857 and objid=2026 and granted)")==='t')return;
-          await new Promise(resolve=>setTimeout(resolve,5));
-        }
-        assert.fail('Test transaction never acquired its lock');
-      };
-      for(const operation of ['own','admin'])for(const previewFirst of [true,false]){
-        await seed();await query(`insert into auth.sessions(id,user_id) values(${literal(proof)},${literal(ids[0])})`);
-        const start=operation==='own'?`select public.eco_begin_password_change_v3(${literal(ids[0])},${literal(proof)},${literal(sessions[0])})`:
-          `select public.eco_begin_admin_operation_v2(${literal(ids[0])},${literal(proof)},${literal(req)},'reset-password',${literal(JSON.stringify({id:ids[2],expectedRevision:1}))}::jsonb,${literal('a'.repeat(64))},${literal(sessions[0])})`;
-        const held="select pg_catalog.pg_advisory_xact_lock(1857,2026);select pg_catalog.pg_sleep(0.2);";
-        const first=previewFirst?as(0,held+"select public.eco_set_preview('trader','hk')"):
-          query(`begin;set local role service_role;${held}${start};commit`);
-        await waitForLock();
-        const rejected=previewFirst?query(`set role service_role;${start}`):as(0,"select public.eco_set_preview('admin','hk')");
-        await assert.rejects(rejected,previewFirst?/Preview is read only/:/Account operation pending|Unauthorized/);
-        await first;
-        assert.equal(await query("select count(*) from eco_private.admin_operations where state='pending'"),previewFirst?'0':'1');
-        assert.equal(await query('select count(*) from eco_private.role_previews'),previewFirst?'1':'0');
+      for (const sql of ["select eco_private.update_user_checked('{}'::jsonb)", 'select eco_private.list_users_checked()', 'select eco_private.assert_active_session(null,null)']) {
+        await assert.rejects(as(0,sql),/permission denied/);
       }
+      for (const i of [0,2]) {
+        assert.equal(await as(i,'select public.eco_origin_session_id()'),sessions[i]);
+        assert.deepEqual(JSON.parse(await as(i,'select public.eco_preview_state()')),{sessionId:sessions[i],preview:null});
+      }
+      await assert.rejects(query('set role anon; select public.eco_origin_session_id()'),/permission denied/);
+      await query('insert into eco_private.revoked_sessions(session_id,user_id) values('+literal(sessions[0])+','+literal(ids[0])+')');
+      await assert.rejects(as(0,'select public.eco_origin_session_id()'),/Unauthorized/);
+      assert.equal(await as(2,'select public.eco_origin_session_id()'),sessions[2]);
     });
     const deletion=(target=ids[2],revision=1,request='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',actor=0,proof=sessions[actor],origin=sessions[actor])=>
       `select public.eco_delete_user(${literal(ids[actor])},${literal(proof)},${literal(origin)},${literal(request)},${literal(target)},${revision})`;
@@ -483,8 +426,8 @@ test('access SQL against isolated native PostgreSQL', async t => {
       await assert.rejects(service(deletion(ids[2],1,requestId,0,sessions[1])),/Unauthorized/);
       const proof='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
       await query(`insert into auth.sessions(id,user_id) values(${literal(proof)},${literal(ids[0])})`);
-      await as(0,"select public.eco_set_preview('admin','hk')");
-      await assert.rejects(service(deletion(ids[2],1,requestId,0,proof)),/Preview is read only/);
+      await query('insert into eco_private.revoked_sessions(session_id,user_id) values('+literal(sessions[0])+','+literal(ids[0])+')');
+      await assert.rejects(service(deletion(ids[2],1,requestId,0,proof)),/Unauthorized/);
       assert.equal(await query("select count(*) from eco_private.access_audit where action='delete-user'"),'0');
     });
     await t.test('delete refuses stale revisions and pending credential writes',async()=>{
@@ -534,15 +477,11 @@ test('access SQL against isolated native PostgreSQL', async t => {
       await assert.rejects(as(1,phoneRequest()),/Request conflict/);
       await assert.rejects(as(2,phoneRequest('+6591815999','bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb')),/Phone request pending/);
     });
-    await t.test('phone queue exposes own history to traders and all pending requests only to administrators outside preview',async()=>{
+    await t.test('phone queue exposes own history to traders and all pending requests only to administrators',async()=>{
       await seed();await as(2,phoneRequest());await as(0,phoneRequest('+85268885575','bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb'));
       const own=JSON.parse(await as(2,'select public.eco_list_phone_requests()')).requests;assert.equal(own.length,1);assert.equal(own[0].userId,ids[2]);
       assert.equal(JSON.parse(await as(1,'select public.eco_list_phone_requests()')).requests.length,2);
-      await as(1,"select public.eco_set_preview('trader','hk')");
-      assert.deepEqual(JSON.parse(await as(1,'select public.eco_list_phone_requests()')).requests,[]);
-      await assert.rejects(as(1,phoneRequest('+85268885576','cccccccc-1111-4111-8111-cccccccccccc')),/Preview is read only/);
-      await assert.rejects(as(1,phoneReview()),/Preview is read only/);
-      await as(1,'select public.eco_set_preview(null,null)');await as(1,phoneReview());
+      await as(1,phoneReview());
       assert.equal(JSON.parse(await as(0,'select public.eco_list_phone_requests()')).requests.length,1);
       assert.equal(JSON.parse(await as(2,'select public.eco_list_phone_requests()')).requests[0].status,'approved');
     });

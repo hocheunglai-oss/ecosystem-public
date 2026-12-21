@@ -17,7 +17,7 @@ test('the actual Supabase SDK adapter keeps provider tokens in secure HttpOnly c
   try {
     globalThis.fetch=async(input,init)=>{
       const url=String(input);
-      if(url.endsWith('/rest/v1/rpc/eco_preview_state')) return Response.json({preview:null,sessionId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'});calls.push(url);
+      if(url.endsWith('/rest/v1/rpc/eco_origin_session_id')) return Response.json('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');calls.push(url);
       if(url.includes('eco_consume_login_attempt')) {
         assert.equal(new Headers(init?.headers).get('apikey'),config.secretKey);
         const body=JSON.parse(String(init?.body));assert.match(body.p_bucket,/^[a-f0-9]{64}$/);assert.doesNotMatch(String(init?.body),/person@example/);
@@ -59,7 +59,7 @@ for (const scenario of ['success','wrong-current-password','wrong-identity','mem
     try {
       globalThis.fetch=async(input,init)=>{
         const url=String(input);
-      if(url.endsWith('/rest/v1/rpc/eco_preview_state')) return Response.json({preview:null,sessionId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'});
+      if(url.endsWith('/rest/v1/rpc/eco_origin_session_id')) return Response.json('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
         if(url.includes('/auth/v1/logout?scope=local')) return new Response(null,{status:204});
         if(url.includes('/token?grant_type=password')) {
           calls.push(providerPasswordUpdated?'replacement-login':'reauthenticate');
@@ -132,7 +132,7 @@ for (const scenario of ['user-503', 'user-network', 'refresh-429', 'refresh-503'
     try {
       globalThis.fetch = async input => {
         const url = String(input);
-        if (url.endsWith('/rest/v1/rpc/eco_preview_state')) return Response.json({ preview: null, sessionId: sid });
+        if (url.endsWith('/rest/v1/rpc/eco_origin_session_id')) return Response.json(sid);
         if (url.endsWith('/rest/v1/rpc/eco_current_user')) { membershipReads++; return Response.json(member); }
         if (url.includes('/token?grant_type=refresh_token')) {
           if (recovering) return Response.json(makeSession(now + 900));
@@ -177,7 +177,7 @@ test('persistent cookies reopen, refresh for 400 days, and still honor logout an
   try {
     globalThis.fetch=async(input,init)=>{
       const url=String(input);
-      if(url.endsWith('/rest/v1/rpc/eco_preview_state')) return Response.json({preview:null,sessionId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'});
+      if(url.endsWith('/rest/v1/rpc/eco_origin_session_id')) return Response.json('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
       if(url.includes('/token?grant_type=password')) return Response.json(result(now+900,'synthetic-initial-refresh'));
       if(url.includes('/token?grant_type=refresh_token')) {refreshes++;return Response.json(result(now+900,'synthetic-refreshed-value'));}
       if(url.endsWith('/auth/v1/user')) return Response.json(providerUser);
@@ -228,7 +228,7 @@ for (const kind of ['create-user','reset-password'] as const) for (const scenari
     try {
       globalThis.fetch=async(input,init)=>{
         const url=String(input),headers=new Headers(init?.headers),body=init?.body?JSON.parse(String(init.body)):null;
-        if(url.endsWith('/rest/v1/rpc/eco_preview_state')) return Response.json({preview:null,sessionId:sid});
+        if(url.endsWith('/rest/v1/rpc/eco_origin_session_id')) return Response.json(sid);
         if(url.includes('/auth/v1/logout?scope=local')) return new Response(null,{status:204});
         if(url.includes('/token?grant_type=password')){
           calls.push('reauthenticate');assert.equal(body.email,actor.email);assert.equal(body.password,'Synthetic Admin 9');
@@ -329,7 +329,7 @@ for(const type of ['invite','recovery'] as const)for(const scenario of ['success
   });
 }
 
-test('administrator proof uses a separate session; a racing preview rejects approval without replacing browser cookies',async()=>{
+test('administrator proof uses a separate session; an authorization change rejects approval without replacing browser cookies',async()=>{
   const config:AuthConfig={origin:'https://eco.example.test',supabaseUrl:'https://fixture.supabase.co',publishableKey:'fixture-publishable',secretKey:'fixture-server',rateLimitSecret:'fixture-rate-secret-at-least-32-characters',secureCookies:true};
   const id='11111111-1111-4111-8111-111111111111',originalSid='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',proofSid='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   const member={id,email:'admin@example.test',displayName:'Admin',officeId:'hk',officeName:'Hong Kong',isAdmin:true,isManager:false,isSpcTrader:false,isActive:true,activated:true,passwordChangeSuggested:false,revision:1};
@@ -338,12 +338,12 @@ test('administrator proof uses a separate session; a racing preview rejects appr
   try{
     globalThis.fetch=async(input,init)=>{
       const url=String(input),body=init?.body?JSON.parse(String(init.body)):null;
-      if(url.endsWith('/rpc/eco_preview_state'))return Response.json({preview:null,sessionId:originalSid});
+      if(url.endsWith('/rpc/eco_origin_session_id'))return Response.json(originalSid);
       if(url.includes('/token?grant_type=password'))return Response.json({access_token:token,refresh_token:'fixture-proof-refresh',expires_in:900,token_type:'bearer',user:{id,email:member.email,app_metadata:{},user_metadata:{},aud:'authenticated',created_at:new Date().toISOString()}});
       if(url.endsWith('/rpc/eco_current_user')){assert.equal(new Headers(init?.headers).get('authorization'),'Bearer '+token);return Response.json(member);}
       if(url.endsWith('/rpc/eco_begin_admin_operation_v2')){
         assert.equal(body.p_origin_session_id,originalSid);assert.equal(body.p_session_id,proofSid);denied=true;
-        return Response.json({code:'42501',message:'Preview is read only'},{status:403});
+        return Response.json({code:'42501',message:'Forbidden'},{status:403});
       }
       if(url.includes('/auth/v1/logout?scope=local')){assert.equal(new Headers(init?.headers).get('authorization'),'Bearer '+token);cleaned=true;return new Response(null,{status:204});}
       throw new Error('Unexpected request including forbidden provider password update: '+url);
@@ -354,7 +354,7 @@ test('administrator proof uses a separate session; a racing preview rejects appr
   }finally{globalThis.fetch=original;}
 });
 
-for (const scenario of ['success','wrong-password','demoted','preview-denied','stale','last-admin','uncertain'] as const) {
+for (const scenario of ['success','wrong-password','demoted','denied','stale','last-admin','uncertain'] as const) {
   test(`delete uses separate administrator proof, original session and atomic SQL: ${scenario}`, async () => {
     const config:AuthConfig={origin:'https://eco.example.test',supabaseUrl:'https://fixture.supabase.co',publishableKey:'fixture-publishable',secretKey:'fixture-server-only',rateLimitSecret:'fixture-rate-secret-32-characters-long',secureCookies:true};
     const actorId='11111111-1111-4111-8111-111111111111',targetId='22222222-2222-4222-8222-222222222222';
@@ -367,7 +367,7 @@ for (const scenario of ['success','wrong-password','demoted','preview-denied','s
     try {
       globalThis.fetch=async(input,init)=>{
         const url=String(input),body=init?.body?JSON.parse(String(init.body)):null;
-        if(url.endsWith('/rest/v1/rpc/eco_preview_state'))return Response.json({preview:null,sessionId:originSid});
+        if(url.endsWith('/rest/v1/rpc/eco_origin_session_id'))return Response.json(originSid);
         if(url.includes('/token?grant_type=password')) {
           calls.push('proof');assert.equal(body.email,actor.email);assert.equal(body.password,'Synthetic Admin 9');
           return scenario==='wrong-password'?Response.json({code:'invalid_credentials',msg:'Rejected'},{status:400}):Response.json({access_token:token,refresh_token:'synthetic-refresh',expires_in:900,token_type:'bearer',user:provider});
@@ -376,7 +376,7 @@ for (const scenario of ['success','wrong-password','demoted','preview-denied','s
         if(url.endsWith('/rest/v1/rpc/eco_delete_user')) {
           calls.push('delete');assert.equal(new Headers(init?.headers).get('apikey'),config.secretKey);
           assert.deepEqual(body,{p_actor_id:actorId,p_session_id:proofSid,p_origin_session_id:originSid,p_request_id:requestId,p_target_id:targetId,p_expected_revision:3});
-          const code=scenario==='preview-denied'?'42501':scenario==='stale'?'PT409':scenario==='last-admin'?'23514':scenario==='uncertain'?'XX000':null;
+          const code=scenario==='denied'?'42501':scenario==='stale'?'PT409':scenario==='last-admin'?'23514':scenario==='uncertain'?'XX000':null;
           return code?Response.json({code,message:'Synthetic rejection'},{status:400}):Response.json({deletedUserId:targetId});
         }
         if(url.includes('/logout?scope=local')){calls.push('release-proof');return new Response(null,{status:204});}
@@ -387,7 +387,7 @@ for (const scenario of ['success','wrong-password','demoted','preview-denied','s
       if(scenario==='success')assert.deepEqual(await promise,{deletedUserId:targetId});
       else await assert.rejects(promise,(error:unknown)=>{
         const result=error as {status:number;operationState?:string};
-        assert.equal(result.status,scenario==='demoted'||scenario==='preview-denied'?403:scenario==='stale'?409:scenario==='uncertain'?503:400);
+        assert.equal(result.status,scenario==='demoted'||scenario==='denied'?403:scenario==='stale'?409:scenario==='uncertain'?503:400);
         assert.equal(result.operationState,scenario==='uncertain'?'pending':undefined);return true;
       });
       assert.deepEqual(gateway.cookies,[]);

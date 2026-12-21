@@ -24,7 +24,6 @@ import type { OpenWorkspace, WorkspaceNavigationContext } from "./workspaceNavig
 import "./locations.css";
 import KnowledgeExtractor from "./KnowledgeExtractor";
 import LocationStorageStatus from './LocationStorageStatus';
-import { useAccess } from './auth';
 import { useTestWorkspace } from './TestWorkspace';
 import { ECO_STAGE_ONE_PORT_ID } from '../shared/ecoRelease';
 
@@ -70,7 +69,6 @@ export default function LocationWorkspace({
   context?: WorkspaceNavigationContext;
 }) {
   const { state, actor, locations } = useDemo();
-  const { preview } = useAccess();
   const { developerMode } = useTestWorkspace();
   const records = useMemo(
     () => locationRecords(state),
@@ -172,7 +170,7 @@ export default function LocationWorkspace({
     : [];
   const directory = developerMode && Boolean(index || normalized);
   const landing = developerMode && !current && !directory;
-  const extractor = <button type="button" className="button secondary" disabled={!locations.ready || Boolean(preview) || (!developerMode && !current)}
+  const extractor = <button type="button" className="button secondary" disabled={!locations.ready || (!developerMode && !current)}
     onClick={() => { if (leaveProfile()) setExtracting(true); }}>
     <ClipboardPaste size={15} /> Information extractor
   </button>;
@@ -204,7 +202,7 @@ export default function LocationWorkspace({
           {developerMode && <>
           <button
             className="button secondary location-add"
-            disabled={!locations.ready || Boolean(preview)}
+            disabled={!locations.ready}
             onClick={() => { if (leaveProfile()) setAdding(true); }}
           >
             <Plus size={14} /> Add location

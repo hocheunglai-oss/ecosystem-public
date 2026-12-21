@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import type { AccessUser, RolePreview } from '../shared/access.ts';
+import type { AccessUser } from '../shared/access.ts';
 import type { AdministrationGateway } from '../server/admin/handler.ts';
 import type { AuthConfig } from '../server/auth/config.ts';
 import { handleInbox } from '../server/inbox/handler.ts';
 import { ApiError } from '../server/auth/validation.ts';
 const origin='https://eco.example.test',url=origin+'/api/enquiries/inbox',config={origin,deploymentOrigin:'https://staged.example.test'} as AuthConfig;
 const user:AccessUser={id:randomUUID(),email:'fixture@example.test',displayName:'Synthetic',officeId:'credit',officeName:'Credit',isActive:true,activated:true,isAdmin:false,isSpcTrader:false,isManager:false,passwordChangeSuggested:false,revision:1};
-function fixture(actor:AccessUser|null=user,preview:RolePreview|null=null){
+function fixture(actor:AccessUser|null=user){
  const calls:{name:string;args?:Record<string,unknown>}[]=[];
- const gateway:AdministrationGateway={cookies:[],currentUser:async()=>actor,getPreview:async()=>preview,authenticatedRpc:async<T>(name:string,args?:Record<string,unknown>)=>{calls.push({name,args});return {items:[],nextCursor:null,unreadCount:0} as T;}};
+ const gateway:AdministrationGateway={cookies:[],currentUser:async()=>actor,authenticatedRpc:async<T>(name:string,args?:Record<string,unknown>)=>{calls.push({name,args});return {items:[],nextCursor:null,unreadCount:0} as T;}};
  return {gateway,calls};
 }
 function get(suffix='',headers:Record<string,string>={}){return new Request(url+suffix,{headers:{'X-Eco-Data-Mode':'live',...headers}});}
@@ -22,9 +22,6 @@ test('inbox rejects missing authentication and inactive/unactivated users',async
 test('inbox requires explicit LIVE, exact endpoint and bounded unambiguous query',async()=>{
  for(const r of [new Request(url),get('',{'X-Eco-Data-Mode':'test'}),get('?owner='+randomUUID()),get('?limit=51'),get('?limit=01'),get('?limit=1&limit=2'),get('?cursor='),get('?cursor=x&cursor=y'),get('/other'),new Request(url,{method:'DELETE'})]){const f=fixture();const response=await handleInbox(r,config,f.gateway);assert.ok(response.status>=400);noStore(response);assert.deepEqual(f.calls,[]);}
  for(const limit of [1,25,50]){const f=fixture();assert.equal((await handleInbox(get('?limit='+limit),config,f.gateway)).status,200);assert.deepEqual(f.calls,[{name:'eco_list_enquiry_inbox',args:{p_query:{dataMode:'live',limit}}}]);}
-});
-test('VIEW AS reads empty without inbox SQL and denies writes including administrator preview',async()=>{
- for(const role of ['trader','admin'] as const){const f=fixture({...user,isAdmin:true},{role,officeId:'hk',officeName:'Hong Kong',readOnly:true});const response=await handleInbox(get(),config,f.gateway);assert.deepEqual(await response.json(),{items:[],nextCursor:null,unreadCount:0});assert.equal((await handleInbox(post({requestId:randomUUID(),action:'dismiss-all'}),config,f.gateway)).status,403);assert.deepEqual(f.calls,[]);}
 });
 test('inbox writes enforce CSRF, strict schema and bounded body before calling SQL',async()=>{
  const base={requestId:randomUUID(),action:'read',id:randomUUID()};
@@ -38,11 +35,10 @@ test('inbox preserves refreshed cookies and safe errors without leaking provider
 test('only successful first-page LIVE reads wake shared email intake',async()=>{
  let wakes=0;
  const wake=()=>{wakes++};
- const preview={role:'trader' as const,officeId:'hk',officeName:'Hong Kong',readOnly:true as const};
  for(const r of [get('?cursor=older'),get('?owner=invalid'),get('',{'X-Eco-Data-Mode':'test'}),post({requestId:randomUUID(),action:'dismiss-all'})]){
   await handleInbox(r,config,fixture().gateway,wake);
  }
- for(const f of [fixture(null),fixture({...user,isActive:false}),fixture({...user,activated:false}),fixture(user,preview)]){
+ for(const f of [fixture(null),fixture({...user,isActive:false}),fixture({...user,activated:false})]){
   await handleInbox(get(),config,f.gateway,wake);
  }
  const failed=fixture();failed.gateway.authenticatedRpc=async()=>{throw new Error('unavailable')};

@@ -10,7 +10,7 @@ import type {
   FeedbackContributionSummary,
 } from "../../shared/admin";
 import type { SystemHealth, SystemInformation } from "../../shared/system";
-import { assertPreviewWritable } from "./previewGuard";
+import { assertSessionAvailable } from "./sessionGuard";
 
 /** Browser adapter only; server authentication, attribution and access rules are authoritative. */
 export async function adminRequest<T>(
@@ -18,7 +18,7 @@ export async function adminRequest<T>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
-  if (body !== undefined) { assertPreviewWritable(); assertLiveDataWritable(); }
+  if (body !== undefined) { assertSessionAvailable(); assertLiveDataWritable(); }
   const response = await fetch(`/api/admin/${path}`, {
     method: body === undefined ? "GET" : "POST",
     credentials: "same-origin",

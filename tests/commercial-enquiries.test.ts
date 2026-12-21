@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {Readable} from 'node:stream';
 import type {IncomingMessage} from 'node:http';
-import type {AccessUser,RolePreview} from '../shared/access.ts';
+import type {AccessUser} from '../shared/access.ts';
 import type {AdministrationGateway} from '../server/admin/handler.ts';
 import type {AuthConfig} from '../server/auth/config.ts';
 import {handleCommercialEnquiries} from '../server/commercial-enquiries/handler.ts';
@@ -13,7 +13,7 @@ import {ApiError} from '../server/auth/validation.ts';
 const origin='https://eco.example.test',url=origin+'/api/enquiries/records',config={origin,deploymentOrigin:'https://staged.example.test'} as AuthConfig;
 const user:AccessUser={id:randomUUID(),email:'synthetic@example.test',displayName:'Synthetic',officeId:'CREDIT',officeName:'Credit',isActive:true,activated:true,isAdmin:false,isSpcTrader:false,isManager:false,passwordChangeSuggested:false,revision:1};
 const payload=()=>({dataMode:'live',requestId:randomUUID(),id:randomUUID(),expectedRevision:0,action:'confirm',source:{rawText:'SYNTHETIC PORT SINGAPORE',parsed:null,parserVersion:null,inboxId:null},reviewed:{vessel:'SYNTHETIC',imo:'9876543',eta:'20 OCT',portId:'port-singapore',buyerText:null,buyerId:null,products:[{grade:'VLSFO',quantityText:'100-200'}],remarks:'',rmk:false,viscosity:[],formattedText:'SYNTHETIC',warnings:[]}});
-function fixture(actor:AccessUser|null=user,preview:RolePreview|null=null){const calls:unknown[]=[];const gateway:AdministrationGateway={cookies:[],currentUser:async()=>actor,getPreview:async()=>preview,authenticatedRpc:async<T>(name:string,args?:Record<string,unknown>)=>{calls.push({name,args});
+function fixture(actor:AccessUser|null=user){const calls:unknown[]=[];const gateway:AdministrationGateway={cookies:[],currentUser:async()=>actor,authenticatedRpc:async<T>(name:string,args?:Record<string,unknown>)=>{calls.push({name,args});
  if (name==='eco_enquiry_vessel_history') return {
    peers:[{exact:false,trader:'PARTIAL'},{exact:true,trader:'FIRST'},{exact:true,trader:'SECOND'}],
    stems:[{date:'2026-04-17',suppliers:['A','B'],nameOnly:true,price:'PRIVATE'}],
@@ -22,7 +22,7 @@ function fixture(actor:AccessUser|null=user,preview:RolePreview|null=null){const
  return {items:[],nextCursor:null} as T;}};return {calls,gateway};}
 const get=(suffix='',headers:Record<string,string>={})=>new Request(url+suffix,{headers:{'X-Eco-Data-Mode':'live',...headers}});
 const post=(body:unknown,headers:Record<string,string>={})=>new Request(url,{method:'POST',headers:{origin,'Content-Type':'application/json','X-Eco-Request':'1','X-Eco-Data-Mode':'live',...headers},body:JSON.stringify(body)});
-test('vessel lookup uses a scoped read and rejects extra identity, invalid data and previews',async()=>{
+test('vessel lookup uses a scoped read and rejects extra identity, invalid data and unauthenticated requestss',async()=>{
  const f=fixture();
  const input={dataMode:'live',action:'vessel-history',imo:'9876543',vessel:'TEST',products:[{grade:'VLSFO',quantityText:'100 – 200'}]};
  const response=await handleCommercialEnquiries(post(input),config,f.gateway);
@@ -40,8 +40,8 @@ test('vessel lookup uses a scoped read and rejects extra identity, invalid data 
   assert.equal((await handleCommercialEnquiries(post({...input,...change}),config,f.gateway)).status,400);
  }
  assert.equal(f.calls.length,1);
- for(const [actor,preview,status] of [[null,null,401],[user,{role:'trader'} as RolePreview,403]] as const) {
-   const blocked=fixture(actor,preview);
+ {
+   const blocked=fixture(null), status=401;
    assert.equal((await handleCommercialEnquiries(post(input),config,blocked.gateway)).status,status);
    assert.deepEqual(blocked.calls,[]);
  }
@@ -62,15 +62,13 @@ test('complete owned email batches use one RPC and reject skipped checks before 
  assert.equal((await submit({...batch,items:[items[0],items[0]]})).status,400);
  assert.equal((await submit({...batch,batchId:randomUUID()})).status,400);
  assert.equal((await submit(batch,fixture(null))).status,401);
- assert.equal((await submit(batch,fixture(user,{role:'trader',officeId:'hk',officeName:'Hong Kong',readOnly:true}))).status,403);
  const f=fixture();
  f.gateway.authenticatedRpc=async<T>()=>({batchId,ownerId:randomUUID(),items:[]} as T);
  assert.equal((await handleCommercialEnquiries(get('?batch='+batchId),config,f.gateway)).status,404);
 });
-test('commercial reads and writes require active authentication, LIVE and no VIEW AS',async()=>{
+test('commercial reads and writes require active authentication and LIVE',async()=>{
  for(const actor of [null,{...user,isActive:false},{...user,activated:false}]){const f=fixture(actor);for(const r of [get(),post(payload())])assert.equal((await handleCommercialEnquiries(r,config,f.gateway)).status,401);assert.deepEqual(f.calls,[]);}
  for(const r of [get('',{'X-Eco-Data-Mode':'test'}),new Request(url),post({...payload(),dataMode:'test'})]){const f=fixture();assert.equal((await handleCommercialEnquiries(r,config,f.gateway)).status,403);assert.deepEqual(f.calls,[]);}
- for(const role of ['admin','trader'] as const){const f=fixture({...user,isAdmin:true},{role,officeId:'hk',officeName:'Hong Kong',readOnly:true});for(const r of [get(),post(payload())])assert.equal((await handleCommercialEnquiries(r,config,f.gateway)).status,403);assert.deepEqual(f.calls,[]);}
 });
 test('Singapore queue requires admin or SPC, never manager/CREDIT membership; own creation needs neither',async()=>{
  for(const actor of [user,{...user,isManager:true}]){const f=fixture(actor);assert.equal((await handleCommercialEnquiries(get('?scope=singapore'),config,f.gateway)).status,403);assert.deepEqual(f.calls,[]);assert.equal((await handleCommercialEnquiries(post(payload()),config,f.gateway)).status,200);}
@@ -119,7 +117,7 @@ test('the speed board requires a real SPC role and presents only standard trade 
 test('supplier board guards delta batches and individual reply lookups with real live SPC authority',async()=>{
   const id=randomUUID(), path='?board=2&reply='+id+'&revision=3';
   for(const suffix of ['?board=2','?board=2&ids='+id,path]) {
-    for(const f of [fixture(user),fixture({...user,isAdmin:true},{role:'trader',officeId:'hk',officeName:'HK',readOnly:true})]) {
+    for(const f of [fixture(user),fixture({...user,isManager:true})]) {
       assert.equal((await handleCommercialEnquiries(get(suffix),config,f.gateway)).status,403);
       assert.equal(f.calls.length,0);
     }
@@ -217,9 +215,6 @@ test('fixture register uses separate editor RPCs and rejects altered authority a
     assert.equal((await handleCommercialEnquiries(put(bad), config, rejected.gateway)).status, 400);
   }
   assert.deepEqual(rejected.calls, []);
-  const preview = fixture({ ...user, isAdmin: true }, { role: 'admin', officeId: 'hk', officeName: 'Hong Kong', readOnly: true });
-  for (const request of [read(), put(input)]) assert.equal((await handleCommercialEnquiries(request, config, preview.gateway)).status, 403);
-  assert.deepEqual(preview.calls, []);
 });
 test('fixture cancellation and reinstatement accept either editor version or pending-owner revision', async () => {
   const resource = origin + '/api/enquiries/fixtures';

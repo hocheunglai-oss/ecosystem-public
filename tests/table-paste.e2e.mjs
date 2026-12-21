@@ -22,13 +22,13 @@ async function paste(field, text, html = '') {
   }, { text, html });
 }
 async function fixture(context) {
-  const state = { user: structuredClone(user), preview: null, writes: [], external: [] };
+  const state = { user: structuredClone(user), writes: [], external: [] };
   await context.route('**/api/**', route => { if (route.request().method() !== 'GET') state.writes.push(route.request().url()); return route.fulfill({ status: 404, json: { message: 'Synthetic fixture only.' } }); });
   await context.route('**://paste-untrusted.invalid/**', route => { state.external.push(route.request().url()); return route.abort(); });
   await installEmptyLiveInbox(context);
-  await installSharedLocations(context, { user: () => state.user, preview: () => state.preview });
-  await installProfileTabMocks(context, { ownerId: () => state.user?.id, preview: () => Boolean(state.preview) });
-  await context.route('**/api/access/**', route => route.fulfill(state.user ? { json: new URL(route.request().url()).pathname.endsWith('/session') ? { user: state.user, preview: state.preview } : { users: [state.user], offices: [], requests: [] } } : { status: 401, json: { message: 'Sign in required.' } }));
+  await installSharedLocations(context, { user: () => state.user });
+  await installProfileTabMocks(context, { ownerId: () => state.user?.id });
+  await context.route('**/api/access/**', route => route.fulfill(state.user ? { json: new URL(route.request().url()).pathname.endsWith('/session') ? { user: state.user } : { users: [state.user], offices: [], requests: [] } } : { status: 401, json: { message: 'Sign in required.' } }));
   await context.route('**/api/admin/**', route => route.fulfill({ json: { count: 0, items: [] } }));
   await context.route('**/api/suppliers/**', route => route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 50 } }));
   await context.route('**/api/enquiries/test-policy', route => route.fulfill({ json: { enabled: false } }));
@@ -151,11 +151,9 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       dialog = page.getByRole('dialog', { name: 'PASTE TABLE', exact: true }); await paste(dialog.getByLabel('Table data'), 'UNSAVED\tDRAFT'); await btn(dialog, 'CANCEL').click();
       await expect(btn(editor, /^SAVE$/i)).toBeDisabled();
       await btn(editor.locator('.knowledge-sheet-toolbar'), 'PASTE TABLE').click();
-      state.preview = { role: 'trader', officeId: 'HONG KONG', officeName: 'HONG KONG', readOnly: true };
-      await invalidateFixtureAuthority(page, { user: state.user, preview: state.preview });
+      state.user = null; await invalidateFixtureAuthority(page, { user: null });
       await expect(page.getByRole('dialog', { name: 'PASTE TABLE', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'PASTE TABLE', exact: true })).toHaveCount(0);
-      state.user = null; state.preview = null; await invalidateFixtureAuthority(page, { user: state.user, preview: state.preview });
       await expect(page.getByRole('main', { name: 'ECOSYSTEM workspace' })).toHaveCount(0);
       assert.deepEqual(state.writes, []); assert.deepEqual(errors, []);
       results.push({ engine, width, theme, passed: true }); console.log(`PASS table paste ${engine} ${width} ${theme}`);

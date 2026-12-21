@@ -144,10 +144,10 @@ function QueueSummary({ vessel, context, status, stamp, unread, queueDate }: { q
 }
 
 export default function EnquiryPage({ open, onOpen, context }: { open: OpenModal; onOpen: OpenWorkspace; context?: WorkspaceNavigationContext }) {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const { dataMode, generation } = useTestWorkspace();
   const accessScope = JSON.stringify([realUser?.id, realUser?.isAdmin, realUser?.isSpcTrader,
-    realUser?.isManager, realUser?.isActive, realUser?.activated, realUser?.officeId, dataMode, generation, preview]);
+    realUser?.isManager, realUser?.isActive, realUser?.activated, realUser?.officeId, dataMode, generation]);
   return <EnquiryWorkspace key={accessScope} open={open} onOpen={onOpen} context={context} />;
 }
 
@@ -155,10 +155,10 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   const { state, actor, run, notify } = useDemo();
   const { timeZone } = useTimeZone();
   const queueDate = useMemo(() => new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'medium' }), [timeZone]);
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const { dataMode } = useTestWorkspace();
   const live = dataMode === 'live';
-  const liveEnabled = live && !preview && Boolean(realUser?.isActive && realUser.activated);
+  const liveEnabled = live && Boolean(realUser?.isActive && realUser.activated);
   const commercial = useCommercialEnquiries(actor.id, liveEnabled);
   const [retrying, setRetrying] = useState(false);
   const [decision, setDecision] = useState<{ enquiry: CommercialEnquirySummary; action: CommercialEnquiryDecision['action'] }>();
@@ -703,7 +703,6 @@ function Composer({
   onReload: (id?: string) => void;
 }) {
   const { state, actor, run, notify } = useDemo();
-  const { preview } = useAccess();
   const { dataMode, generation } = useTestWorkspace();
   const revision = useRef({ value: "", id: crypto.randomUUID() });
   const buyerCreditAvailable = useBuyerCreditAvailable();
@@ -787,7 +786,7 @@ function Composer({
   const shared = draft.shared;
   const queue = liveRows.find(row => row.id === shared?.id && row.revision === shared.revision)?.queue ?? shared?.queue;
   const finalWrite = draft.pendingSave && draft.pendingSave.input.action !== 'save';
-  const trader = !preview && canTrade(actor);
+  const trader = canTrade(actor);
   const acceptsDraft = trader && !operation &&
     (dataMode === 'live' ? !shared || shared.status === 'draft' && !shared.outcome : !saved || saved.status === 'draft');
   const acceptsAmendment = trader && shared && (
@@ -1069,7 +1068,7 @@ function Composer({
     if (applied) notify('AI FIX applied.');
   }
   async function report() {
-    if (reported || reportRequest.current?.pending || aiBusy || preview || pending ||
+    if (reported || reportRequest.current?.pending || aiBusy || pending ||
       !raw.trim() || !draft.original || !draft.originalRevision || dataMode === 'test' && !generation) return;
     const payload: Omit<ParserReportInput, 'requestId'> = { rawText: raw, sourceRevision, parserVersion: PARSER_VERSION,
       parsed: draft.original.fields, corrected: currentSnapshot,
@@ -1104,7 +1103,7 @@ function Composer({
         <div className="center-editor-grid">
           <div className="center-parser-column">
             <div className="center-parser-actions">
-              <button type="button" className="ui-button ui-button--secondary" disabled={Boolean(preview) || sending} onClick={onNew}>NEW ENQUIRY</button>
+              <button type="button" className="ui-button ui-button--secondary" disabled={sending} onClick={onNew}>NEW ENQUIRY</button>
               <div className="center-draft-actions">
                 <button type="button" className="ui-button ui-button--secondary" disabled={!editable || !hasContent(draft)} onClick={clear}>CLEAR</button>
                 {acceptsDraft && !finalWrite && (hasContent(draft) || shared || saved) &&
@@ -1160,7 +1159,7 @@ function Composer({
                 onReceipt={attempt => setDraft(current => current.raw === attempt.raw ? { ...current, aiRequest: attempt } : current)} />
               <button
                 className="button secondary"
-                disabled={!raw.trim() || pending || reportBusy || reported || aiBusy || Boolean(preview)} onClick={() => void report()}
+                disabled={!raw.trim() || pending || reportBusy || reported || aiBusy} onClick={() => void report()}
               >
                 <Flag size={15} />
                 {reported ? 'REPORTED' : reportBusy ? 'REPORTING…' : 'REPORT'}
@@ -1199,7 +1198,7 @@ function Composer({
               {buyer.overdue > 0 && <p>Overdue payment: {money(buyer.overdue)}.</p>}
               <button className="text-button" type="button" onClick={() => open({ type: "credit", companyId: buyer.id, enquiryId: saved?.buyerId === buyer.id ? saved.id : undefined })}>Credit request</button>
             </section>}
-            {dataMode === 'live' && !preview && !pending && validImo && (
+            {dataMode === 'live' && !pending && validImo && (
               <EnquiryVesselHistory
                 key={JSON.stringify([actor.id, fields.imo, fields.vessel, products])}
                 imo={fields.imo.trim()} vessel={fields.vessel.trim()}

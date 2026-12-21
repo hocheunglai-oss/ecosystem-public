@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTestWorkspace } from './TestWorkspace';
-import { assertPreviewWritable } from './lib/previewGuard';
+import { assertSessionAvailable } from './lib/sessionGuard';
 
 type Route = { centre: string; groupName: string; canConnect: boolean; connected: boolean };
 
@@ -25,7 +25,7 @@ export function WhatsAppRouteDetails() {
     if (busy || code || dataMode !== 'live') return;
     setBusy(true); setError(''); setCopyStatus('');
     try {
-      assertPreviewWritable();
+      assertSessionAvailable();
       const response = await fetch('/api/enquiries/dispatcher', {
         method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(20_000),
         headers: { 'Content-Type': 'application/json', 'X-Eco-Request': '1', 'X-Eco-Data-Mode': 'live' },

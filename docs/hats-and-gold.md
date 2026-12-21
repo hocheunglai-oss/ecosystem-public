@@ -14,7 +14,6 @@ The Hat engine recognizes known legacy actors and signed-in profile IDs for both
 
 The contributor/date stamp reveals the Hats action on mouse hover or keyboard focus. Touch layouts expose the action directly. Awarded entries show a checkmark; clicking again removes an accidental award without a separate undo label. History remains available in the profile header. The HATS OFF account panel always shows the all-time ranking from active awards. At zero personal Hats it explains earning Hats through useful contributions; otherwise it shows the five most recent valid givers and their award dates. Empty rankings contain no invented awards. Achievements and Office Performance entry points are removed.
 
-VIEW AS may inspect another active directory member or an explicitly fictional person. It first enters the server-backed read-only preview, then uses a separate temporary person selection for Hats standing and self/other attribution. Keep the real signed-in actor and storage owner unchanged; never read another person’s private tabs or inbox. The selection clears on reload, account change, cross-tab access invalidation or leaving preview. Counts reflect only the Hats already available in the current workspace, not a shared company-wide ledger. No awards are invented or published by previewing.
 
 ## Contribution Activity
 

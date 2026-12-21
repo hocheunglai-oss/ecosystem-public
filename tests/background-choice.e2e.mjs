@@ -30,8 +30,8 @@ async function mocks(context) {
   await context.route('**/api/**', route => {
     const request = route.request(), path = new URL(request.url()).pathname;
     if (request.method() !== 'GET') state.writes.push(path);
-    if (path === '/api/access/session') return route.fulfill(state.signedIn ? { json: { user: state.user, preview: null } } : { status: 401, json: { message: 'Sign in required.' } });
-    if (path === '/api/access/login') { state.user = request.postDataJSON().email === second.email ? second : member; state.signedIn = true; return route.fulfill({ json: { user: state.user, preview: null } }); }
+    if (path === '/api/access/session') return route.fulfill(state.signedIn ? { json: { user: state.user } } : { status: 401, json: { message: 'Sign in required.' } });
+    if (path === '/api/access/login') { state.user = request.postDataJSON().email === second.email ? second : member; state.signedIn = true; return route.fulfill({ json: { user: state.user } }); }
     if (path === '/api/access/logout') { state.signedIn = false; return route.fulfill({ json: { user: null } }); }
     if (path === '/api/access/phone-requests') return route.fulfill({ json: { requests: [] } });
     if (path === '/api/access/users') return route.fulfill({ json: { users: [member], offices: [{ id: 'HONG KONG', name: 'HONG KONG' }] } });

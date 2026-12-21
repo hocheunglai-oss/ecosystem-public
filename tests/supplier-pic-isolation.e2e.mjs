@@ -13,16 +13,14 @@ const other = {...otto,capabilities: { testWorkspace: false, appearancePreview: 
 const record = { id:'90000000-0000-4000-8000-000000000001',legacyIds:[],sourceKey:'FIXTURE',legalName:'SUPPLIER FIXTURE PTE LTD',shortName:'FIXTURE',aliases:[],countryCode:'SG',countryName:'Singapore',portName:'Singapore',nameStatus:'verified',legalNameSourceId:null,info:{paymentTerms:'30',qualityClaimBar:'30',supplierTrader:'ORIGINAL PIC',availableGrade:'VLSFO',foBdn:'FO',goBdn:'GO'},contacts:[],barges:[],facts:[],sources:[],revision:1,updatedAt:'2026-10-15T00:00:00Z' };
 const results=[];
 async function install(context) {
-  const state={user:{...otto},preview:null,detailReads:0,detailSettled:0,writes:[],holdDetail:false,holdUpdate:false,releaseDetail:null,releaseUpdate:null,updateSettled:0,dropResponse:false,receipts:new Map(),commits:0};
+  const state={user:{...otto},detailReads:0,detailSettled:0,writes:[],holdDetail:false,holdUpdate:false,releaseDetail:null,releaseUpdate:null,updateSettled:0,dropResponse:false,receipts:new Map(),commits:0};
   await installTestWorkspacePolicy(context);
-  await installProfileTabMocks(context,{ownerId:()=>state.user.id,preview:()=>Boolean(state.preview),canManageShared:()=>state.user.isAdmin||state.user.isSpcTrader});
+  await installProfileTabMocks(context,{ownerId:()=>state.user.id,canManageShared:()=>state.user.isAdmin||state.user.isSpcTrader});
   await context.route('**/api/supplier-reports/**',route=>route.fulfill({json:{items:[]}}));
   await installEmptyLiveInbox(context);
   await context.route('**/api/access/**',route=>{
     const path=new URL(route.request().url()).pathname.split('/api/access/')[1];
-    if(path==='preview'){const input=route.request().postDataJSON();state.preview={...input,officeName:input.officeId,readOnly:true};}
-    if(path==='preview/end')state.preview=null;
-    if(['session','preview','preview/end'].includes(path))return route.fulfill({json:{user:state.user,preview:state.preview}});
+    if(path==='session')return route.fulfill({json:{user:state.user}});
     return route.fulfill({json:{users:[state.user],offices:[{id:'HONG KONG',name:'HONG KONG'}],requests:[]}});
   });
   await context.route('**/api/admin/**',route=>route.fulfill({json:{count:0,previousCount:0,items:[],periodStart:'2026-10-09T00:00:00Z',periodEnd:'2026-10-16T00:00:00Z',timeZone:'Asia/Hong_Kong',source:'shared-contributions'}}));
@@ -80,18 +78,17 @@ for(const[engine,browserType]of[['chromium',chromium],['webkit',webkit]]){
       await expect(dialog.getByRole('button',{name:'SAVE',exact:true})).toBeDisabled();
       assert.equal(state.detailReads,0,'TEST must reject before detail GET');assert.equal(state.writes.length,0);
       await page.screenshot({path:`${output}/${engine}-${width}-${theme}-test-blocked.png`,fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      for(const transition of['mode','preview','account']){
-        state.user={...otto};state.preview=null;state.holdDetail=true;state.releaseDetail=null;
+      for(const transition of['mode','account']){
+        state.user={...otto};state.holdDetail=true;state.releaseDetail=null;
         await resetPage();await expect(toggle(page)).toBeEnabled();await expect(toggle(page)).toHaveAttribute('aria-pressed','false');
         ({workspace,dialog}=await openPic(page));await expect.poll(()=>Boolean(state.releaseDetail)).toBe(true);
         const settled=state.detailSettled;
-        if(transition==='account'){state.user={...other};await invalidateFixtureAuthority(page,{user:state.user,preview:state.preview});await expect(page.locator('.hud-identity')).toContainText('OTHER ADMIN');}
-        else if(transition==='preview'){state.preview={role:'trader',officeId:'HONG KONG',officeName:'HONG KONG',readOnly:true};await invalidateFixtureAuthority(page,{user:state.user,preview:state.preview});await expect(page.getByRole('status',{name:'Role preview'}).first()).toBeVisible();}
+        if(transition==='account'){state.user={...other};await invalidateFixtureAuthority(page,{user:state.user});await expect(page.locator('.hud-identity')).toContainText('OTHER ADMIN');}
         else{await dialog.getByRole('button',{name:'CANCEL',exact:true}).click();await workspace.getByRole('button',{name:'Close workspace',exact:true}).click();await toggle(page).click();await expect(toggle(page)).toHaveAttribute('aria-pressed','true');await toggle(page).click();await expect(toggle(page)).toHaveAttribute('aria-pressed','false');}
         await expect(dialog).toHaveCount(0);state.releaseDetail();await expect.poll(()=>state.detailSettled).toBe(settled+1);
         assert.equal(state.writes.length,0,`${transition}: stale detail callback must never POST`);
       }
-      state.user={...otto};state.preview=null;state.holdDetail=false;
+      state.user={...otto};state.holdDetail=false;
       await resetPage();await expect(toggle(page)).toBeEnabled();({dialog}=await openPic(page));
       await dialog.getByLabel('SUPPLIER PIC FOR FIXTURE',{exact:true}).selectOption('PENDING PIC EDIT');
       state.dropResponse=true;await dialog.getByRole('button',{name:'SAVE',exact:true}).click();await expect(dialog.getByRole('alert')).toBeVisible();
@@ -105,12 +102,12 @@ for(const[engine,browserType]of[['chromium',chromium],['webkit',webkit]]){
       await dialog.getByLabel('SUPPLIER PIC FOR FIXTURE',{exact:true}).selectOption('PENDING PIC EDIT');
       state.holdUpdate=true;state.releaseUpdate=null;const settled=state.updateSettled;
       await dialog.getByRole('button',{name:'SAVE',exact:true}).click();await expect.poll(()=>Boolean(state.releaseUpdate)).toBe(true);
-      state.user={...other};await invalidateFixtureAuthority(page,{user:state.user,preview:state.preview});await expect(page.locator('.hud-identity')).toContainText('OTHER ADMIN');await expect(dialog).toHaveCount(0);
+      state.user={...other};await invalidateFixtureAuthority(page,{user:state.user});await expect(page.locator('.hud-identity')).toContainText('OTHER ADMIN');await expect(dialog).toHaveCount(0);
       state.releaseUpdate();await expect.poll(()=>state.updateSettled).toBe(settled+1);await page.waitForTimeout(100);
       assert.equal(await page.evaluate(()=>window.__supplierEvents),0,'Old completion must not publish refresh events after account change');
       // Switching workspace modes drops the open profile and its unsaved draft.
       // Invoke the existing mode control while the window is open to exercise that boundary.
-      state.user={...otto};state.preview=null;state.holdUpdate=false;await resetPage();
+      state.user={...otto};state.holdUpdate=false;await resetPage();
       await expect(toggle(page)).toBeEnabled();await page.getByRole('combobox',{name:'Search ECO'}).fill('SUPPLIER FIXTURE');
       await page.getByRole('option').filter({hasText:record.legalName}).click();
       workspace=page.getByRole('dialog',{name:'Supplier Profiles',exact:true});

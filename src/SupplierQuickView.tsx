@@ -25,7 +25,7 @@ type Props = {
  * Snapshot totals and name-only matches do not identify accessible transactions. */
 export function useSupplierFixtureCounts(items: readonly Pick<SupplierSummary, 'id'>[]): Map<string, number> {
   const { state, actor } = useDemo();
-  const { realUser } = useAccess();
+  const { user: realUser } = useAccess();
   return useMemo(() => {
     const counts = new Map(items.map(item => [item.id, 0]));
     if (!realUser?.isActive) return counts;
@@ -39,9 +39,9 @@ export function useSupplierFixtureCounts(items: readonly Pick<SupplierSummary, '
 }
 
 export default function SupplierQuickView(props: Props) {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   if (!realUser?.isActive) return null;
-  return <QuickViewContent key={`${realUser.id}:${Boolean(preview)}:${props.supplier.id}:${props.view}`} {...props} />;
+  return <QuickViewContent key={`${realUser.id}:${props.supplier.id}:${props.view}`} {...props} />;
 }
 
 function QuickViewContent({ supplier, view, onClose, onOpenProfile }: Props) {

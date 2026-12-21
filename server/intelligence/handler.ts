@@ -18,7 +18,7 @@ export async function handleIntelligence(request: Request, config: AuthConfig, g
     if (request.headers.get('sec-fetch-site') === 'cross-site' || (origin && origin !== config.origin && origin !== config.deploymentOrigin)) throw new ApiError(403, 'Access denied.');
     const user = await gateway.currentUser();
     if (!user?.isActive || !user.activated) throw new ApiError(401, 'Sign in required.');
-    // Shared reference reads remain available in read-only preview. SQL independently
+    // SQL independently
     // verifies the real member, current auth session and revocation state.
     const result = await gateway.authenticatedRpc<IntelligenceSnapshotResult>('eco_intelligence_snapshot');
     if (!result || (result.available === false ? result.snapshot !== null : result.available !== true || !result.snapshot)) throw new Error('Invalid intelligence result');

@@ -69,7 +69,6 @@ test('port supplier SQL against isolated native PostgreSQL',async t=>{
   const privateTab={...shared,requestId:randomUUID(),visibility:'private',tabs:[{id:randomUUID(),title:'PRIVATE',visibility:'private',content:'PRIVATE TOKYO'}]};await call(2,'eco_save_profile_tabs',privateTab);
   assert.doesNotMatch(JSON.stringify(await call(0,'eco_list_profile_tabs',shared.target)),/PRIVATE TOKYO/);
   const archive={requestId:randomUUID(),id:created.id,revision:2};const removed=await call(2,'eco_archive_supplier',archive);assert.deepEqual(await call(2,'eco_archive_supplier',archive),removed);assert.equal((await call(2,'eco_list_suppliers',page({portId:'port-tokyo'}))).total,0);
-  await as(0,"select public.eco_set_preview('trader','hk')");await assert.rejects(call(0,'eco_create_supplier',{...input,requestId:randomUUID()}),/read.only/);
   await query(`update eco_private.users set is_active=false where id=${lit(ids[2])}`);await assert.rejects(call(2,'eco_create_supplier',{...input,requestId:randomUUID()}),/Unauthorized/);
  });
  }finally{if(started)await exec(join(bin,'pg_ctl'),['-D',data,'-m','immediate','-w','stop'],{env});await rm(root,{recursive:true,force:true});}

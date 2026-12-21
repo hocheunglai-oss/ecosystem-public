@@ -1,4 +1,4 @@
-import type { AccessUser, RolePreview } from '../../shared/access';
+import type { AccessUser } from '../../shared/access';
 import type { DemoState, Port } from './model';
 import { createSeedState, upgradeDemoState } from './seed';
 import { flattenLocationHierarchy } from './locationMigration';
@@ -17,8 +17,8 @@ export function parseTestWorkspacePolicy(value: unknown): TestWorkspacePolicy | 
   return typeof policy.enabled === 'boolean' && typeof policy.generation === 'string' && (!policy.enabled || /^[a-zA-Z0-9_-]{1,128}$/.test(policy.generation))
     ? { enabled: policy.enabled, generation: policy.generation } : null;
 }
-export function canReadParserReports(user: AccessUser | null | undefined, preview: RolePreview | null, mode: WorkspaceDataMode, generation?: string): boolean {
-  return Boolean(user?.isActive && user.activated && user.isAdmin && !preview &&
+export function canReadParserReports(user: AccessUser | null | undefined, mode: WorkspaceDataMode, generation?: string): boolean {
+  return Boolean(user?.isActive && user.activated && user.isAdmin &&
     (mode === 'live' || mode === 'test' && canUseTestWorkspace(user) && parseTestWorkspacePolicy({enabled:true,generation})));
 }
 const ownerKey = (ownerId: string) => encodeURIComponent(ownerId);

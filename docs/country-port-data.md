@@ -30,7 +30,7 @@ Existing owner-scoped browser data is retained byte-for-byte as a recovery archi
 
 General country/port and supplier uploads use protected shared storage, with authenticated metadata and short-lived downloads. Browser originals are retained until an explicit migration succeeds; only files assigned to the current real owner and a known active shared target are eligible. Unassigned or unsupported records remain local. The independent encrypted backup captures database records and verified stored object bytes; an older daily archive does not retroactively include later publications.
 
-Verify location modelling and migration with `tests/locations.test.ts`. Browser CI includes `tests/location-flattening.e2e.mjs`, `tests/country-port-profiles.e2e.mjs` and `tests/private-profile-tabs.e2e.mjs` (the unified profile harness), at 1440, 320 and 390 pixels, light/dark, Chromium/WebKit. Preserve same-titled country/port private tabs, original save targets, dirty guards, VIEW AS restrictions and unavailable holiday states. Emulation does not establish physical-device or native Safari coverage.
+Verify location modelling and migration with `tests/locations.test.ts`. Browser CI includes `tests/location-flattening.e2e.mjs`, `tests/country-port-profiles.e2e.mjs` and `tests/private-profile-tabs.e2e.mjs` (the unified profile harness), at 1440, 320 and 390 pixels, light/dark, Chromium/WebKit. Preserve same-titled country/port private tabs, original save targets, dirty guards, account isolation and unavailable holiday states. Emulation does not establish physical-device or native Safari coverage.
 
 ## Future port imports
 

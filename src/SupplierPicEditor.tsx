@@ -5,7 +5,7 @@ import type { SupplierRecord, SupplierSummary, SupplierUpdate } from '../shared/
 import { useAccess } from './auth';
 import { useTestWorkspace } from './TestWorkspace';
 import { assertLiveDataWritable, isCurrentWorkspace } from './lib/testWorkspaceGuard';
-import { assertPreviewWritable } from './lib/previewGuard';
+import { assertSessionAvailable } from './lib/sessionGuard';
 import { Modal } from './ui';
 import { announceFeedbackUpdate } from './lib/adminApi';
 import { announceSupplierUpdate, supplierApi } from './lib/supplierApi';
@@ -14,8 +14,8 @@ import { isSelectableSupplierPic, supplierPicChoices } from './lib/supplierPicSe
 import './supplier-pic-editor.css';
 
 export default function SupplierPicEditor({ supplier, onEdit }: { supplier: SupplierSummary; onEdit: () => void }) {
-  const { realUser, preview } = useAccess();
-  const allowed = Boolean(realUser?.isActive && (realUser.isAdmin || realUser.isSpcTrader) && !preview && supplier.countryCode === 'SG');
+  const { user: realUser } = useAccess();
+  const allowed = Boolean(realUser?.isActive && (realUser.isAdmin || realUser.isSpcTrader) && supplier.countryCode === 'SG');
   const name = supplierShortName(supplier);
   return <div className="supplier-pic-cell">
     {allowed ? <button type="button" className="supplier-pic-trigger" aria-label={`CHANGE SUPPLIER PIC FOR ${name}`} aria-haspopup="dialog"
@@ -35,8 +35,8 @@ export function SupplierPicDialog({ supplier, options, optionsLoading = false, o
   onClose: () => void;
   onSaved: (item: SupplierRecord) => void;
 }) {
-  const { realUser, preview } = useAccess();
-  const allowed = Boolean(realUser?.isActive && (realUser.isAdmin || realUser.isSpcTrader) && !preview && supplier.countryCode === 'SG');
+  const { user: realUser } = useAccess();
+  const allowed = Boolean(realUser?.isActive && (realUser.isAdmin || realUser.isSpcTrader) && supplier.countryCode === 'SG');
   const { namespace } = useTestWorkspace();
   if (!allowed) return null;
   return <PicDialog key={`${namespace}:${supplier.id}`} supplier={supplier} name={supplierShortName(supplier)} options={options}
@@ -47,8 +47,8 @@ function PicDialog({ supplier, name, options, optionsLoading, optionsError, onRe
   supplier: SupplierSummary; name: string; options: string[]; optionsLoading: boolean; optionsError: string;
   onRetryOptions?: () => void; onClose: () => void; onSaved: (item: SupplierRecord) => void;
 }) {
-  const { realUser, preview } = useAccess();
-  const allowed = Boolean(realUser?.isActive && (realUser.isAdmin || realUser.isSpcTrader) && !preview);
+  const { user: realUser } = useAccess();
+  const allowed = Boolean(realUser?.isActive && (realUser.isAdmin || realUser.isSpcTrader));
   const { namespace } = useTestWorkspace();
   const authority = useRef({ ownerId: realUser?.id, namespace, allowed });
   authority.current = { ownerId: realUser?.id, namespace, allowed };
@@ -70,10 +70,10 @@ function PicDialog({ supplier, name, options, optionsLoading, optionsError, onRe
     void (async () => {
       try {
         if (!stillCurrent(started)) return;
-        assertPreviewWritable(); assertLiveDataWritable();
+        assertSessionAvailable(); assertLiveDataWritable();
         const { item } = await supplierApi.detail(supplier.id, controller.signal);
         if (controller.signal.aborted || !stillCurrent(started)) return;
-        assertPreviewWritable(); assertLiveDataWritable();
+        assertSessionAvailable(); assertLiveDataWritable();
         if (item.countryCode !== 'SG') throw new Error('SINGAPORE SUPPLIER REQUIRED.');
         setItem(item); setValue(item.info.supplierTrader.trim()); setLoading(false);
       } catch (failure) {
@@ -93,7 +93,7 @@ function PicDialog({ supplier, name, options, optionsLoading, optionsError, onRe
     if (!stillCurrent(started) || !item || !changed || !selectionAllowed || loading || saving || conflict) return;
     setSaving(true); setError('');
     try {
-      assertPreviewWritable(); assertLiveDataWritable();
+      assertSessionAvailable(); assertLiveDataWritable();
       // A transport failure may have committed. Retrying this exact payload reuses
       // its request ID, so the server returns its receipt without another +1.
       attempt.current ??= { requestId: crypto.randomUUID(), id: item.id, revision: item.revision,

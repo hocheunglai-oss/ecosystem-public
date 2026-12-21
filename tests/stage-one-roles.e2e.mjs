@@ -35,7 +35,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
       const page = await context.newPage();
       const problems = [];
       page.on('pageerror', error => problems.push(error.message));
-      let actor = null, preview = null, privateReads = 0, queueReads = 0;
+      let actor = null, privateReads = 0, queueReads = 0;
       let storeId = null, latest = '1.10.0';
       const member = {...owner, id:'10000000-0000-4000-8000-000000000019', displayName:'SYNTHETIC MEMBER',
         email:'member@example.test', officeId:'CREDIT', officeName:'CREDIT', isAdmin:false};
@@ -44,16 +44,8 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
       await context.route('**/api/**', route => {
         const req = route.request(), url = new URL(req.url()), path = url.pathname;
         const respond = json => route.fulfill({json});
-        if (path === '/api/access/session') return actor ? respond({user:actor,preview}) : route.fulfill({status:401,json:{message:'Sign in required.'}});
-        if (path === '/api/access/preview/options') return respond({offices});
-        if (path === '/api/access/preview') {
-          const input=req.postDataJSON();
-          preview={...input,officeName:offices.find(office=>office.id===input.officeId)?.name,readOnly:true};
-          return respond({user:actor,preview});
-        }
-        if (path === '/api/access/preview/end') { preview=null; return respond({user:actor,preview}); }
+        if (path === '/api/access/session') return actor ? respond({user:actor}) : route.fulfill({status:401,json:{message:'Sign in required.'}});
         if (path === '/api/access/users') {
-          assert.equal(preview,null);
           if (req.method()==='GET') return respond({users:[actor,member],offices});
           const input=req.postDataJSON();
           assert.equal(input.id,member.id);
@@ -66,18 +58,16 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         if (path === '/api/access/phone-requests') return respond({requests:[]});
         if (path === '/api/access/spc-speed-board') {
           assert.equal(url.search, '?status=1');
-          assert.equal(preview, null);
           assert.ok(actor?.isSpcTrader);
           return respond({ latest, storeId });
         }
         if (path === '/api/enquiries/dispatcher') {
-          assert.equal(req.method(),'GET'); assert.equal(preview,null);
+          assert.equal(req.method(),'GET');
           privateReads++;
           return respond({routes:[{centre:'singapore',groupName:actor.isAdmin?group:'Synthetic Member Group',canConnect:actor.isAdmin,connected:false}]});
         }
         if (path === '/api/enquiries/test-policy') return respond({enabled:false,generation:''});
         if (path === '/api/enquiries/records') {
-          assert.equal(preview,null);
           assert.equal(url.searchParams.get('scope'),'workbench');
           queueReads++;
           return respond({items:[{...queueRow,ownerId:actor.id,ownerName:actor.displayName,vessel:actor.displayName+' VESSEL'}],nextCursor:null});
@@ -112,8 +102,19 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(page.locator('footer')).toContainText('ECOSYSTEM 1.0 | FRATELLI COSULICH');
         assert.equal(privateReads,0);
         actor={...owner};
-        await invalidateFixtureAuthority(page,{user:actor,preview});
+        await invalidateFixtureAuthority(page,{user:actor});
         await expect(page.locator('.hud-identity')).toContainText(owner.displayName);
+        await expect(page.getByRole('button',{name:'Settings'}).locator('svg.lucide-settings')).toHaveCount(1);
+        const search=page.getByRole('combobox',{name:'Search ECO'});
+        await search.click();
+        await search.fill('S');
+        const popover=page.locator('.main-search-popover');
+        await expect(popover.locator('strong').first()).toBeVisible();
+        assert.equal(await search.evaluate(el=>getComputedStyle(el).outlineStyle),'none');
+        assert.ok(await popover.evaluate(el=>parseFloat(getComputedStyle(el).borderRadius)>0 && getComputedStyle(el).overflow==='hidden' &&
+          parseFloat(getComputedStyle(el.querySelector('strong')).fontSize)>=14 && el.getBoundingClientRect().right<=innerWidth));
+        await shot('search');
+        await search.press('Escape');
         await expect(page.locator('[data-resource="activity"], [data-resource="hat"], .ui-button--contribution:visible, .contribution-action-hint:visible')).toHaveCount(0);
         await expect(page.getByRole('button',{name:'Developer mode',exact:true})).toHaveCount(0);
         const account = await details();
@@ -126,7 +127,17 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(account.getByText(group,{exact:true})).toBeVisible();
         await expect(account.getByRole('button',{name:'Connect dispatcher',exact:true})).toBeVisible();
         await shot('assigned-group');
+        await expect(page.getByRole('button',{name:'View as',exact:true})).toHaveCount(0);
         await account.getByRole('button',{name:'User Management',exact:true}).click();
+        const access=account.locator('.access-table');
+        await access.locator('summary').click();
+        const supplierRow=access.getByRole('row').filter({hasText:'Singapore suppliers'});
+        await expect(supplierRow.locator('[data-role="Trader"]')).toHaveText('View');
+        await expect(supplierRow.locator('[data-role="SPC Trader"]')).toHaveText('Edit');
+        await expect(access.getByRole('row').filter({hasText:'User Management'}).locator('[data-role="Manager"]')).toHaveText('No access');
+        assert.ok(await access.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+        await shot('access-table');
+        await access.locator('summary').click();
         await account.getByRole('navigation',{name:'Offices'}).getByRole('button',{name:/^CREDIT/}).click();
         const entry=account.locator('.users-access-list button').filter({hasText:member.displayName});
         await entry.click();
@@ -162,46 +173,11 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(location.getByRole('heading',{name:'Singapore',exact:true})).toBeVisible();
         await expect(location.getByRole('button',{name:/^(Port Index|Country Index|Add location)$/i})).toHaveCount(0);
         await shot('singapore-only'); await close();
-        for (const [role,label,officeId] of roles) {
-          const footer=page.locator('.home-display-controls');
-          await footer.getByRole('button',{name:'View as',exact:true}).click();
-          await footer.getByRole('combobox',{name:'Preview office',exact:true}).selectOption('sg');
-          await footer.getByRole('button',{name:label,exact:true}).click();
-          const banner=page.getByRole('status',{name:'Role preview'}).first();
-          await expect(banner).toContainText(officeId==='CREDIT'?label:'SINGAPORE');
-          assert.deepEqual(preview,{role,officeId,officeName:officeId==='CREDIT'?'CREDIT':'SINGAPORE',readOnly:true});
-          if (label==='Credit Manager') {
-            await expect(page.locator('.hud-identity')).toContainText(label);
-            await footer.getByRole('button',{name:'View as',exact:true}).click();
-            await expect(footer.getByRole('button',{name:label,exact:true})).toHaveAttribute('aria-pressed','true');
-            await expect(footer.getByRole('button',{name:'Manager',exact:true})).toHaveAttribute('aria-pressed','false');
-            await shot('credit-manager-preview');
-            await footer.getByRole('button',{name:'View as',exact:true}).click();
-          }
-          const dialog=await enquiries();
-          await expect(dialog.getByRole('button',{name:'NEW ENQUIRY',exact:true})).toBeDisabled();
-          await expect(dialog.locator('[data-commercial-id]')).toHaveCount(0);
-          if (role==='spc-trader') await shot('spc-preview');
-          await close();
-          const before=privateReads;
-          const privateDetails=await details(); await expect(privateDetails.getByText(group,{exact:true})).toHaveCount(0);
-          await expect(speedBoard(privateDetails)).toHaveCount(0);
-          assert.equal(privateReads,before);
-          await close();
-          await page.getByRole('button',{name:'Back to '+owner.displayName,exact:true}).first().click();
-        }
-        const footer=page.locator('.home-display-controls');
-        await footer.getByRole('button',{name:'View as',exact:true}).click();
-        await footer.getByRole('button',{name:'USER',exact:true}).click();
-        await footer.getByRole('combobox',{name:'Preview user'}).selectOption(member.id);
-        await footer.getByRole('button',{name:'VIEW AS USER'}).click();
-        await expect(page.getByRole('status',{name:'Role preview'}).first()).toContainText(member.displayName+' · Credit Manager');
-        await page.getByRole('button',{name:'Back to '+owner.displayName,exact:true}).first().click();
         for (const [index,[role,label,officeId]] of roles.entries()) {
           actor={...owner,id:'10000000-0000-4000-8000-00000000000'+(index+2),
             displayName:'SYNTHETIC '+role.toUpperCase(),isAdmin:false,isSpcTrader:role==='spc-trader',isManager:role==='manager',
             officeId,officeName:officeId==='CREDIT'?'CREDIT':'SINGAPORE'};
-          await invalidateFixtureAuthority(page,{user:actor,preview});
+          await invalidateFixtureAuthority(page,{user:actor});
           await expect(page.locator('.hud-identity')).toContainText(actor.displayName);
           if (label==='Credit Manager') await expect(page.locator('.hud-identity span')).toHaveText(label);
           await expect(page.getByRole('button',{name:'View as',exact:true})).toHaveCount(0);
@@ -279,7 +255,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           await expect(privateDetails.getByRole('button',{name:'Connect dispatcher',exact:true})).toHaveCount(0); await close();
         }
         assert.ok(queueReads>=1); assert.deepEqual(problems,[]);
-        cases.push({engine,width,theme,passed:true}); console.log(`PASS ${engine} ${width} ${theme} · five presets and private groups`);
+        cases.push({engine,width,theme,passed:true}); console.log(`PASS ${engine} ${width} ${theme} · account roles and private groups`);
       } finally { await context.close(); }
     }
   } finally { await browser.close(); }

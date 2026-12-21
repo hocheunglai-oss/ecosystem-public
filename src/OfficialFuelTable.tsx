@@ -8,10 +8,10 @@ import TextWithLinks from './TextWithLinks';
 import './official-fuel-table.css';
 
 export function useOfficialFuelTable(enabled: boolean) {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const { namespace, dataMode } = useTestWorkspace();
   const allowed = enabled && Boolean(realUser?.isActive && realUser.activated) && dataMode === 'live';
-  const scope = `${realUser?.id}:${namespace}:${preview?.role}:${preview?.officeId}:${allowed}`;
+  const scope = `${realUser?.id}:${namespace}:${allowed}`;
   const [state, setState] = useState<{ scope: string; snapshot?: OfficialTableSnapshot; loading: boolean; error: boolean }>({ scope: '', loading: false, error: false });
   useEffect(() => {
     if (!allowed) return;

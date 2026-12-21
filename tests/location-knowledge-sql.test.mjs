@@ -103,8 +103,7 @@ test('location persistence permissions, revisions and retry receipts on isolated
    await seed();const requests=[input(),input()],results=await Promise.allSettled(requests.map((value,index)=>commit(index,value,{...snapshot(),locationCountries:[{id:`Country ${index}`,name:`Country ${index}`}]})));
    assert.equal(results.filter(v=>v.status==='fulfilled').length,1);assert.equal(results.filter(v=>v.status==='rejected').length,1);assert.equal(await query('select count(*) from eco_private.location_knowledge_revisions'),'1');
   });
-  await t.test('VIEW AS, inactive/revoked/expired/mismatched sessions and MFA are checked again at commit',async()=>{
-   await seed();const request=input();await prepare(0,request);await as(0,"select public.eco_set_preview('trader','hk')");assert.equal((await read(0)).envelope.revision,0);await assert.rejects(commit(0,request),/Preview is read only/);
+  await t.test('inactive/revoked/expired/mismatched sessions and MFA are checked again at commit',async()=>{
    await seed();await assert.rejects(prepare(1,input(),'mutate',{session:sessions[0]}),/Unauthorized/);
    for(const change of [`update eco_private.users set is_active=false where id=${lit(ids[1])}`,`insert into eco_private.revoked_sessions(session_id,user_id) values(${lit(sessions[1])},${lit(ids[1])})`,`update auth.sessions set not_after=now()-interval '1 second' where id=${lit(sessions[1])}`,`update auth.users set email_confirmed_at=null where id=${lit(ids[1])}`,`update eco_private.users set mfa_required=true where id=${lit(ids[1])}`]){
     await seed();const request=input();await prepare(1,request);await query(change);await assert.rejects(commit(1,request),/Unauthorized/);assert.equal(await query('select revision from eco_private.location_knowledge_state'),'0');

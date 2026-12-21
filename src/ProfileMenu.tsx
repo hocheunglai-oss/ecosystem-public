@@ -25,7 +25,7 @@ const SpeedBoardSetup = lazy<React.ComponentType>(() => import('./SpeedBoardSetu
   .catch(() => ({ default: () => 'Refresh ECO to load Speed Board.' })));
 
 export function PersonalDetails() {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const { dataMode } = useTestWorkspace();
   const { requests, loading, error: loadError, busy, submitRequest, submitDetail, offices, refresh } = usePhoneChangeRequests();
   const [field, setField] = useState<ChangeField | null>(null);
@@ -39,7 +39,7 @@ export function PersonalDetails() {
   const outstanding = ownRequests.filter(request => request.status === 'pending');
   const pending = outstanding.find(request => !request.field || request.field === phoneField);
   const latest = ownRequests.filter(request => !request.field || request.field === phoneField).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
-  const readOnly = Boolean(preview) || dataMode !== 'live';
+  const readOnly = dataMode !== 'live';
   const phoneUnavailable = Boolean(pending || loadError || loading || busy);
   const isPhone = field === phoneField;
 
@@ -93,7 +93,7 @@ export function PersonalDetails() {
         {!pending && !field && latest && latest.status !== 'approved' && <p className="personal-phone-status"><strong>{latest.status === 'declined' ? 'Declined' : 'Request superseded'}</strong><span>{latest.requestedPhone}</span></p>}
         {loadError && <div className="personal-phone-error" role="alert"><p>{loadError}</p><button type="button" className="ui-button" disabled={busy} onClick={() => void refresh()}>Refresh</button></div>}
       </dd></div>
-      {!preview && <WhatsAppRouteDetails key={realUser.id} />}
+      <WhatsAppRouteDetails key={realUser.id} />
     </dl>
     {outstanding.filter(request => request.field && request.field !== phoneField).map(request =>
       <p className="personal-phone-status" key={request.id}><strong>{request.field} · Pending</strong>
@@ -130,9 +130,9 @@ export function PersonalDetails() {
 }
 
 export function SpcTools() {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const { dataMode } = useTestWorkspace();
-  if (preview || dataMode !== 'live' || !realUser?.isActive || !realUser.isSpcTrader) return null;
+  if (dataMode !== 'live' || !realUser?.isActive || !realUser.isSpcTrader) return null;
   return <section className="personal-spc" aria-labelledby="board-heading">
     <h2 id="board-heading">Speed Board for Chrome</h2>
     <Suspense fallback={null}><SpeedBoardSetup /></Suspense>

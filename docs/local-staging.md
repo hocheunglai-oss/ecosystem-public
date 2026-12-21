@@ -21,7 +21,7 @@ The local application rejects production database URLs and Vercel deployments in
 | Manager | SINGAPORE | MANAGER |
 | Credit | CREDIT | Ordinary trader |
 
-Open the same local ECO URL in five separate browser profiles or test browser contexts. Sign in once in each and keep those profiles signed in. Use an ordinary trader's draft, the SPC workbench and assigned fixture work to check real permissions. Use VIEW AS in the staging administrator's profile for quick read-only comparisons.
+Open the same local ECO URL in five separate browser profiles or test browser contexts. Sign in once in each and keep those profiles signed in. Use an ordinary trader's draft, the SPC workbench and assigned fixture work to check real permissions.
 
 Keep Developer Mode off during Stage 1 role tests. Turn it on for Stage 2 screens. TEST DATA is the optional owner workspace for fictional browser records. Authenticated staging sign-ins and their shared database records are available independently of TEST DATA.
 

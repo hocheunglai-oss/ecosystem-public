@@ -11,7 +11,7 @@ export async function invalidateFixtureAuthority(page, session) {
     if (!expected.user) return response.status() === 401;
     if (response.status() !== 200) return false;
     const actual = await response.json().catch(() => null);
-    return isDeepStrictEqual(actual?.user, expected.user) && isDeepStrictEqual(actual?.preview, expected.preview);
+    return isDeepStrictEqual(actual?.user, expected.user);
   });
   await page.evaluate(() => {
     const channel = new BroadcastChannel('eco-access-invalidation');

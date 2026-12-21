@@ -46,7 +46,6 @@ test('protected attachments on isolated native PostgreSQL',async t=>{
    await assert.rejects(complete(0,reserved,{...verified,sha256:'b'.repeat(64)}),/Verification mismatch/);
    await assert.rejects(complete(0,reserved,{...verified,version:'v2'}),/Object changed/);
    await assert.rejects(complete(1,reserved,verified),/not found/);
-   await as(0,"select public.eco_set_preview('trader','hk')");await assert.rejects(complete(0,reserved,verified),/read.only/);await as(0,"select public.eco_set_preview(null,null)");
    const saved=await complete(0,reserved,verified);assert.equal(saved.id,'original-stable-id');assert.equal(saved.createdBy,ids[0]);assert.equal(saved.sha256,digest);assert.deepEqual(await complete(0,reserved,verified),saved);
    assert.equal((await call(1,'eco_list_profile_attachments')).items[0].id,saved.id);
    const access=JSON.parse(await as(1,`select public.eco_access_profile_attachment('original-stable-id',false)`));assert.equal(access.objectPath,reserved.objectPath);

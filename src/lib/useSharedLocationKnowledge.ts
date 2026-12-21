@@ -3,7 +3,7 @@ import type { AccessUser } from '../../shared/access';
 import type { Action, DemoState } from './model';
 import { locationKnowledgeApi, type LocationKnowledgeEnvelope, type LocationKnowledgeWrite } from './locationKnowledgeApi';
 import { isCurrentWorkspace } from './testWorkspaceGuard';
-import { assertPreviewWritable } from './previewGuard';
+import { assertSessionAvailable } from './sessionGuard';
 import { canonicalLocationSnapshotJson, mergeLegacyLocationSnapshot, type LocationConflict, type LocationSnapshot } from './sharedLocationKnowledge';
 
 /** These responses establish an invalid/uncommitted request in the current API.
@@ -105,7 +105,7 @@ export function useSharedLocationKnowledge({ enabled, namespace, user, accept, l
     if (inFlight.current) return false;
     let started = false;
     try {
-      assertPreviewWritable();
+      assertSessionAvailable();
       if (!enabled || !valid() || !user?.isActive || !user.activated) throw new Error('Shared country and port data unavailable.');
       // Durably retain the exact request before any network operation.
       localStorage.setItem(pendingKey, JSON.stringify(input));

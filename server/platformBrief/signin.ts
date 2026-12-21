@@ -39,8 +39,8 @@ export const platformBriefSignInScript = `(() => {
       if (!user || user.isActive !== true || user.activated !== true) {
         say('YOUR ACCOUNT IS NOT READY TO OPEN THIS DOCUMENT.'); return;
       }
-      if (user.isAdmin !== true || result.preview !== null) {
-        say('ADMINISTRATOR ACCESS OUTSIDE VIEW AS IS REQUIRED.'); return;
+      if (user.isAdmin !== true) {
+        say('ADMINISTRATOR ACCESS IS REQUIRED.'); return;
       }
       window.location.replace(${JSON.stringify(PLATFORM_BRIEF_PATH)});
     } catch { say('ACCESS COULD NOT BE CHECKED. PLEASE TRY AGAIN.'); }

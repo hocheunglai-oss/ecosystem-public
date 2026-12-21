@@ -8,7 +8,7 @@ import {ecoConnections} from '../../config/ecoConnections';
 import type {AttachmentCatalog,AttachmentFolder,AttachmentItem} from './attachments';
 import {activeAttachmentCatalog} from './attachments';
 import {decodeAttachmentBytes,encodeAttachmentBytes} from './attachmentBytes';
-import {assertPreviewWritable} from './previewGuard';
+import {assertSessionAvailable} from './sessionGuard';
 export {isSharedAttachmentScope,canWriteSharedAttachment} from '../../shared/attachments';
 
 type Snapshot=AttachmentCatalog&{ready:boolean;error:string;localImportSummary:LocalAttachmentSummary};
@@ -21,7 +21,7 @@ const listeners=new Set<()=>void>();
 let legacyChannel:BroadcastChannel|undefined;
 const publish=(value:Snapshot)=>{snapshot=value;listeners.forEach(fn=>fn());};
 function ensure(expected=actor?.id):AccessUser{assertLiveDataWritable();if(!actor?.id||actor.id!==expected)throw Error('Sign in again before changing attachments.');return actor;}
-function writable(expected=actor?.id){assertPreviewWritable();return ensure(expected);}
+function writable(expected=actor?.id){assertSessionAvailable();return ensure(expected);}
 const databaseCache=new Map<string,Promise<IDBDatabase>>();
 function database(name:string,stores:string[]):Promise<IDBDatabase>{
  let value=databaseCache.get(name);if(!value){value=new Promise((resolve,reject)=>{const request=indexedDB.open(name,1);request.onupgradeneeded=()=>{for(const store of stores)request.result.createObjectStore(store,{keyPath:'id'});};request.onsuccess=()=>resolve(request.result);request.onerror=()=>{databaseCache.delete(name);reject(Error('Browser attachment archive unavailable.'));};});databaseCache.set(name,value);}return value;
@@ -72,7 +72,7 @@ async function load(expected=actor?.id){
 export function initializeAttachments():Promise<void>{if(isTestWorkspace()||!actor)return Promise.resolve();if(!legacyChannel&&typeof BroadcastChannel!=='undefined'){legacyChannel=new BroadcastChannel('ecosystem.attachments.v1');legacyChannel.onmessage=()=>{if(actor&&!isTestWorkspace())void load().catch(error=>publish({...snapshot,error:error.message}));};}const version=generation;initialization??=load().catch(error=>{if(version===generation)publish({...snapshot,ready:true,error:error.message});}).finally(()=>{if(version===generation)initialization=undefined;});return initialization;}
 export async function refreshAttachments(){const owner=ensure().id;await load(owner);}
 export function useAttachmentCatalog():Snapshot{
- const {dataMode}=useTestWorkspace(),{realUser}=useAccess(),key=`${dataMode}:${realUser?.id??''}`;
+ const {dataMode}=useTestWorkspace(),{user:realUser}=useAccess(),key=`${dataMode}:${realUser?.id??''}`;
  useEffect(()=>{const next=dataMode==='live'?realUser:null;if(actor?.id!==next?.id){actor=next;generation++;initialization=undefined;shared={items:[],folders:[]};legacy={items:[],folders:[]};stage=[];publish({...empty,ready:!next});}else actor=next;if(next)void initializeAttachments();},[key]);
  const current=useSyncExternalStore(listener=>{listeners.add(listener);return()=>{listeners.delete(listener);};},()=>snapshot);
  return dataMode==='test'||!realUser||actor?.id!==realUser.id?empty:current;

@@ -22,8 +22,8 @@ export function locationHistoryPage(history, { targets, cursor = null }) {
 
 /** Isolated authenticated server fixture, never a production/browser fallback.
  * All reads/writes run through the same pure location domain used by the API. */
-export async function installSharedLocations(context, { user, preview = () => null, now } = {}) {
-  if (typeof user !== 'function' || typeof preview !== 'function') throw new Error('Provide the fixture session explicitly.');
+export async function installSharedLocations(context, { user, now } = {}) {
+  if (typeof user !== 'function') throw new Error('Provide the fixture session explicitly.');
   let envelope = { revision: 0, snapshot: domain.initialLocationSnapshot(), importedSources: [] };
   let archive = { history: [], contributions: [], historicalContributionIds: [], publications: [] }, pendingProjection = Promise.resolve();
   const fullSnapshot = () => ({ ...structuredClone(envelope.snapshot), knowledgeHistory: structuredClone(archive.history), contributions: archive.contributions.map(({historicalImport: _imported, ...record}) => structuredClone(record)), historicalContributionIds: [...archive.historicalContributionIds] });
@@ -79,7 +79,7 @@ export async function installSharedLocations(context, { user, preview = () => nu
     if (url.pathname.endsWith('/list')) { fixture.reads++; if (fixture.failRead) return respond({ message: 'Shared location information is unavailable.' }, 503); }
     if (input && fixture.failWrite) return respond({ message: 'Shared location information is unavailable.' }, 503);
     const payload = JSON.stringify({ path: url.pathname, body: input }), receiptKey = `${actor?.id}:${input?.requestId}`;
-    const gateway = { cookies: [], currentUser: async () => actor, getPreview: async () => preview(), authenticatedRpc: async (name, args = {}) => {
+    const gateway = { cookies: [], currentUser: async () => actor, authenticatedRpc: async (name, args = {}) => {
       if (name === 'eco_location_knowledge_context') return { envelope: fixture.envelope(), actorId: actor?.id, sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', aal: 'aal1' };
       if (name === 'eco_location_knowledge_history') { fixture.historyRequests.push(structuredClone(args)); return locationHistoryPage(archive.history, { targets: args.p_targets, cursor: args.p_cursor }); }
       if (name === 'eco_location_knowledge_contribution') { const item = archive.contributions.find(row => row.id === args.p_id); if (!item) throw new domain.ApiError(404, 'Contribution not found.'); return { item: structuredClone(item) }; }

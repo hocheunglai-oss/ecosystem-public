@@ -93,8 +93,8 @@ export function WorkspaceModule({ id, visible, open, onOpen, onClose, context, o
 }
 
 function DevelopmentBrief({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const { realUser, preview } = useAccess();
-  const allowed = canOpenDevelopmentBrief(realUser, preview);
+  const { user: realUser } = useAccess();
+  const allowed = canOpenDevelopmentBrief(realUser);
   const frame = useRef<HTMLIFrameElement>(null);
   const ready = useRef(false);
   const lastVisible = useRef(visible);
@@ -121,7 +121,7 @@ function DevelopmentBrief({ visible, onClose }: { visible: boolean; onClose: () 
 const UsersAccess = lazy(() => import('./UsersAccess'));
 
 function SettingsWorkspace({ open, reviewId, onAdminOperationPending }: { reviewId?: string; open: OpenModal; onAdminOperationPending?: (reference: string | null) => void }) {
-  const { user, preview } = useAccess();
+  const { user } = useAccess();
   const { developerMode } = useTestWorkspace();
   const [tab, setTab] = useState<
     'personal' | 'privacy' | 'users' | 'feedback' | 'parser-reports' | 'lost-reasons' | 'audit' | 'health' | 'system' | 'contribution'
@@ -134,7 +134,7 @@ function SettingsWorkspace({ open, reviewId, onAdminOperationPending }: { review
   if (!user) return null;
   const accountTabs = [['personal', 'Personal details'], ['privacy', 'Privacy']] as const;
   const adminTabs = [['users', 'User Management'], ['feedback', 'Feedback'], ['parser-reports', 'Parser Reports'], ['lost-reasons', 'Lost reasons'], ['audit', 'Audit Log'], ['health', 'System Health'], ['system', 'System Information'], ['contribution', 'Contribution']] as const;
-  const visibleAdminTabs = user.isAdmin && !preview ? adminTabs.filter(([id]) => id !== 'contribution' || developerMode) : [];
+  const visibleAdminTabs = user.isAdmin ? adminTabs.filter(([id]) => id !== 'contribution' || developerMode) : [];
   const selectedTab = [...accountTabs, ...visibleAdminTabs].some(([id]) => id === tab) ? tab : 'personal';
   function tabButton([id, label]: (typeof accountTabs | typeof adminTabs)[number]) {
     return <button key={id} type="button" disabled={Boolean(pendingReference)} className={selectedTab === id ? 'active' : ''}

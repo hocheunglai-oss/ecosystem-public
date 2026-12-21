@@ -4,7 +4,7 @@ import { supplierApi } from './supplierApi';
 
 /** Authenticated names only, independent of the current supplier filters/page. */
 export function useSupplierPicOptions(enabled = true) {
-  const { realUser } = useAccess();
+  const { user: realUser } = useAccess();
   const key = enabled && realUser?.isActive ? realUser.id : '';
   const [state, setState] = useState<{ key: string; options: string[]; loading: boolean; error: string }>({ key: '', options: [], loading: false, error: '' });
   const [generation, setGeneration] = useState(0);

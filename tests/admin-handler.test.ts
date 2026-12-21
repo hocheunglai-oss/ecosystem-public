@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { handleAdministration, type AdministrationGateway } from '../server/admin/handler.ts';
 import { feedbackCreate, importBegin, importTransition, listQuery } from '../server/admin/validation.ts';
 import { ApiError } from '../server/auth/validation.ts';
-import type { AccessUser, RolePreview } from '../shared/access.ts';
+import type { AccessUser } from '../shared/access.ts';
 import type { AuthConfig } from '../server/auth/config.ts';
 const config:AuthConfig={origin:'https://eco.example.test',supabaseUrl:'https://example.supabase.co',publishableKey:'fixture',secretKey:'fixture',rateLimitSecret:'fixture-only-secret',secureCookies:true};
 const member:AccessUser={id:'11111111-1111-4111-8111-111111111111',email:'trader@example.test',displayName:'Trader',officeId:'hk',officeName:'Hong Kong',isAdmin:false,isManager:false,isSpcTrader:false,isActive:true,activated:true,passwordChangeSuggested:false,revision:1};
 const reqid='22222222-2222-4222-8222-222222222222';
 const feedback={requestId:reqid,title:'Fixture feedback',description:'Synthetic details',category:'issue',pagePath:'/settings'};
-function fixture(user:AccessUser|null=member,preview:RolePreview|null=null){const calls:{name:string,args?:Record<string,unknown>}[]=[];const gateway:AdministrationGateway={cookies:[],currentUser:async()=>user,getPreview:async()=>preview,authenticatedRpc:async<T>(name:string,args?:Record<string,unknown>)=>{calls.push({name,args});return {items:[],nextCursor:null} as T;}};return{gateway,calls};}
+function fixture(user:AccessUser|null=member){const calls:{name:string,args?:Record<string,unknown>}[]=[];const gateway:AdministrationGateway={cookies:[],currentUser:async()=>user,authenticatedRpc:async<T>(name:string,args?:Record<string,unknown>)=>{calls.push({name,args});return {items:[],nextCursor:null} as T;}};return{gateway,calls};}
 function request(path:string,body?:unknown,headers:Record<string,string>={}){return new Request(config.origin+'/api/admin/'+path,body===undefined?{}:{method:'POST',headers:{origin:config.origin,'content-type':'application/json','x-eco-request':'1',...headers},body:JSON.stringify(body)});}
 const services={health:async()=>({status:'healthy'}),system:async()=>({build:'fixture'})};
 test('feedback deletion requires a real administrator, an exact target and a positive revision',async()=>{
@@ -34,9 +34,8 @@ test('members may submit/read own feedback and import ledger but cannot read aud
  for(const path of ['audit','health','system','system-health','system-information']){const f=fixture();assert.equal((await handleAdministration(request(path),config,f.gateway,services)).status,403);assert.equal(f.calls.length,0);}
  const f=fixture();assert.equal((await handleAdministration(request('feedback/triage',{}),config,f.gateway)).status,403);assert.equal(f.calls.length,0);
 });
-test('effective role permissions precede cached operational services; every preview denies writes',async()=>{
- for(const role of ['admin','trader','spc-trader','manager','credit'] as const){const f=fixture({...member,isAdmin:true},{role,officeId:role==='credit'?'CREDIT':'hk',officeName:role==='credit'?'CREDIT':'Hong Kong',readOnly:true});
- assert.equal((await handleAdministration(request('feedback',feedback),config,f.gateway)).status,403);
+test('actual account permissions precede cached operational services',async()=>{
+ for(const role of ['admin','trader','spc-trader','manager','credit'] as const){const f=fixture({...member,isAdmin:role==='admin',isSpcTrader:role==='spc-trader',isManager:role==='manager',officeId:role==='credit'?'CREDIT':'hk'});
  let called=false;const response=await handleAdministration(request('system-health'),config,f.gateway,{health:async()=>{called=true;return{};},system:async()=>({})});assert.equal(response.status,role==='admin'?200:403);assert.equal(called,role==='admin');}
 });
 test('writes require same-origin JSON and CSRF intent before reaching SQL',async()=>{

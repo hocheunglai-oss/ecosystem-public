@@ -43,12 +43,12 @@ for(const engine of ['chromium','webkit']) {
       if(process.env.ECO_TEST_THEME && theme!==process.env.ECO_TEST_THEME) continue;
       const context=await browser.newContext({viewport:{width,height},isMobile:width<850,hasTouch:width<850,reducedMotion:'reduce'});
       await installStagingCookies(context,base);
-      let user={...administrator},preview=null;
+      let user={...administrator};
       const writes=[],errors=[];
       await context.route('**/api/access/**',route=>{
         const path=new URL(route.request().url()).pathname.replace('/api/access/','');
         const reply=(json,status=200)=>route.fulfill({json,status});
-        if(path==='session') return reply({user,effectiveUser:user,preview});
+        if(path==='session') return reply({user});
         if(path==='phone-requests'&&route.request().method()==='GET') return reply({requests:[]});
         if(path==='users'&&route.request().method()==='GET') return reply({users:[user],offices:[{id:'HONG KONG',name:'HONG KONG'},{id:'CREDIT',name:'CREDIT'}]});
         writes.push(path);return reply({message:'Unexpected access request'},403);
@@ -177,7 +177,7 @@ for(const engine of ['chromium','webkit']) {
           await expect(page.getByRole('combobox',{name:'Hats appearance preview',exact:true})).toHaveCount(0);
           await page.locator('.hud-resource-activity').click();
           await expect(page.getByRole('combobox',{name:'Contribution appearance preview',exact:true})).toHaveCount(0);
-          if(kind==='other-admin') await expect(page.getByRole('button',{name:'View as',exact:true})).toBeVisible();
+          if(kind==='other-admin') await expect(page.getByRole('button',{name:'View as',exact:true})).toHaveCount(0);
           await shot(kind);
           await page.locator('.hud-settings').click();
           const settings=page.getByRole('dialog',{name:'Settings',exact:true});

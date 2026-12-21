@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AdministrationGateway } from '../server/admin/handler.ts';
 import type { AuthConfig } from '../server/auth/config.ts';
-import type { AccessUser, RolePreview } from '../shared/access.ts';
+import type { AccessUser } from '../shared/access.ts';
 import { emptyParserFields, PARSER_VERSION, type ParserReportDetail, type ParserReviewAnalysis } from '../shared/parserService.ts';
 import { handleParser, type ParserServices, type ParserReviewReceipt } from '../server/parser/handler.ts';
 import { createParserReviewProvider, validateReviewAnalysis } from '../server/parser/review-provider.ts';
@@ -14,15 +14,14 @@ const snapshot={fields:{...emptyParserFields(),vessel:'FIXTURE'},standardText:'F
 const evidence:ParserReportDetail={...identity,id:identity.reportId,createdAt:'2026-10-16T00:00:00Z',createdBy:'Fixture',rawText:'Vessel: FIXTURE',sourceRevision:'source-one',parserVersion:PARSER_VERSION,parsed:snapshot.fields,corrected:snapshot.fields,notes:'Reported note',sourceHash:'a'.repeat(64),buildFingerprint:'b'.repeat(64),capture:{original:snapshot,submitted:snapshot,originalRevision:'initial-one',parseOrigin:'initial'},workflow:{revision:1,stage:'pending_ai',expected:snapshot,notes:'Approved note',aiReview:null,replay:null},originalAi:null,history:[]};
 const analysis={diagnosis:'The source label needs explicit handling.',proposedFix:'Match the explicit source label before free text.',regressionExamples:[{rawText:'Vessel: EXAMPLE',reason:'Explicit label'}],warnings:[]};
 const req=(path='review-ai',body:unknown=identity,headers:Record<string,string>={})=>new Request(config.origin+'/api/parser/'+path,{method:'POST',headers:{origin:config.origin,'content-type':'application/json','x-eco-request':'1',...headers},body:JSON.stringify(body)});
-function fixture(actor:AccessUser|null=admin,preview:RolePreview|null=null) {
+function fixture(actor:AccessUser|null=admin) {
  const calls:{name:string;args:unknown}[]=[],finishes:unknown[]=[];let providers=0;let receipt:ParserReviewReceipt={id:identity.requestId,state:'pending',runProvider:true,evidence};
- const gateway:AdministrationGateway={cookies:[],currentUser:async()=>actor,getPreview:async()=>preview,authenticatedRpc:async<T>(name:string,args?:Record<string,unknown>)=>{calls.push({name,args});return (name==='eco_begin_parser_review'?receipt:evidence) as T;}};
+ const gateway:AdministrationGateway={cookies:[],currentUser:async()=>actor,authenticatedRpc:async<T>(name:string,args?:Record<string,unknown>)=>{calls.push({name,args});return (name==='eco_begin_parser_review'?receipt:evidence) as T;}};
  const services:ParserServices={provider:()=>{throw new Error('AI FIX not called');},finish:async()=>{throw new Error('AI FIX not finished');},reviewProvider:()=>({model:'gpt-6-luna',analyze:async loaded=>{providers++;assert.deepEqual(loaded,evidence);return analysis;}}),finishReview:async(actorId,id,result,errorCode)=>{finishes.push({actorId,id,result,errorCode});return {id,state:errorCode?'failed':'complete',...(result?{result:result as ParserReviewAnalysis}:{})};}};
  return{gateway,services,calls,finishes,providers:()=>providers,receipt:(v:ParserReviewReceipt)=>{receipt=v;}};
 }
-test('review admin identity, preview and CSRF gates run before SQL or provider',async()=>{
+test('review admin identity and CSRF gates run before SQL or provider',async()=>{
  for(const actor of [null,{...admin,isAdmin:false}]){const f=fixture(actor);assert.equal((await handleParser(req(),config,f.gateway,f.services)).status,actor?403:401);assert.equal(f.calls.length,0);}
- for(const role of ['admin','trader','spc-trader','manager','credit'] as const){const f=fixture(admin,{role,officeId:'hk',officeName:'Hong Kong',readOnly:true});assert.equal((await handleParser(req(),config,f.gateway,f.services)).status,403);assert.equal(f.calls.length,0);}
  const f=fixture();assert.equal((await handleParser(req('review-ai',identity,{origin:'https://other.test'}),config,f.gateway,f.services)).status,403);assert.equal(f.calls.length,0);
 });
 test('review strict bounded inputs accept snapshots and reject invented provider/replay proof',()=>{

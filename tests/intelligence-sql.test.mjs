@@ -51,7 +51,6 @@ test('private intelligence on isolated native PostgreSQL',async t=>{
   await t.test('service import preserves IDs/dates, derives totals, records private history and permits read-only preview',async()=>{
    await seed();const input=batch(),receipt=await service(input);assert.equal(receipt.snapshotId,input.requestId);assert.equal(receipt.previousSnapshotId,null);
    const result=await read(1);assert.equal(result.available,true);assert.equal(result.snapshot.id,input.requestId);assert.equal(result.snapshot.suppliers[0].id,'spc-example');assert.equal(result.snapshot.suppliers[0].fixtureCount,5);assert.deepEqual(result.snapshot.counts,input.snapshot.counts);assert.equal(result.snapshot.suppliers[0].fixturePeriod,'2025-01-01 – 2025-01-31');assert.equal(result.snapshot.suppliers[0].recordedAt,input.snapshot.recordedAt);
-   await as(0,"select public.eco_set_preview('trader','hk')");assert.deepEqual(await read(0),result);
    assert.equal(await query('select count(*) from eco_private.intelligence_snapshots'),'1');assert.doesNotMatch(await query("select details::text from eco_private.administration_events where action='intelligence-import'"),/Synthetic|paymentTerms|rawText/);
   });
   await t.test('exact retries, concurrent imports and compare-and-swap never restore obsolete data',async()=>{

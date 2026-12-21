@@ -33,7 +33,7 @@ async function mock(context){
  await installIntelligence(context, intelligence);
  await installTestWorkspacePolicy(context);
  await context.route('**/api/enquiries/records*',route=>{assert.equal(route.request().method(),'GET');assert.equal(route.request().headers()['x-eco-data-mode'],'live');return route.fulfill({json:{items:[],nextCursor:null}});});
- await context.route('**/api/access/**',route=>{const path=new URL(route.request().url()).pathname.split('/api/access/')[1];if(path==='session')return route.fulfill({json:{user,effectiveUser:user,preview:null}});if(path==='phone-requests')return route.fulfill({json:{requests:[]}});if(path==='users')return route.fulfill({json:{users:[user],offices:[{id:'HONG KONG',name:'HONG KONG'}]}});return route.fulfill({status:403,json:{message:'Unexpected access request'}});});
+ await context.route('**/api/access/**',route=>{const path=new URL(route.request().url()).pathname.split('/api/access/')[1];if(path==='session')return route.fulfill({json:{user}});if(path==='phone-requests')return route.fulfill({json:{requests:[]}});if(path==='users')return route.fulfill({json:{users:[user],offices:[{id:'HONG KONG',name:'HONG KONG'}]}});return route.fulfill({status:403,json:{message:'Unexpected access request'}});});
  await context.route('**/api/admin/**',route=>route.fulfill({json:{count:0,items:[],periodStart:'2026-10-09T00:00:00Z',periodEnd:'2026-10-15T00:00:00Z',timeZone:'Asia/Hong_Kong',source:'shared-feedback'}}));
  await context.route('**/api/suppliers/**',route=>{
   const request=route.request(),url=new URL(request.url());

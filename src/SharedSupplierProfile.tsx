@@ -37,13 +37,13 @@ type SharedSupplierProfileProps = {
   id: string; initialTab?: SupplierTab; onBack: () => void; backLabel?: string; onOpenDirectory?: (id: string) => void;
 };
 export default function SharedSupplierProfile(props: SharedSupplierProfileProps) {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const { namespace } = useTestWorkspace();
-  // Remount all local drafts before rendering a different account or preview.
-  return <SupplierProfileContent key={`${realUser?.id ?? ''}:${Boolean(preview)}:${namespace}:${props.id}`} {...props} />;
+  // Remount all local drafts before rendering a different account.
+  return <SupplierProfileContent key={`${realUser?.id ?? ''}:${namespace}:${props.id}`} {...props} />;
 }
 function SupplierProfileContent({ id, initialTab = 'information', onBack, backLabel = 'Supplier results', onOpenDirectory }: SharedSupplierProfileProps) {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const { dataMode, developerMode } = useTestWorkspace();
   const [item, setItem] = useState<SupplierRecord | null>(null), [tab, setTab] = useState(initialKey(initialTab));
   const [draft, setDraft] = useState<Draft | null>(null), [loading, setLoading] = useState(true), [saving, setSaving] = useState(false);
@@ -56,7 +56,7 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
   const tabAttempts = useRef<Partial<Record<'shared' | 'private', { body: string; id: string }>>>({});
   const attempt = useRef<{ body: string; id: string } | null>(null), archiveAttempt = useRef<string | null>(null), alive = useRef(true), tabId = useId();
   const target = { kind: 'supplier' as const, id: item?.id ?? id }, tabData = useProfileTabs(target, Boolean(item));
-  const canEdit = Boolean(realUser?.isActive && item && !preview && dataMode === 'live' && (item.countryCode !== 'SG' || realUser.isAdmin || realUser.isSpcTrader));
+  const canEdit = Boolean(realUser?.isActive && item && dataMode === 'live' && (item.countryCode !== 'SG' || realUser.isAdmin || realUser.isSpcTrader));
   const picOptions = useSupplierPicOptions(Boolean(draft && item?.countryCode === 'SG' && canEdit));
   useEffect(() => {
     if (!item) return;
@@ -64,7 +64,7 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
     void supplierReportsApi.list(item.id, controller.signal).then(result => { if (!controller.signal.aborted) setReports(result.items); }).catch(failure => { if (!controller.signal.aborted) setReportError(failure.message); });
     return () => controller.abort();
   }, [item?.id, reportGeneration]);
-  const canPrivate = Boolean(realUser?.isActive && !preview && dataMode === 'live');
+  const canPrivate = Boolean(realUser?.isActive && dataMode === 'live');
   useEffect(() => { setTab(initialKey(initialTab)); }, [initialTab]);
   // initialEditing applies only to the newly selected editor instance.
   useEffect(() => { setInlineEditorTab(null); }, [tab]);

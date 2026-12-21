@@ -118,10 +118,8 @@ test('parser workspace SQL against isolated native PostgreSQL 17', async t => {
       await query(`update eco_private.users set is_admin=false where id=${lit(ids[0])}`);
       assert.deepEqual(await call(0,'eco_test_workspace_policy'),{enabled:false,generation:''});
     });
-    await t.test('view as, revoked, expired and inactive sessions cannot start or report parser activity', async () => {
-      await seed(); await as(0,"select public.eco_set_preview('trader','hk')");
-      await assert.rejects(call(0,'eco_begin_parser_ai',ai()),/read.only/); await assert.rejects(call(0,'eco_create_parser_report',report()),/read.only/);
-      await assert.rejects(call(0,'eco_list_parser_reports',{dataMode:'live'}),/Forbidden/);
+    await t.test('revoked, expired and inactive sessions cannot start or report parser activity', async () => {
+      await seed();
       await query(`insert into eco_private.revoked_sessions(session_id,user_id) values(${lit(sessions[1])},${lit(ids[1])});update auth.sessions set not_after=now()-interval '1 second' where id=${lit(sessions[2])}`);
       for (const i of [1,2]) for (const [name,input] of [['eco_begin_parser_ai',ai()],['eco_create_parser_report',report()]]) await assert.rejects(call(i,name,input),/Unauthorized/);
       await seed(); await query(`update eco_private.users set is_active=false where id=${lit(ids[2])}`); await assert.rejects(call(2,'eco_begin_parser_ai',ai()),/Unauthorized/);
@@ -156,8 +154,7 @@ test('parser workspace SQL against isolated native PostgreSQL 17', async t => {
       const outcome=await call(2,'eco_begin_parser_ai',expired); assert.equal(outcome.state,'failed'); assert.equal(outcome.errorCode,'REQUEST_EXPIRED'); assert.equal(outcome.runProvider,false);
       assert.equal((await finish(2,expired.requestId)).state,'failed');
     });
-    await t.test('completion rechecks preview, revocation, member activation and test generation', async () => {
-      await seed(); const input=ai(); await call(0,'eco_begin_parser_ai',input); await as(0,"select public.eco_set_preview('trader','hk')"); await assert.rejects(finish(0,input.requestId),/read.only/);
+    await t.test('completion rechecks revocation, member activation and test generation', async () => {
       await seed(); const second=ai(); await call(2,'eco_begin_parser_ai',second); await query(`insert into eco_private.revoked_sessions(session_id,user_id) values(${lit(sessions[2])},${lit(ids[2])})`); await assert.rejects(finish(2,second.requestId),/Unauthorized/);
       await seed(); const third=ai(); await call(2,'eco_begin_parser_ai',third); await query(`update eco_private.users set is_active=false where id=${lit(ids[2])}`); await assert.rejects(finish(2,third.requestId),/Unauthorized/);
       await seed(); const testInput=ai({dataMode:'test',generation:await generation()}); await call(0,'eco_begin_parser_ai',testInput); await query('update eco_private.test_workspace_policy set generation=gen_random_uuid()'); await assert.rejects(finish(0,testInput.requestId),/expired/);
@@ -219,8 +216,6 @@ test('parser workspace SQL against isolated native PostgreSQL 17', async t => {
       for(const name of ['eco_review_parser_report','eco_begin_parser_review'])await assert.rejects(query(`set role anon;select public.${name}('{}')`),/permission denied/);
       await assert.rejects(as(0,`select public.eco_finish_parser_review(${lit(ids[0])},${lit(randomUUID())},'{}',null)`),/permission denied/);
       const r=await call(0,'eco_create_parser_report',capturedReport());await assert.rejects(call(2,'eco_review_parser_report',{...identity(r.id),action:'approve',expected:snapshot,notes:''}),/Forbidden/);
-      await query(`insert into eco_private.role_previews(session_id,user_id,role,office_id) values(${lit(sessions[0])},${lit(ids[0])},'admin','hk')`);
-      await assert.rejects(call(0,'eco_review_parser_report',{...identity(r.id),action:'approve',expected:snapshot,notes:''}),/Forbidden/);
     });
     await t.test('full captures validate, remain immutable and hydrate exact historical AI baseline/differences',async()=>{
       await seed();const input=ai({current:fields});await call(0,'eco_begin_parser_ai',input);const stored={requestId:input.requestId,suggestions:[{field:'vlsfo',value:'200',evidence:'200'}],warnings:[]};await finish(0,input.requestId,stored);
@@ -254,8 +249,8 @@ test('parser workspace SQL against isolated native PostgreSQL 17', async t => {
       r=await call(0,'eco_review_parser_report',{...identity(created.id,2),action:'approve',expected:snapshot,notes:'Re-approved'});assert.equal(r.workflow.revision,3);
       await assert.rejects(call(0,'eco_review_parser_report',{...identity(created.id,3),action:'complete',aiRequestId:input.requestId}),/successful AI review/);assert.deepEqual(r.history.map(item=>item.action),['approve','ai_review','reopen','approve']);
     });
-    await t.test('review late completion rechecks revision, active session, admin rights, MFA and preview',async()=>{
-      for(const change of ['revision','session','revoked','expired','admin','mfa','preview']) {
+    await t.test('review late completion rechecks revision, active session, admin rights, and MFA',async()=>{
+      for(const change of ['revision','session','revoked','expired','admin','mfa']) {
         await seed();const {created}=await approved();const input={...identity(created.id,1),kind:'ai'};await call(0,'eco_begin_parser_review',input);
         if(change==='revision'){await call(0,'eco_review_parser_report',{...identity(created.id,1),action:'reopen'});assert.equal((await reviewFinish(0,input.requestId,analysis(input))).state,'failed');continue;}
         if(change==='session')await query(`delete from auth.sessions where id=${lit(sessions[0])}`);
@@ -263,8 +258,7 @@ test('parser workspace SQL against isolated native PostgreSQL 17', async t => {
         if(change==='expired')await query(`update auth.sessions set not_after=now()-interval '1 second' where id=${lit(sessions[0])}`);
         if(change==='admin')await query(`update eco_private.users set is_admin=false where id=${lit(ids[0])}`);
         if(change==='mfa')await query(`update eco_private.users set mfa_required=true where id=${lit(ids[0])}`);
-        if(change==='preview')await query(`insert into eco_private.role_previews(session_id,user_id,role,office_id) values(${lit(sessions[0])},${lit(ids[0])},'admin','hk')`);
-        await assert.rejects(reviewFinish(0,input.requestId,analysis(input)),/Unauthorized|Preview|Forbidden|revoked|session/i);
+        await assert.rejects(reviewFinish(0,input.requestId,analysis(input)),/Unauthorized|Forbidden|revoked|session/i);
       }
     });
     await t.test('replay requires reviewed state, exact revision and trusted service finish; stored match never changes review stage',async()=>{

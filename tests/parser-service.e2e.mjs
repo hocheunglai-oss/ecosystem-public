@@ -15,7 +15,7 @@ async function mocks(context) {
   const state={reports:[],fixes:[],imports:[],reportAttempts:[],loseReportReceipt:false,pending:null,delay:false,fail:false,signedIn:true};
   await context.route('**/api/**', async route=>{
     const req=route.request(),url=new URL(req.url()),body=req.method()==='POST'?req.postDataJSON():null;
-    if(url.pathname==='/api/access/session')return route.fulfill(state.signedIn?{json:{user,preview:null}}:{status:401,json:{message:'Sign in required.'}});
+    if(url.pathname==='/api/access/session')return route.fulfill(state.signedIn?{json:{user}}:{status:401,json:{message:'Sign in required.'}});
     if(url.pathname==='/api/access/logout'){state.signedIn=false;return route.fulfill({json:{ok:true}});}
     if(url.pathname==='/api/enquiries/inbox'){assert.equal(req.headers()['x-eco-data-mode'],'live');return route.fulfill({json:{items:[],nextCursor:null,unreadCount:0}});}
     if(url.pathname==='/api/enquiries/test-policy')return route.fulfill({json:{enabled:true,generation}});

@@ -76,3 +76,23 @@
 .users-access-reference code { display: block; margin-top: 5px; font-size: .9rem; }
 
 .users-access-pending .users-access-actions > button { flex: 1 0 120px; min-width: 120px; overflow-wrap: normal; }
+
+.access-table {
+  color: var(--ui-ink); background: var(--ui-surface); border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-panel); overflow: hidden; margin-bottom: 16px;
+  font-size: var(--ui-text-label); container-type: inline-size;
+}
+.access-table summary { padding: 12px 14px; font-weight: 650; cursor: pointer; }
+.access-table table { width: 100%; border-collapse: collapse; }
+.access-table th, .access-table td { padding: 8px; border-top: 1px solid var(--ui-line); text-align: center; }
+.access-table th:first-child { text-align: left; padding-inline-start: 14px; }
+.access-table thead, .access-table tbody tr:hover { background: var(--ui-selection); }
+.access-table [data-access="No access"] { color: var(--ui-muted); }
+.access-table [data-access="Edit"] { font-weight: 650; }
+@container (max-width: 930px) {
+  .access-table :is(table, tbody, tr, th) { display: block; }
+  .access-table thead { display: none; }
+  .access-table th { background: var(--ui-selection); }
+  .access-table td { display: flex; gap: 6px; justify-content: space-between; padding: 5px 14px; border: 0; }
+  .access-table td::before { content: attr(data-role); color: var(--ui-ink); font-weight: 500; }
+}

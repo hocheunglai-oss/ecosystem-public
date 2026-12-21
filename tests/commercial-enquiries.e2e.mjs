@@ -20,11 +20,11 @@ const results=[];
 await mkdir(out,{recursive:true});
 function summary(item) { const {source,reviewed,...row}=item; return row; }
 async function fixture(context, records=new Map(), operations=new Map()) {
-  const state={user:owner,preview:null,records,operations,calls:[],writes:[],failNext:false,conflictNext:false,hold:null,holdDetail:null};
+  const state={user:owner,records,operations,calls:[],writes:[],failNext:false,conflictNext:false,hold:null,holdDetail:null};
   await context.route('**/api/**',async route=>{
     const req=route.request(),url=new URL(req.url()),body=req.method()==='POST'?req.postDataJSON():null;
     if(url.pathname==='/api/admin/lost-reasons')return route.fulfill({json:{revision:1,reasons:[{id:'buyer-5',label:'NOT TIMELY OFFERED',active:true}]}});
-    if(url.pathname==='/api/access/session')return route.fulfill(state.user?{json:{user:state.user,preview:state.preview}}:{status:401,json:{message:'Sign in required.'}});
+    if(url.pathname==='/api/access/session')return route.fulfill(state.user?{json:{user:state.user}}:{status:401,json:{message:'Sign in required.'}});
     if(url.pathname==='/api/enquiries/test-policy')return route.fulfill({json:{enabled:true,generation}});
     if(url.pathname==='/api/parser/fix') {
       assert.equal(body.dataMode, 'live');
@@ -35,11 +35,11 @@ async function fixture(context, records=new Map(), operations=new Map()) {
     if(url.pathname.startsWith('/api/profile-tabs/'))return route.fulfill({json:{target:{kind:url.searchParams.get('kind'),id:url.searchParams.get('id')},shared:{revision:0,tabs:[]},private:{revision:0,tabs:[]}}});
     if(url.pathname==='/api/enquiries/inbox') {
       const link=[...records.values()].find(item=>item.source.inboxId===receipt.id&&item.ownerId===state.user?.id);
-      return route.fulfill({json:{items:state.user?.id===owner.id&&!state.preview?[{...receipt,...(link?{enquiryId:link.id}:{})}]:[],nextCursor:null,unreadCount:0}});
+      return route.fulfill({json:{items:state.user?.id===owner.id?[{...receipt,...(link?{enquiryId:link.id}:{})}]:[],nextCursor:null,unreadCount:0}});
     }
     if(url.pathname==='/api/enquiries/records') {
       assert.equal(req.headers()['x-eco-data-mode'],'live');state.calls.push(url.search);
-      if(!state.user||state.preview)return route.fulfill({status:403,json:{message:'Unavailable in preview.'}});
+      if(!state.user)return route.fulfill({status:403,json:{message:'Sign in required.'}});
       if (body?.action === 'vessel-history') {
         assert.equal(req.headers()['x-eco-request'],'1');
         assert.deepEqual(Object.keys(body).sort(),['action','dataMode','imo','products','vessel']);
@@ -344,6 +344,19 @@ async function exerciseBatch(page, shot) {
   await expect(inputs.nth(1)).toHaveValue('');
   await vessel.fill('SAMPLE LAKE');
   await expect(confirm).toHaveCount(2);
+  await inputs.nth(1).evaluate(el=>{
+    const clipboardData=new DataTransfer();
+    clipboardData.setData('text/plain','The IMO number for MSC NICOLE X is 9214898.');
+    el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData}));
+  });
+  await expect(vessel).toHaveValue('SAMPLE LAKE');
+  await expect(inputs.nth(1)).toHaveValue('');
+  await expect(send).toBeDisabled();
+  await expect(modal.getByRole('button',{name:'SAVE DRAFTS'})).toBeDisabled();
+  await shot('batch-suggestion');
+  await modal.getByRole('button',{name:/Confirm MSC NICOLE X/i}).click();
+  await expect(vessel).toHaveValue('MSC NICOLE X');
+  await expect(inputs.nth(1)).toHaveValue('9214898');
   await vessel.evaluate(el=>{
     const clipboardData=new DataTransfer();
     clipboardData.setData('text/plain','SAMPLE BAY (9876543)');
@@ -545,13 +558,13 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
 
       // Revoking queue access on the same account also clears its previously loaded rows.
       state.user={...owner,isAdmin:false,isSpcTrader:false};
-      await invalidateFixtureAuthority(page,{user:state.user,preview:state.preview});
+      await invalidateFixtureAuthority(page,{user:state.user});
       await expect(page.getByRole('complementary',{name:'Your dashboard'})).not.toContainText('Admin');
       if(!await dialog.isVisible())dialog=await openEnquiry(page);
       await expect(dialog.getByRole('button',{name:'Singapore queue',exact:true})).toHaveCount(0);
       await expect(dialog.locator(`[data-commercial-id="${otherId}"]`)).toHaveCount(0);
       await expect(dialog.locator(`[data-commercial-id="${id}"]`)).toBeVisible();
-      state.user=owner;await invalidateFixtureAuthority(page,{user:state.user,preview:state.preview});
+      state.user=owner;await invalidateFixtureAuthority(page,{user:state.user});
       await expect(page.getByRole('complementary',{name:'Your dashboard'})).toContainText('Admin');
       if(!await dialog.isVisible())dialog=await openEnquiry(page);
 
@@ -716,7 +729,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       state.holdDetail=()=>{detailStarted=true;return new Promise(resolve=>{releaseDetail=resolve;});};
       await dialog.locator(`[data-commercial-id="${id}"]`).getByRole('button',{name:/^Open /}).click();
       await expect.poll(()=>detailStarted).toBe(true);
-      state.user=other;await invalidateFixtureAuthority(page,{user:state.user,preview:state.preview});
+      state.user=other;await invalidateFixtureAuthority(page,{user:state.user});
       await expect(page.getByRole('complementary',{name:'Your dashboard'})).toContainText('OTHER TRADER');
       dialog=await openEnquiry(page);
       await expect(dialog.locator(`[data-commercial-id="${otherId}"]`)).toBeVisible();
@@ -729,11 +742,8 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(dialog.getByRole('button',{name:'Singapore queue',exact:true})).toHaveCount(0);
       await expect(dialog.locator(`[data-commercial-id="${id}"]`)).toHaveCount(0);
       await expect(dialog.locator(`[data-commercial-id="${otherId}"]`)).toBeVisible();
-      state.user=owner;state.preview={role:'trader',officeId:'HONG KONG',officeName:'HONG KONG',readOnly:true};
-      await page.reload({waitUntil:'domcontentloaded'});const beforePreview=state.calls.length;dialog=await openEnquiry(page);
-      await expect(dialog.getByLabel('Raw enquiry',{exact:true})).toBeDisabled();await expect(dialog.locator('[data-commercial-id]')).toHaveCount(0);
-      assert.equal(state.calls.length,beforePreview);
-      state.preview=null;await page.reload({waitUntil:'domcontentloaded'});
+      state.user=owner;
+      await page.reload({waitUntil:'domcontentloaded'});
       await activateTestWorkspace(page);
       const beforeTest=state.calls.length;dialog=await openEnquiry(page);await expect(dialog.getByRole('button',{name:'Save draft',exact:true})).toHaveCount(0);
       await expect(dialog.locator('[data-commercial-id]')).toHaveCount(0);assert.equal(state.calls.length,beforeTest);
@@ -771,4 +781,4 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
     }catch(error){await shot('failure').catch(()=>{});throw error;}finally{await context.close();}
   }}finally{await browser.close();}
 }
-await writeFile(resolve(out,'results.json'),JSON.stringify({base,results,scope:'Hosted/local UI with synthetic API fixture. Automatic drafts/idempotent retry/conflict/reload/device/late account response/permission revocation, long-name text bounds, owner-only queue and owner/TEST/VIEW AS boundaries. Actual API/database verification is separate.'},null,2));
+await writeFile(resolve(out,'results.json'),JSON.stringify({base,results,scope:'Hosted/local UI with synthetic API fixture. Automatic drafts/idempotent retry/conflict/reload/device/late account response/permission revocation, long-name text bounds, owner-only queue and owner/TEST boundaries. Actual API/database verification is separate.'},null,2));

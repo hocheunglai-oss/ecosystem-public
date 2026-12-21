@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inboxApi, parseInboxPage, parseInboxMutation } from '../src/lib/inboxApi';
-import { setPreviewReadOnly } from '../src/lib/previewGuard';
+import { setSessionUnavailable } from '../src/lib/sessionGuard';
 import { setWorkspaceDataMode } from '../src/lib/testWorkspaceGuard';
 const owner = '10000000-0000-4000-8000-000000000001';
 const item = { id: '20000000-0000-4000-8000-000000000001', providerMessageId: 'fixture-email-1', owner, channel: 'email', sender: 'trader@example.test', rawText: 'Vessel: FIXTURE ONE', receivedAt: '2026-10-15T01:02:03.000Z', read: false, dismissed: false };
@@ -27,18 +27,18 @@ test('mutation receipt must match exact action, request and owned record', () =>
   for (const patch of [{ requestId: 'wrong' }, { action: 'dismiss' }, { item: null }, { item: { ...item, owner: 'wrong' } }, { changedCount: -1 }]) assert.throws(() => parseInboxMutation({ ...result, ...patch }, owner, input));
   assert.throws(() => parseInboxMutation({ ...result, action: 'dismiss-all' }, owner, { requestId: input.requestId, action: 'dismiss-all' }));
 });
-test('TEST and VIEW AS block even inbox reads before fetch; LIVE uses explicit mode and omits owner payload', async () => {
+test('TEST and unverified sessions block even inbox reads before fetch; LIVE uses explicit mode and omits owner payload', async () => {
   const original = globalThis.fetch; const calls: { url: string; options?: RequestInit }[] = [];
   globalThis.fetch = async (url, options) => { calls.push({ url: String(url), options }); return Response.json(page); };
   try {
     setWorkspaceDataMode('test'); await assert.rejects(inboxApi.page(owner), /Switch to LIVE/);
-    setWorkspaceDataMode('live'); setPreviewReadOnly(true); await assert.rejects(inboxApi.page(owner), /PREVIEW/);
-    assert.equal(calls.length, 0); setPreviewReadOnly(false);
+    setWorkspaceDataMode('live'); setSessionUnavailable(true); await assert.rejects(inboxApi.page(owner), /SESSION TO RECONNECT/);
+    assert.equal(calls.length, 0); setSessionUnavailable(false);
     await inboxApi.page(owner, 'opaque|cursor'); assert.equal(calls.length, 1);
     assert.equal(calls[0].options?.credentials, 'same-origin'); assert.equal(calls[0].options?.cache, 'no-store');
     assert.equal((calls[0].options?.headers as Record<string, string>)['X-Eco-Data-Mode'], 'live'); assert.equal(calls[0].options?.body, undefined);
     assert.ok(calls[0].url.endsWith('?limit=50&cursor=opaque%7Ccursor'));
     globalThis.fetch = async () => new Response('<html>fallback</html>', { headers: { 'content-type': 'text/html' } }); await assert.rejects(inboxApi.page(owner), /Inbox unavailable/);
     globalThis.fetch = async () => new Response('x'.repeat(4*1024*1024+1), { headers: { 'content-type': 'application/json' } }); await assert.rejects(inboxApi.page(owner), /Inbox unavailable/);
-  } finally { globalThis.fetch = original; setPreviewReadOnly(false); setWorkspaceDataMode('live'); }
+  } finally { globalThis.fetch = original; setSessionUnavailable(false); setWorkspaceDataMode('live'); }
 });

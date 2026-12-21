@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
   "name": "ECO SPC Speed Board",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "icons": {
     "16": "icon-16.png",
     "48": "icon-48.png",
     "128": "icon-128.png"
   },
-  "description": "Singapore enquiry and WhatsApp chat shortcuts for ECO SPC traders.",
+  "description": "WhatsApp Web companion for authorised ECO users.",
   "permissions": [
     "storage",
     "debugger",

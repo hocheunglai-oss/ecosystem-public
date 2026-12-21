@@ -118,7 +118,6 @@ export async function handleLocationKnowledge(request: Request, config: AuthConf
     }
     const user = await gateway.currentUser(); if (!user?.isActive || !user.activated) throw new ApiError(401, 'Sign in required.');
     if (request.method === 'POST') {
-      if (await gateway.getPreview()) throw new ApiError(403, 'Preview is read only.');
       if (operation === 'migrate' && !user.isAdmin) throw new ApiError(403, 'Only an administrator can import archived location information.');
     }
     const context = await gateway.authenticatedRpc<{ envelope: unknown; actorId: string; sessionId: string; aal: 'aal1' | 'aal2' }>('eco_location_knowledge_context', { p_include_snapshot: request.method === 'GET' && ['list','activity','activity-ids'].includes(route) });
@@ -131,7 +130,7 @@ export async function handleLocationKnowledge(request: Request, config: AuthConf
       return respond(['activity','activity-ids'].includes(route)?await activityResponse(url,gateway,envelope,now(),route==='activity-ids'):envelope);
     }
     const identity: LocationIdentity = { actorId: user.id, sessionId: context.sessionId, aal: context.aal };
-    // SQL rechecks the live identity and preview and consults the receipt before
+    // SQL rechecks the live identity and consults the receipt before
     // the domain action. Retrying a committed request never runs it again.
     const prepared = await store.prepare(identity, operation, input);
     if (prepared.result) return respond(locationEnvelope(prepared.result));

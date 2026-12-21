@@ -19,12 +19,12 @@ const btn = (scope, name) => scope.getByRole('button', {name, exact:true});
 const results = [];
 await mkdir(out, {recursive:true});
 async function fixture(context) {
-  const state = {user:structuredClone(user), preview:null};
+  const state = {user:structuredClone(user)};
   await context.route('**/api/**', route => route.fulfill({status:404,json:{message:'Synthetic fixture only.'}}));
   await installEmptyLiveInbox(context);
-  await installSharedLocations(context, { user: () => state.user, preview: () => state.preview });
-  await installProfileTabMocks(context,{ownerId:()=>state.user?.id,preview:()=>Boolean(state.preview)});
-  await context.route('**/api/access/**', route => route.fulfill(state.user ? {json:{user:state.user,preview:state.preview,users:[],offices:[],requests:[]}} : {status:401,json:{message:'Sign in required.'}}));
+  await installSharedLocations(context, { user: () => state.user });
+  await installProfileTabMocks(context,{ownerId:()=>state.user?.id});
+  await context.route('**/api/access/**', route => route.fulfill(state.user ? {json:{user:state.user,users:[],offices:[],requests:[]}} : {status:401,json:{message:'Sign in required.'}}));
   await context.route('**/api/admin/**', route => route.fulfill({json:{count:0,items:[],hats:[],timeZone:'Asia/Hong_Kong'}}));
   await context.route('**/api/suppliers/**', route => route.fulfill({json:{items:[],total:0,page:1,pageSize:50}}));
   await installIntelligence(context);
@@ -161,9 +161,7 @@ for (const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       assert.equal(saved.contributions.length,before+1,'Key Info plus tab text save as one contribution');
       await workspace.getByLabel('Search all tabs',{exact:true}).fill('UPDATED PORT NOTE');
       await expect(workspace.locator('.knowledge-content')).toContainText('UPDATED PORT NOTE');
-      authority.preview={role:'trader',officeId:'HONG KONG',officeName:'HONG KONG',readOnly:true};
-      await invalidateFixtureAuthority(page,{user:authority.user,preview:authority.preview});await expect(btn(workspace,/^EDIT$/i)).toHaveCount(0);
-      authority.user=null;authority.preview=null;await invalidateFixtureAuthority(page,{user:null,preview:null});await expect(page.locator('.access-login')).toBeVisible();
+      authority.user=null;await invalidateFixtureAuthority(page,{user:null});await expect(page.locator('.access-login')).toBeVisible();
       assert.deepEqual(errors,[]);results.push({engine,width,theme,passed:true});console.log(`PASS readability ${engine} ${width} ${theme}`);
     }catch(error){console.error(JSON.stringify({pageErrors:errors}));await shot('failure').catch(()=>{});throw error;}finally{await context.close();}
   }}finally{await browser.close();await writeFile(`${out}/results.json`,JSON.stringify({base,results},null,2));}

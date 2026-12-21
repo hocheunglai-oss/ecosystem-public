@@ -9,10 +9,10 @@ import type { OpenWorkspace } from './workspaceNavigation';
 const grades: CommercialProduct['grade'][] = ['HSFO', 'VLSFO', 'LSMGO'];
 
 export function LiveLostRecords({ onOpen }: { onOpen: OpenWorkspace }) {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const [search, setSearch] = useState('');
   const owner = realUser?.id ?? '';
-  const list = useCommercialEnquiries(owner, Boolean(realUser?.isActive && realUser.activated && !preview), 'lost-records', search.trim());
+  const list = useCommercialEnquiries(owner, Boolean(realUser?.isActive && realUser.activated), 'lost-records', search.trim());
   const rows = list.rows;
 
   return <section className="record-sheet" aria-label="Lost records">

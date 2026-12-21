@@ -33,11 +33,11 @@ export function ManageKnowledgeTabs({ tabs, primary, embeddedSources = [], activ
   countryPrivateTabs?: PrivateProfileTabsController;
 }) {
   const { runKnowledge } = useDemo();
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const [base] = useState(() => structuredClone({ tabs, primary, embeddedSources }));
   const privateBase = useRef<ProfileTabCollection | null>(privateTabs?.data ? structuredClone(privateTabs.data) : null);
   const countryPrivateBase = useRef<ProfileTabCollection | null>(countryPrivateTabs?.data ? structuredClone(countryPrivateTabs.data) : null);
-  const canManageShared = Boolean(realUser?.isActive && realUser.activated && !preview);
+  const canManageShared = Boolean(realUser?.isActive && realUser.activated);
   const canManagePrivate = Boolean(privateTabs?.allowed && privateBase.current);
   const own = (tab: ManagedKnowledgeTab) => tab.sources.some(source => sourceKey(source.target) === sourceKey(primary.target));
   const [initial] = useState<DraftTab[]>(() => [

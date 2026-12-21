@@ -119,7 +119,6 @@ async function verify(){
   const reorder={requestId:randomUUID(),target:profileTarget,visibility:'shared',revision:1,ids:sharedInput.tabs.map(t=>t.id).reverse()};assert.deepEqual((await okJson(await post(admin,'/api/profile-tabs/reorder',reorder))).shared.tabs.map(t=>t.id),reorder.ids);
   const deletion={requestId:randomUUID(),target:profileTarget,visibility:'shared',revision:2,id:sharedInput.tabs.at(-1).id};assert.equal((await okJson(await post(admin,'/api/profile-tabs/delete',deletion))).shared.tabs.length,4);
   const ownerAdminInput={...privateInput,requestId:randomUUID(),tabs:[{id:randomUUID(),title:'ADMIN PRIVATE '+runId,visibility:'private',content:'ADMIN OWNER ONLY '+runId}]};await okJson(await post(admin,'/api/profile-tabs/save',ownerAdminInput));
-  assert.equal((await post(admin,'/api/access/preview',{role:'admin',officeId:office.id})).status(),200);assert.deepEqual((await okJson(await get(admin,tabPath))).private,{revision:0,tabs:[]});assert.equal((await post(admin,'/api/profile-tabs/save',{...ownerAdminInput,requestId:randomUUID(),revision:1,tabs:[]})).status(),403);await okJson(await post(admin,'/api/access/preview/end',{}));
   const privateAudit=await okJson(await get(admin,'/api/admin/audit?search='+supplierId));assert.ok(!JSON.stringify(privateAudit).includes('OWNER ONLY'));assert.ok(!JSON.stringify(privateAudit).includes('ADMIN PRIVATE'));
   mark('spc-create-and-recoverable-archive');
   const createInput={requestId:createRequestId,legalName:prefix+' ADDITIONAL PTE LTD',shortName:prefix+' ADDITIONAL',countryCode:'SG',countryName:'Singapore',portName:'Singapore',background:'SYNTHETIC BACKGROUND',info:fixture.info,contacts:[],barges:[]};save();
@@ -176,8 +175,7 @@ async function verify(){
   }
   }
   assert.deepEqual(pageErrors,[]);assert.equal((await okJson(await get(admin,'/api/suppliers/detail?id='+supplierId))).item.revision,4,'Responsive checks must remain read only.');
-  mark('preview-and-disabled-account-controls');
-  assert.equal((await post(admin,'/api/access/preview',{role:'trader',officeId:office.id})).status(),200);assert.equal((await post(admin,'/api/suppliers/update',{...update,requestId:randomUUID(),revision:4})).status(),403);assert.equal((await okJson(await get(admin,publicationQuery))).items.length,0);assert.equal((await okJson(await get(admin,query))).total,1);assert.equal((await post(admin,'/api/access/preview/end',{})).status(),200);
+  mark('disabled-account-controls');
   rows(`update eco_private.users set is_active=false where id=${quote(identities[2].id)}::uuid and email=${quote(identities[2].email)}`);
   assert.ok([401,403].includes((await get(trader,'/api/suppliers/detail?id='+supplierId)).status()));assert.ok([401,403].includes((await post(trader,'/api/suppliers/update',{...update,requestId:randomUUID(),revision:4})).status()));
   const snapshot=rows(`select revision,snapshot->>'shortName' as name from eco_private.supplier_revisions where supplier_id=${quote(supplierId)}::uuid order by revision`);assert.deepEqual(snapshot.map(x=>x.revision),[1,2,3,4]);assert.ok(snapshot.every(x=>x.name===prefix));
@@ -217,7 +215,6 @@ async function verify(){
    delete from eco_private.phone_change_requests where user_id in (${ids});
    delete from eco_private.admin_operations where actor_id in (${ids}) or target_id in (${ids});
    delete from eco_private.revoked_sessions where user_id in (${ids});
-   delete from eco_private.role_previews where user_id in (${ids});
    delete from eco_private.users where id in (${ids});commit;`);
   for(const c of candidates)assert.ifError((await service.auth.admin.deleteUser(c.id)).error);
   assert.equal(rows(`select id from auth.users where email in (${identities.map(x=>quote(x.email)).join(',')||'null'})`).length,0);assert.equal(rows(`select id from eco_private.suppliers where id in (${supplierIdsSql})`).length,0);assert.equal(rows(`select id from eco_private.supplier_reports where id=${quote(reportId)}::uuid`).length,0);assert.equal(rows(`select target_id from eco_private.profile_tab_collections where target_kind='supplier' and target_id in (${ownedSupplierIds.map(quote).join(',')})`).length,0);assert.equal(rows(`select id from eco_private.supplier_import_batches where id=${quote(batchId)}::uuid`).length,0);

@@ -14,7 +14,7 @@ const item={id:'attachment-stable-id',folderId:'port:port-singapore',scope:{targ
 const access={actorId:uid,sessionId:sid,aal:'aal1',uploadId:uid,objectPath:path,item,expectedSha256:hash,state:'pending'} as AttachmentAccess;
 const req=(route:string,body?:unknown,headers:Record<string,string>={})=>new Request(config.origin+'/api/attachments/'+route,{method:body===undefined?'GET':'POST',headers:{origin:config.origin,'x-eco-request':'1','x-eco-data-mode':'live','content-type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body)});
 function fixture(){
- const calls:string[]=[];const gateway:AdministrationGateway={cookies:[],currentUser:async()=>({id:uid,isActive:true,activated:true}) as never,getPreview:async()=>null,authenticatedRpc:async<T>(name:string)=>{calls.push(name);return(name==='eco_access_profile_attachment'?access:name==='eco_prepare_profile_attachment'?{id:item.id,objectPath:path,uploadId:uid}:{items:[],folders:[]}) as T;}};
+ const calls:string[]=[];const gateway:AdministrationGateway={cookies:[],currentUser:async()=>({id:uid,isActive:true,activated:true}) as never,authenticatedRpc:async<T>(name:string)=>{calls.push(name);return(name==='eco_access_profile_attachment'?access:name==='eco_prepare_profile_attachment'?{id:item.id,objectPath:path,uploadId:uid}:{items:[],folders:[]}) as T;}};
  const storage:AttachmentStorage={info:async()=>({id:uid,bucketId:ecoConnections.profileAttachmentsBucket,name:path,size:bytes.length,contentType:'text/plain',version:'v1'}),upload:async()=>{calls.push('signed-upload');return`${config.supabaseUrl}/storage/v1/object/upload/sign/${ecoConnections.profileAttachmentsBucket}/${path}?token=fixture`;},sign:async(p,seconds)=>{calls.push(`signed-download:${seconds}`);return`${config.supabaseUrl}/storage/v1/object/sign/${ecoConnections.profileAttachmentsBucket}/${p}?token=fixture`;},fetch:async()=>new Response(bytes,{headers:{'content-type':'text/plain','content-length':String(bytes.length)}}),complete:async input=>{calls.push('publish');return input.verified;}};
  return{gateway,storage,calls};
 }
@@ -39,9 +39,9 @@ test('signed upload and download are exact scoped non-public capabilities; provi
  }
  const g=fixture();g.storage.fetch=async()=>new Response(null,{status:302,headers:{location:'https://foreign.invalid'}});await assert.rejects(verifyAttachmentBytes(g.storage,config,access));
 });
-test('inactive users, VIEW AS, TEST, cross-origin and forged owner fields cannot mutate',async()=>{
- for(const mode of ['inactive','preview','test','origin']){
-  const f=fixture();if(mode==='inactive')f.gateway.currentUser=async()=>null;if(mode==='preview')f.gateway.getPreview=async()=>({role:'admin'}) as never;
+test('inactive users, TEST, cross-origin and forged owner fields cannot mutate',async()=>{
+ for(const mode of ['inactive','test','origin']){
+  const f=fixture();if(mode==='inactive')f.gateway.currentUser=async()=>null;
   const response=await handleAttachments(req('prepare',{requestId:uid,item},mode==='test'?{'x-eco-data-mode':'test'}:mode==='origin'?{origin:'https://foreign.invalid'}:{}),config,f.gateway,f.storage);assert.ok([401,403].includes(response.status));assert.deepEqual(f.calls,[]);
  }
  assert.throws(()=>prepare({requestId:uid,item,actorId:uid}));assert.throws(()=>prepare({requestId:uid,item:{...item,scope:{...item.scope,visibility:'private'}}}));assert.throws(()=>prepare({requestId:uid,item:{...item,scope:{target:{kind:'credit',id:'buyer'}}}}));

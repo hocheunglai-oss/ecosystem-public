@@ -17,15 +17,14 @@ const seed = [record,
 ];
 
 async function mock(context, mode = 'admin') {
-  const activeUser = {...user,isAdmin:mode==='admin'||mode==='preview',isSpcTrader:mode==='admin'||mode==='spc-trader'};
-  const preview = mode==='preview'?{role:'trader',officeId:'HONG KONG',officeName:'HONG KONG',readOnly:true}:null;
+  const activeUser = {...user,isAdmin:mode==='admin',isSpcTrader:mode==='admin'||mode==='spc-trader'};
   const state = {items:structuredClone(seed),updates:0,requests:[],receipts:new Map(),dropResponse:false};
-  await installProfileTabMocks(context,{ownerId:()=>user.id,preview:()=>Boolean(preview),canManageShared:()=>activeUser.isAdmin||activeUser.isSpcTrader});
+  await installProfileTabMocks(context,{ownerId:()=>user.id,canManageShared:()=>activeUser.isAdmin||activeUser.isSpcTrader});
   await installEmptyLiveInbox(context);
   await context.route('**/api/access/**', route => {
     if (mode==='signed-out') return route.fulfill({status:401,json:{message:'Sign in required.'}});
     const path = new URL(route.request().url()).pathname.split('/api/access/')[1];
-    if (path==='session') return route.fulfill({json:{user:activeUser,effectiveUser:activeUser,preview}});
+    if (path==='session') return route.fulfill({json:{user:activeUser}});
     if (path==='users') return route.fulfill({json:{users:[activeUser],offices:[{id:'HONG KONG',name:'HONG KONG'}]}});
     if (path==='phone-requests') return route.fulfill({json:{requests:[]}});
     return route.fulfill({status:403,json:{message:'Unexpected access request'}});
@@ -224,7 +223,7 @@ for (const [engine,browserType] of [['chromium',chromium],['webkit',webkit]]) {
       }catch(error){await screenshot(page,`${prefix}-FAILURE`,width).catch(()=>{});throw error;}
       finally{await context.close();}
     }
-    for (const mode of ['signed-out','trader','preview','spc-trader']) for (const width of mode==='signed-out'?[1440,320,390]:[390]) for (const theme of ['light','dark']) {
+    for (const mode of ['signed-out','trader','spc-trader']) for (const width of mode==='signed-out'?[1440,320,390]:[390]) for (const theme of ['light','dark']) {
       if(process.env.ECO_TEST_THEME&&process.env.ECO_TEST_THEME!==theme) continue;
       const context=await browser.newContext({viewport:{width,height:844},isMobile:width<760,hasTouch:width<760,reducedMotion:'reduce'});
       await installStagingCookies(context,base);

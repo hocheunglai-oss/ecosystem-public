@@ -8,13 +8,13 @@ type IntelligenceState = { snapshot: IntelligenceSnapshot | null; loading: boole
 const Context = createContext<IntelligenceState>({ snapshot: null, loading: false });
 
 export function IntelligenceProvider({ children }: { children: ReactNode }) {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const { namespace } = useTestWorkspace();
   const enabled = Boolean(realUser?.isActive && realUser.activated);
   // Remount before children render on an authority/workspace change. Nothing is
   // persisted or shared between accounts, including a late in-flight response.
   const scope = realUser ? [realUser.id, enabled, realUser.isAdmin, realUser.isSpcTrader, realUser.isManager, realUser.officeId,
-    preview?.role ?? 'real', preview?.officeId ?? '', namespace].join(':') : 'signed-out';
+    namespace].join(':') : 'signed-out';
   return <ScopedIntelligence key={scope} enabled={enabled}>{children}</ScopedIntelligence>;
 }
 

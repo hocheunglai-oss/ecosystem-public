@@ -2,7 +2,7 @@
 
 ## Access and separation
 
-Fictional commercial data belongs only to the explicit TEST DATA mode available to the privately configured active owner administrator. Default to LIVE on startup. Ordinary accounts and other administrators must not gain TEST access by changing browser state. VIEW AS remains read-only.
+Fictional commercial data belongs only to the explicit TEST DATA mode available to the privately configured active owner administrator. Default to LIVE on startup. Ordinary accounts and other administrators must not gain TEST access by changing browser state.
 
 Separate every test persistence mechanism by owner, mode and generation, or block it in TEST. Do not publish shared records, send outbound messages, call live extraction or import legacy prototype data into LIVE. Public test fixtures contain invented records, never staff provisioning, private customer/financial records or source-report content.
 
@@ -18,6 +18,6 @@ Country, port and profile fixtures use titled synthetic text/tables. Private pro
 
 ## Verification
 
-Verify LIVE as the default, owner-only TEST entry, owner/mode/generation isolation, account changes, reload, VIEW AS and rejection of shared/outbound mutations. Browser tests intercept service calls and use isolated contexts. Never pass production credentials to public CI or leave automation contexts open.
+Verify LIVE as the default, owner-only TEST entry, owner/mode/generation isolation, account changes, reload and rejection of shared/outbound mutations. Browser tests intercept service calls and use isolated contexts. Never pass production credentials to public CI or leave automation contexts open.
 
 Theme changes and window resizing preserve work. Shared publication uses contribution eligibility rules; private changes, layout-only changes and synthetic rewards must not create a live contribution. Historical Gold/transport state remains compatibility evidence only and must not restore retired controls.

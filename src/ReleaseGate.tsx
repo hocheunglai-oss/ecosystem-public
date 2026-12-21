@@ -4,9 +4,9 @@ import { canUseBuyerCredit, ECO_2_RELEASE_NOTICE } from '../shared/ecoRelease';
 import './release-gate.css';
 
 export function useBuyerCreditAvailable(): boolean {
-  const { user, preview } = useAccess();
+  const { user } = useAccess();
   const { developerMode } = useTestWorkspace();
-  return canUseBuyerCredit(user, preview, developerMode);
+  return canUseBuyerCredit(user, developerMode);
 }
 
 export function ReleaseNotice({ compact = false }: { compact?: boolean }) {

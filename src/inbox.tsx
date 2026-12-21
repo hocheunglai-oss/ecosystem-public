@@ -11,7 +11,7 @@ import { useDemo } from "./store";
 import { incomingScenarioText, type IncomingScenarioId } from "./lib/incomingScenarios";
 import type { Actor, DemoState } from "./lib/model";
 import { actors, canTrade, contactsFor, normalizeContact } from "./lib/model";
-import { isPreviewReadOnly } from './lib/previewGuard';
+import { isSessionUnavailable } from './lib/sessionGuard';
 import { useTestWorkspace } from './TestWorkspace';
 import { useAccess } from './auth';
 import { inboxApi } from './lib/inboxApi';
@@ -319,10 +319,10 @@ const InboxContext = createContext<InboxStore | null>(null);
 
 export function InboxProvider({ children }: { children: ReactNode }) {
   const { actor, state, notify } = useDemo();
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const { namespace, dataMode } = useTestWorkspace();
   const owner = realUser?.id ?? '';
-  const allowed = Boolean(realUser?.isActive && realUser.activated && owner === actor.id && !preview && !isPreviewReadOnly() && tradingInboxOwner(actor.id, actor));
+  const allowed = Boolean(realUser?.isActive && realUser.activated && owner === actor.id && !isSessionUnavailable() && tradingInboxOwner(actor.id, actor));
   const scope = `${namespace}:${allowed ? owner : 'hidden'}`;
   const mounted = useRef(true);
   const currentScope = useRef(scope); currentScope.current = scope;
@@ -339,7 +339,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const mutations = useRef(new Map<string, { input: InboxMutation; targets?: Set<string>; controller?: AbortController }>());
   const links = useRef<Record<string, string>>({});
   const storageFailed = useRef(false);
-  const current = useCallback(() => mounted.current && allowed && currentScope.current === scope && isCurrentWorkspace(namespace) && !isPreviewReadOnly(), [allowed, scope, namespace]);
+  const current = useCallback(() => mounted.current && allowed && currentScope.current === scope && isCurrentWorkspace(namespace) && !isSessionUnavailable(), [allowed, scope, namespace]);
   const publish = useCallback((next: Snapshot) => { if (!current()) return; snapshotRef.current = next; setSnapshot(next); }, [current]);
   const refresh = useCallback((more = false) => polling.current?.refresh(more), []);
   const read = useCallback(async (more: boolean): Promise<InboxRefreshResult> => {

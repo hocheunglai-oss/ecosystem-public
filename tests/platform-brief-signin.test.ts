@@ -106,18 +106,15 @@ test('signed-out visitors are checked once, then only on focus or becoming visib
   f.focus(); await turn(); assert.equal(f.state.calls, 3);
 });
 
-test('a real active activated administrator outside preview reloads only the fixed document', async () => {
-  const f = await fixture(() => Promise.resolve(Response.json({ user: admin, preview: null })));
+test('a real active activated administrator reloads only the fixed document', async () => {
+  const f = await fixture(() => Promise.resolve(Response.json({ user: admin })));
   assert.deepEqual(f.state.redirects, [PLATFORM_BRIEF_PATH]);
-  const missingPreview = await fixture(() => Promise.resolve(Response.json({ user: admin })));
-  assert.deepEqual(missingPreview.state.redirects, []);
 });
 
-test('ordinary, inactive, unactivated and all preview sessions never open the private document', async () => {
+test('ordinary, inactive, and unactivated sessions never open the private document', async () => {
   const sessions = [
-    { user: null, preview: null }, { user: { ...admin, isActive: false }, preview: null },
-    { user: { ...admin, activated: false }, preview: null }, { user: { ...admin, isAdmin: false }, preview: null },
-    ...['admin', 'trader', 'spc-trader', 'manager', 'credit'].map(role => ({ user: admin, preview: { role } })),
+    { user: null }, { user: { ...admin, isActive: false } },
+    { user: { ...admin, activated: false } }, { user: { ...admin, isAdmin: false } },
   ];
   for (const value of sessions) {
     const f = await fixture(() => Promise.resolve(Response.json(value)));
@@ -133,7 +130,7 @@ test('provider, JSON and network errors stay generic and permit later focus reco
   ]) {
     const f = await fixture(response);
     assert.deepEqual(f.state.redirects, []); assert.equal(f.state.status.textContent, 'ACCESS COULD NOT BE CHECKED. PLEASE TRY AGAIN.');
-    f.state.response = () => Promise.resolve(Response.json({ user: admin, preview: null }));
+    f.state.response = () => Promise.resolve(Response.json({ user: admin }));
     f.focus(); await turn(); assert.deepEqual(f.state.redirects, [PLATFORM_BRIEF_PATH]);
   }
 });

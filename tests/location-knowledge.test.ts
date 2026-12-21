@@ -15,12 +15,11 @@ const sessionId = randomUUID();
 const config = { origin: 'https://eco.example.test', deploymentOrigin: 'https://eco-stage.vercel.app' } as AuthConfig;
 const input = () => ({ requestId: randomUUID(), revision: 0, dataMode: 'live', action: { type: 'add-location', kind: 'country', name: 'Synthetic Country' } });
 const request = (path = 'list', body?: unknown, headers: Record<string,string> = {}) => new Request(`${config.origin}/api/location-knowledge/${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { Origin: config.origin, 'X-Eco-Request': '1', 'Content-Type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
-function fixture(options: { active?: boolean; activated?: boolean; signedIn?: boolean; admin?: boolean; preview?: boolean; revision?: number } = {}) {
+function fixture(options: { active?: boolean; activated?: boolean; signedIn?: boolean; admin?: boolean; revision?: number } = {}) {
   const actor = { ...user, isActive: options.active ?? true, activated: options.activated ?? true, isAdmin: options.admin ?? false }, calls: { name: string; value?: unknown }[] = [];
   let envelope: unknown = { revision: options.revision ?? 0, snapshot: options.revision ? initialLocationSnapshot() : null, importedSources: [] };
   const receipts = new Map<string, {requestId:string;committedRevision:number}>();
   const gateway = { cookies: ['eco-auth=synthetic; HttpOnly; Secure'], currentUser: async () => options.signedIn === false ? null : actor,
-    getPreview: async () => options.preview ? { role: 'trader', readOnly: true } : null,
     authenticatedRpc: async (name: string) => { calls.push({ name }); return { envelope, actorId: actor.id, sessionId, aal: 'aal1' }; },
   } as unknown as Parameters<typeof handleLocationKnowledge>[2];
   const store: LocationStore = {
@@ -33,8 +32,8 @@ function fixture(options: { active?: boolean; activated?: boolean; signedIn?: bo
   };
   return { gateway, store, calls, actor, run: (req: Request) => handleLocationKnowledge(req, config, gateway, store, () => '2026-10-21T12:00:00Z') };
 }
-test('read authenticates and returns reference geography without writing; preview reads are allowed', async () => {
-  for (const preview of [false,true]) { const f = fixture({ preview }), response = await f.run(request()); assert.equal(response.status, 200); const result = await response.json(); assert.equal(result.revision, 0); assert.deepEqual(result.snapshot, initialLocationSnapshot()); assert.deepEqual(f.calls.map(c => c.name), ['eco_location_knowledge_context']); assert.match(response.headers.get('cache-control')!, /no-store/); assert.equal(response.headers.getSetCookie().length, 1); assert.equal(result.sessionId, undefined); assert.equal(result.actorId, undefined); }
+test('read authenticates and returns reference geography without writing', async () => {
+  for (const admin of [false,true]) { const f = fixture({ admin }), response = await f.run(request()); assert.equal(response.status, 200); const result = await response.json(); assert.equal(result.revision, 0); assert.deepEqual(result.snapshot, initialLocationSnapshot()); assert.deepEqual(f.calls.map(c => c.name), ['eco_location_knowledge_context']); assert.match(response.headers.get('cache-control')!, /no-store/); assert.equal(response.headers.getSetCookie().length, 1); assert.equal(result.sessionId, undefined); assert.equal(result.actorId, undefined); }
   for (const options of [{ active: false }, { activated: false }, { signedIn: false }]) { const f = fixture(options); assert.equal((await f.run(request())).status, 401); assert.equal(f.calls.length, 0); }
 });
 test('migration reference seed exactly matches the shared geography-only initial snapshot', async () => {
@@ -48,8 +47,7 @@ test('mutations use fresh server actor and live session; exact committed retries
   assert.equal(commit.snapshot.contributions.length, 0); assert.equal(commit.digest, null);
   const retry = await f.run(request('mutate', body)); assert.equal(retry.status, 200); assert.deepEqual(await retry.json(), expected); assert.equal(f.calls.filter(c => c.name === 'commit').length, 1);
 });
-test('writes reject preview, TEST, missing origin, foreign origin and unapproved transport before service commit', async () => {
-  const f = fixture({ preview: true }); assert.equal((await f.run(request('mutate', input()))).status, 403); assert.equal(f.calls.length, 0);
+test('writes reject TEST, missing origin, foreign origin and unapproved transport before service commit', async () => {
   for (const patch of [{ dataMode: 'test' }, { actor: user }, { generation: randomUUID() }, { action: { type: 'save-enquiry', enquiry: {} } }]) { const f = fixture(); assert.ok([400,403].includes((await f.run(request('mutate', { ...input(), ...patch }))).status)); assert.equal(f.calls.length, 0); }
   for (const headers of [{ Origin: 'https://attacker.test' }, { Origin: '' }, { 'X-Eco-Request': '' }, { 'Sec-Fetch-Site': 'cross-site' }, { 'Content-Type': 'text/plain' }]) { const f = fixture(); assert.ok([403,415].includes((await f.run(request('mutate', input(), headers))).status)); assert.equal(f.calls.length, 0); }
   assert.equal((await fixture().run(request('mutate', input(), { Origin: config.deploymentOrigin! }))).status, 200);

@@ -18,7 +18,6 @@ export async function handleParser(request: Request, config: AuthConfig, gateway
     if (!['GET', 'POST'].includes(request.method)) throw new ApiError(405, 'Method not allowed.');
     const actor = await gateway.currentUser();
     if (!actor?.isActive) throw new ApiError(401, 'Sign in required.');
-    if (await gateway.getPreview()) throw new ApiError(403, 'Parser requests are unavailable in preview.');
     let body: unknown;
     if (request.method === 'POST') {
       const origin = request.headers.get('origin');

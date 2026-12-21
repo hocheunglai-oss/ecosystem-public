@@ -15,13 +15,11 @@ const legacyKey = `ecosystem.prototype.v2:${otto.id}`;
 const results = [];
 await mkdir(out, { recursive: true });
 async function fixture(context) {
-  const state = { user: { ...otto }, preview: null, policy: { enabled: true, generation: g1 }, policyError: false, writes: [] };
+  const state = { user: { ...otto }, policy: { enabled: true, generation: g1 }, policyError: false, writes: [] };
   await context.route('**/api/access/**', route => {
     const req = route.request(), path = new URL(req.url()).pathname.split('/api/access/')[1];
     if (!state.user && path === 'session') return route.fulfill({ status: 401, json: { message: 'Sign in required.' } });
-    if (path === 'preview') { const input = req.postDataJSON(); state.preview = { ...input, officeName: input.officeId, readOnly: true }; }
-    if (path === 'preview/end') state.preview = null;
-    if (['session', 'preview', 'preview/end'].includes(path)) return route.fulfill({ json: { user: state.user, preview: state.preview } });
+    if (path === 'session') return route.fulfill({ json: { user: state.user } });
     return route.fulfill({ json: { requests: [], users: [state.user], offices: [{ id: 'HONG KONG', name: 'HONG KONG' }] } });
   });
   await context.route('**/api/enquiries/inbox*', route => { assert.equal(route.request().headers()['x-eco-data-mode'], 'live'); return route.fulfill({ json: { items: [], nextCursor: null, unreadCount: 0 } }); });
@@ -29,8 +27,8 @@ async function fixture(context) {
   await context.route('**/api/admin/**', route => { if (route.request().method() !== 'GET') state.writes.push(route.request().url()); return route.fulfill({ json: { count: 0, items: [], periodStart: '2026-10-09T00:00:00Z', periodEnd: '2026-10-16T00:00:00Z', timeZone: 'Asia/Hong_Kong', source: 'shared-feedback' } }); });
   await context.route('**/api/suppliers/**', route => { if (route.request().method() !== 'GET') state.writes.push(route.request().url()); return route.fulfill({ json: { items: [], page: 1, pageSize: 100, total: 0 } }); });
   await context.route('**/api/profile-tabs/**', route => { if (route.request().method() !== 'GET') state.writes.push(route.request().url()); const url = new URL(route.request().url()); return route.fulfill({ json: { target: { kind: url.searchParams.get('kind'), id: url.searchParams.get('id') }, shared: { revision: 0, tabs: [] }, private: { revision: 0, tabs: [] } } }); });
-  await installSharedLocations(context,{user:()=>state.user,preview:()=>state.preview});
-  state.attachments = await installSharedAttachments(context,{user:()=>state.user,preview:()=>state.preview});
+  await installSharedLocations(context,{user:()=>state.user});
+  state.attachments = await installSharedAttachments(context,{user:()=>state.user});
   return state;
 }
 const readState = (page, key) => page.evaluate(value => JSON.parse(localStorage.getItem(value)), key);
@@ -70,15 +68,7 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       const inboxKey = testKey(g1).replace(/:state$/, ':inbox'); await expect.poll(async () => (await readState(page, inboxKey))?.items.length).toBe(1); assert.equal((await readState(page, inboxKey)).items[0].owner, otto.id);
       const dialog = await open(page, 'Buyer Profiles'); await expect(dialog.getByRole('textbox', { name: 'Search buyer profiles', exact: true })).toBeVisible(); await expect(dialog.locator('tbody tr').first()).toBeVisible(); await expect(dialog.getByRole('cell', { name: otto.id, exact: true })).toHaveCount(0); await shot('test-buyers');
       await page.getByRole('button', { name: 'Close workspace', exact: true }).click();
-      await page.locator('.home-display-controls').getByRole('button', { name: 'View as', exact: true }).click();
-      await page.locator('.home-display-controls').getByRole('button', { name: 'Normal trader', exact: true }).click();
-      await expect(page.getByRole('status', { name: 'Role preview' }).first()).toBeVisible();
-      await expect(developerModeControl(page)).toHaveCount(0); await expect(control(page)).toHaveCount(0);
-      await page.getByRole('button', { name: 'Notifications', exact: true }).click(); await expect(page.locator('.inbox-arrivals')).toHaveCount(0); await page.getByRole('button', { name: 'Notifications', exact: true }).click();
-      assert.equal(await page.getByRole('button', { name: 'Buyer Profiles', exact: true }).count(), 0);
-      await shot('test-preview');
-      await page.getByRole('button', { name: 'Back to OWNER FIXTURE', exact: true }).first().click();
-      await expect(developerModeControl(page)).toHaveAttribute('aria-pressed', 'false'); await expect(control(page)).toHaveCount(0);
+      await page.reload({waitUntil:'networkidle'});
       assert.equal(JSON.stringify(await readState(page, liveKey)), liveBefore);
       await expect(page.locator('.contribution-tier')).toHaveCount(0);
       // This reload checks persisted LIVE data, not interruption of activity reads.
@@ -94,18 +84,18 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       assert.equal(await readState(page, testKey(g2)), null);
       state.policy = { enabled: true, generation: g2 }; await focus(page); await expect(developerModeControl(page)).toHaveAttribute('aria-pressed', 'false');
       await activateTestWorkspace(page);
-      state.user = { ...otto, capabilities: { appearancePreview: true, testWorkspace: false } }; await invalidateFixtureAuthority(page, { user: state.user, preview: state.preview });
+      state.user = { ...otto, capabilities: { appearancePreview: true, testWorkspace: false } }; await invalidateFixtureAuthority(page, { user: state.user });
       await expect(control(page)).toHaveCount(0);
       assert.equal(JSON.stringify(await readState(page, liveKey)), liveBefore, 'Same-account capability revocation restores LIVE without touching its records');
-      state.user = { ...otto, id: '10000000-0000-4000-8000-000000000002', email: 'another@example.test', displayName: 'OTHER ADMIN', capabilities: { appearancePreview: false, testWorkspace: false } }; await invalidateFixtureAuthority(page, { user: state.user, preview: state.preview });
+      state.user = { ...otto, id: '10000000-0000-4000-8000-000000000002', email: 'another@example.test', displayName: 'OTHER ADMIN', capabilities: { appearancePreview: false, testWorkspace: false } }; await invalidateFixtureAuthority(page, { user: state.user });
       await expect(page.locator('.hud-identity')).toContainText('OTHER ADMIN'); await expect(control(page)).toHaveCount(0);
       const otherKey = `ecosystem.live.v1:${state.user.id}:state:v2`; await expect.poll(async () => (await readState(page, otherKey))?.companies.length).toBe(0); await shot('other-admin');
-      state.user = null; await invalidateFixtureAuthority(page, { user: null, preview: state.preview }); await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible(); await expect(control(page)).toHaveCount(0); await shot('signed-out');
+      state.user = null; await invalidateFixtureAuthority(page, { user: null }); await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible(); await expect(control(page)).toHaveCount(0); await shot('signed-out');
       assert.equal(await page.evaluate(key => localStorage.getItem(key), legacyKey), '{"preserved":"LEGACY COMMERCIAL EDITS"}');
-      assert.deepEqual(state.writes, []); assert.deepEqual(sharedLocations(page).requests, [], 'TEST data and previews never write shared LIVE location records');
-      assert.deepEqual(state.attachments.requests.filter(request => request.body !== undefined), [], 'TEST data and previews never mutate shared LIVE attachments');
-      assert.equal(state.attachments.putCount, 0, 'TEST data and previews never upload shared LIVE attachment bytes'); assert.deepEqual(errors, []);
-      results.push({ engine, width, theme, passed: true }); console.log(`PASS ${engine} ${width} ${theme}: live/test isolation, role preview, reload, error, rotation, revocation, other admin, signed out`);
+      assert.deepEqual(state.writes, []); assert.deepEqual(sharedLocations(page).requests, [], 'TEST data never write shared LIVE location records');
+      assert.deepEqual(state.attachments.requests.filter(request => request.body !== undefined), [], 'TEST data never mutate shared LIVE attachments');
+      assert.equal(state.attachments.putCount, 0, 'TEST data never upload shared LIVE attachment bytes'); assert.deepEqual(errors, []);
+      results.push({ engine, width, theme, passed: true }); console.log(`PASS ${engine} ${width} ${theme}: live/test isolation, reload, error, rotation, revocation, other admin, signed out`);
     } catch (error) { await shot('failure'); throw error; } finally { await context.close(); }
   } } finally { await browser.close(); }
 }

@@ -297,9 +297,6 @@ async function verify() {
     assert.equal((await post(newAdminContext,'users/delete',{...deleteBody,id:newAdmin.id,expectedRevision:signedNewAdmin.revision})).status(),400);
     assert.equal((await post(newAdminContext,'users/delete',{...deleteBody,administratorPassword:credentials.wrong})).status(),400);
     assert.equal((await post(newAdminContext,'users/delete',{...deleteBody,expectedRevision:trader.revision+1})).status(),409);
-    assert.equal((await post(newAdminContext,'preview',{role:'admin',officeId:office.id})).status(),200);
-    assert.equal((await post(newAdminContext,'users/delete',deleteBody)).status(),403);
-    assert.equal((await post(newAdminContext,'preview/end',{})).status(),200);
 
     checkpoint('browser-delete-user-and-retry');
     await openDirectory();await directory().getByLabel('Search users',{exact:true}).fill(traderEmail);

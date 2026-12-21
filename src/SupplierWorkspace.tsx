@@ -22,7 +22,7 @@ import './supplier-comparison.css';
 export default function SupplierWorkspace({ onOpen, context, singapore = false, port, embedded = false, initialSearch = '' }: {
   open: OpenModal; onOpen?: OpenWorkspace; context?: WorkspaceNavigationContext; singapore?: boolean; port?: Port; embedded?: boolean; initialSearch?: string;
 }) {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const { state } = useDemo();
   const { dataMode, namespace } = useTestWorkspace();
   const scoped = Boolean(port || context?.portId);
@@ -36,7 +36,7 @@ export default function SupplierWorkspace({ onOpen, context, singapore = false, 
   const [selectedSpcView, setSpcView] = useState(false);
   const spcView = lockedSpcView || selectedSpcView;
   const createPort = scope ?? (spcView || singaporeOnly ? supplierPortById('port-singapore') : undefined);
-  const canManage = Boolean(realUser?.isActive && !preview && dataMode === 'live' && (!scoped || scope) && (createPort?.countryCode !== 'SG' || realUser.isAdmin || realUser.isSpcTrader));
+  const canManage = Boolean(realUser?.isActive && dataMode === 'live' && (!scoped || scope) && (createPort?.countryCode !== 'SG' || realUser.isAdmin || realUser.isSpcTrader));
   const [traderFilter, setTraderFilter] = useState('');
   const [gradeFilter, setGradeFilter] = useState('');
   const [selectedPic, setSelectedPic] = useState<SupplierSummary | null>(null);
@@ -121,7 +121,7 @@ function TermValue({ value }: { value: string }) {
 }
 
 function CreateSupplier({ port, onClose, onSaved }: { port?: SupplierPort; onClose: () => void; onSaved: (item: SupplierRecord) => void }) {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const [legalName, setLegalName] = useState(''), [shortName, setShortName] = useState(''), [saving, setSaving] = useState(false), [error, setError] = useState('');
   const [isClosed, setIsClosed] = useState(false);
   const attempt = useRef<{ body: string; id: string } | null>(null);
@@ -129,7 +129,7 @@ function CreateSupplier({ port, onClose, onSaved }: { port?: SupplierPort; onClo
   const authority = Boolean(realUser?.isAdmin || realUser?.isSpcTrader);
   const [portId, setPortId] = useState<string>(port?.id ?? (authority ? 'port-singapore' : 'port-hong-kong'));
   const selectedPort = port ?? supplierPortById(portId);
-  const allowed = Boolean(realUser?.isActive && selectedPort && (selectedPort.countryCode !== 'SG' || authority) && !preview && dataMode === 'live');
+  const allowed = Boolean(realUser?.isActive && selectedPort && (selectedPort.countryCode !== 'SG' || authority) && dataMode === 'live');
   const alive = useRef(true), current = useRef({ owner: realUser?.id, namespace, allowed });
   current.current = { owner: realUser?.id, namespace, allowed };
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);

@@ -62,7 +62,7 @@ function writeInput(item, revision = 0, tabs = [], visibility = 'private') {
 const tab = text => ({ id: randomUUID(), title: `SYNTHETIC ${text}`, visibility: 'private', content: `Owned verification only: ${runId} ${text}` });
 async function directRpc(context, name, args) {
   const cookies = await context.cookies(base);
-  // Use the application's exact provider session, so VIEW AS cannot be tested with another JWT.
+  // Use the application's exact provider session for the paired RPC checks.
   const sessionReader = createServerClient(`https://${target.supabaseProjectRef}.supabase.co`, publishable, {
     auth: { persistSession: false, autoRefreshToken: false },
     cookieOptions: { name: 'eco-auth' },
@@ -106,7 +106,7 @@ function parserReportInput(extra = {}) {
   const input = { requestId: randomUUID(), rawText: parserSource, sourceRevision: parserRevision, parserVersion: PARSER_VERSION, dataMode: 'live', parsed: emptyParserFields(), corrected: { ...emptyParserFields(), vessel: 'SYNTHETIC RELEASE CHECK' }, notes: `Owned verification only: ${runId}`, ...extra };
   parserReports.push(input.requestId); save(); return input;
 }
-async function parserDenied(context, { preview = false } = {}) {
+async function parserDenied(context) {
   assert.deepEqual(await json(await get(context, '/api/enquiries/test-policy')), { enabled: false, generation: '' });
   const input = parserInput('test');
   // Never POST a live request to /fix. A fixture is never Otto; SQL rejects this
@@ -117,10 +117,6 @@ async function parserDenied(context, { preview = false } = {}) {
   await json(await post(context, '/api/parser/reports', report), 403);
   await deniedRpc(context, 'eco_create_parser_report', { p_input: report });
   await json(await get(context, `/api/parser/reports?dataMode=test&generation=${input.generation}`), 403);
-  if (preview) {
-    await json(await post(context, '/api/parser/reports', parserReportInput()), 403);
-    await json(await get(context, '/api/parser/reports?dataMode=live'), 403);
-  }
 }
 async function parserProtocol(admin, trader, fingerprint) {
   mark('parser-owned-receipt-and-report-protocol');
@@ -186,15 +182,6 @@ async function parserReviewProtocol(admin, trader, reportId, legacyId, original,
   await deniedRpc(trader, 'eco_begin_parser_review', { p_input: { ...aiDenied, kind: 'ai' } });
   await json(await get(trader, `/api/parser/reports?dataMode=live&id=${reportId}`), 403);
   await deniedRpc(trader, 'eco_list_parser_reports', { p_query: { dataMode: 'live', id: reportId } });
-  await json(await post(admin, '/api/access/preview', { role: 'admin', officeId: 'HONG KONG' }));
-  try {
-    await json(await post(admin, '/api/parser/review', approval), 403);
-    await deniedRpc(admin, 'eco_review_parser_report', { p_input: approval });
-    await json(await post(admin, '/api/parser/review-ai', aiDenied), 403);
-    await deniedRpc(admin, 'eco_begin_parser_review', { p_input: { ...aiDenied, kind: 'ai' } });
-    await json(await get(admin, `/api/parser/reports?dataMode=live&id=${reportId}`), 403);
-    await deniedRpc(admin, 'eco_list_parser_reports', { p_query: { dataMode: 'live', id: reportId } });
-  } finally { await json(await post(admin, '/api/access/preview/end')); }
   assert.deepEqual((await detail(reportId)).history, [], 'Denied actions cannot create private review history.');
   const approved = await review(approval);
   assert.equal(approved.workflow.stage, 'pending_ai'); assert.equal(approved.workflow.revision, 1);
@@ -327,13 +314,8 @@ async function inboxProtocol(admin, trader) {
   const clear = mutate('dismiss-all'), cleared = await json(await livePost(trader, clear)); assert.equal(cleared.unreadCount, 0);
   const later = await service.rpc('eco_ingest_enquiry', { p_input: payload(3) }); assert.ifError(later.error);
   assert.deepEqual(await json(await livePost(trader, clear)), cleared); assert.equal((await json(await liveGet(trader))).unreadCount, 1);
-  await json(await post(admin, '/api/access/preview', { role: 'admin', officeId: 'HONG KONG' }));
-  assert.deepEqual(await json(await liveGet(admin)), { items: [], nextCursor: null, unreadCount: 0 });
-  await json(await livePost(admin, mutate('dismiss-all')), 403);
-  await deniedRpc(admin, 'eco_mutate_enquiry_inbox', { p_input: { ...mutate('dismiss-all'), dataMode: 'live' } });
-  await json(await post(admin, '/api/access/preview/end'));
   assert.equal(rows(`select count(*)::integer as count from eco_private.inbox_messages where source_id=${quote(source.id)} and status='quarantined' and owner_id is null and raw_text is null and subject is null`)[0]?.count, 1);
-  checks.push('inbox:owner-only-API+RPC', 'inbox:service-only-ingestion', 'inbox:immutable-delivery-retry', 'inbox:private-contentless-quarantine', 'inbox:read-dismiss-receipts', 'inbox:TEST-and-preview-denied');
+  checks.push('inbox:owner-only-API+RPC', 'inbox:service-only-ingestion', 'inbox:immutable-delivery-retry', 'inbox:private-contentless-quarantine', 'inbox:read-dismiss-receipts', 'inbox:TEST-denied');
 }
 function cleanupInboxFixtures() {
   const source = inboxFixture, owner = identities[1].id, sourceWhere = `id=${quote(source.id)}::uuid and provider=${quote(source.provider)} and account_id=${quote(source.account)} and destination_id=${quote(source.destination)} and identity_namespace=${quote(source.namespace)} and sender_authority='manual'`;
@@ -410,22 +392,6 @@ async function browserCheck(engine, browserType, width, theme) {
   await expectDeferredHeading(page);
   await expect(page.getByRole('button', { name: 'Developer mode', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Test data', exact: true })).toHaveCount(0);
-  for (const [role, label] of roles) {
-    await page.locator('.home-display-controls').getByRole('button', { name: 'View as', exact: true }).click();
-    await page.locator('.home-display-controls').getByRole('button', { name: label, exact: true }).click();
-    await expect(page.getByRole('status', { name: 'Role preview' }).first()).toContainText(label);
-    const session = await json(await get(context, '/api/access/session')); assert.equal(session.preview.role, role); assert.equal(session.user.id, identities[0].id);
-    await expectDeferredHeading(page);
-    if (role === 'trader') await shot('preview-heading');
-    for (const name of ['Buyer Profiles', 'Credit Requests']) {
-      const dialog = await openDeferred(page, name); await expect(dialog.locator('.release-notice:visible')).toHaveText(notice);
-      await expect(dialog.locator('.buyer-profile, .buyer-profile-directory, .credit-workspace')).toHaveCount(0);
-      if (role === 'trader') await shot(name === 'Buyer Profiles' ? 'buyer-gate' : 'credit-gate');
-      await close();
-    }
-    await page.getByRole('button', { name: 'Back to ECO RELEASE ADMIN', exact: true }).first().click();
-    await expect(page.getByRole('status', { name: 'Role preview' })).toHaveCount(0);
-  }
   await expectDeferredHeading(page);
   await json(await post(context, '/api/access/logout'));
   await page.reload(); await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
@@ -488,7 +454,6 @@ async function cleanup() {
     delete from eco_private.profile_tab_collections where ${conditions};
     delete from eco_private.administration_requests where actor_id in (${knownIds});
     delete from eco_private.admin_operations where actor_id in (${knownIds}) or target_id in (${knownIds});
-    delete from eco_private.role_previews where user_id in (${knownIds});
     delete from eco_private.revoked_sessions where user_id in (${knownIds});
     delete from eco_private.users where id in (${knownIds});
     commit;`);
@@ -593,17 +558,6 @@ async function verify() {
     const policy = await json(await get(admin, '/api/enquiries/test-policy'));
     assert.equal(policy.enabled, false);
     checks.push('real:admin-and-spc:stage-two-denied-by-API-and-RPC');
-    mark('four-nonadmin-previews');
-    for (const [role] of roles) {
-      await json(await post(admin, '/api/access/preview', { role, officeId: role === 'credit' ? 'CREDIT' : 'HONG KONG' }));
-      await buyerDenied(admin);
-      await parserDenied(admin, { preview: true });
-      await json(await post(admin, '/api/profile-tabs/save', writeInput(fixtures[1], 0, [tab('PREVIEW DENIED')])), 403);
-      checks.push(`preview:${role}:API+RPC`);
-    }
-    await json(await post(admin, '/api/access/preview', { role: 'admin', officeId: 'HONG KONG' }));
-    await buyerDenied(admin);
-    await json(await post(admin, '/api/access/preview/end'));
     await buyerDenied(admin);
     mark('four-real-nonadmin-roles');
     for (const [role] of roles) {
@@ -625,13 +579,12 @@ async function verify() {
     await browserCheck('chromium', chromium, 1440, 'light');
     await browserCheck('webkit', webkit, 320, 'dark');
     mark('logout-and-anonymous-boundaries');
-    await json(await post(admin, '/api/access/preview', { role: 'credit', officeId: 'CREDIT' }));
     await json(await post(admin, '/api/access/logout')); await json(await get(admin, '/api/access/session'), 401);
     for (const item of fixtures) await json(await get(admin, tabsUrl(item)), 401);
     await json(await get(admin, '/api/enquiries/test-policy'), 401);
     await json(await get(admin, '/api/parser/reports?dataMode=live'), 401);
     await json(await post(admin, '/api/parser/reports', parserReportInput()), 401);
-    const fresh = await login(admin, identities[0]); assert.equal(fresh.preview ?? null, null); assert.equal(fresh.user.isAdmin, true);
+    const fresh = await login(admin, identities[0]); assert.equal(fresh.user.isAdmin, true);
     await buyerDenied(admin);
     completed = true; save();
   } catch (error) {
@@ -639,7 +592,7 @@ async function verify() {
     if (currentPage && !currentPage.isClosed()) await currentPage.screenshot({ path: join(output, 'failure.png'), fullPage: true }).catch(() => {});
     throw error;
   } finally { await cleanup(); }
-  privateWrite(join(output, 'verification.json'), JSON.stringify({ runId, base, deploymentId, completed, cleanupComplete, checks, browserResults, adminPrivateOwnerIsolation: true, adminPreviewPrivateHidden: true, countryPortUnaffected: true, auditRetained: true, ownedParserFixturesRemoved: true, ownedInboxFixturesRemoved: true, inboxProviderCalls: 0, liveAiRequests, parserReviewRequested: verifyParserReview, parserReviewVerified, globalTestPurgeInvoked: false, invitationsSent: 0, limits: 'Native Safari and physical devices not tested. Responsive fixture matrix is a separate gate. Original AI FIX completion is synthetic; it does not verify the live AI FIX provider. ' + (parserReviewVerified ? 'Three synthetic approved revisions across two owned reports exercised the live AI review provider on this exact deployment; no customer content was submitted and no parser source was changed.' : 'Live AI review was not requested or verified; rerun with --allow-live-ai-review to exercise that release gate.') }, null, 2));
+  privateWrite(join(output, 'verification.json'), JSON.stringify({ runId, base, deploymentId, completed, cleanupComplete, checks, browserResults, adminPrivateOwnerIsolation: true, countryPortUnaffected: true, auditRetained: true, ownedParserFixturesRemoved: true, ownedInboxFixturesRemoved: true, inboxProviderCalls: 0, liveAiRequests, parserReviewRequested: verifyParserReview, parserReviewVerified, globalTestPurgeInvoked: false, invitationsSent: 0, limits: 'Native Safari and physical devices not tested. Responsive fixture matrix is a separate gate. Original AI FIX completion is synthetic; it does not verify the live AI FIX provider. ' + (parserReviewVerified ? 'Three synthetic approved revisions across two owned reports exercised the live AI review provider on this exact deployment; no customer content was submitted and no parser source was changed.' : 'Live AI review was not requested or verified; rerun with --allow-live-ai-review to exercise that release gate.') }, null, 2));
   console.log(JSON.stringify({ completed, cleanupComplete, report: join(output, 'verification.json') }));
 }
 verify().catch(error => { console.error(JSON.stringify({ failed: true, failure: failure ?? safeFailure(error), step, cleanupComplete, recovery: mutationStarted ? join(output, 'recovery.private.json') : undefined })); process.exitCode = 1; });

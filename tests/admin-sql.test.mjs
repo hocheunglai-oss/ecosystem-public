@@ -243,12 +243,6 @@ test('administration SQL against isolated native PostgreSQL',async t=>{
    assert.equal(await claim(),null);
   }
  });
- await t.test('role preview blocks every write and trader preview hides admin evidence and audit',async()=>{
-  await seed();await as(0,"select public.eco_set_preview('trader','hk')");
-  for(const [name,payload] of [['eco_create_feedback',feedback()],['eco_begin_import',begin()],['eco_triage_feedback',{}],['eco_delete_feedback',{}],['eco_transition_import',{}],['eco_retry_import',{}]]) await assert.rejects(call(0,name,payload),/read.only|Forbidden/i);
-  for(const name of ['eco_list_audit','eco_admin_health','eco_admin_evidence'])await assert.rejects(call(0,name,name==='eco_list_audit'?queryPage():undefined),/Forbidden/);
-  assert.equal((await call(0,'eco_list_feedback',queryPage())).items.length,0);
- });
  await t.test('inactive, revoked and deleted users cannot use administration workflows',async()=>{
   await seed();await query(`update eco_private.users set is_active=false where id=${lit(ids[1])}`);await assert.rejects(call(1,'eco_create_feedback',feedback()),/Unauthorized/);
   await query(`insert into eco_private.revoked_sessions(session_id,user_id) values(${lit(sessions[2])},${lit(ids[2])})`);await assert.rejects(call(2,'eco_list_imports',queryPage()),/Unauthorized/);

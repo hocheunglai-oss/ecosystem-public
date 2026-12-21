@@ -11,8 +11,7 @@ function fixture(user: AccessUser | null = member, value: unknown = { enabled:fa
   let identities = 0;
   const calls: { name: string; args?: Record<string, unknown> }[] = [];
   const gateway: AdministrationGateway = {
-    cookies:[], currentUser:async () => { identities++; return user; }, getPreview:async () => null,
-    authenticatedRpc:async <T>(name: string, args?: Record<string, unknown>) => { calls.push({ name, args }); return value as T; },
+    cookies:[], currentUser:async () => { identities++; return user; }, authenticatedRpc:async <T>(name: string, args?: Record<string, unknown>) => { calls.push({ name, args }); return value as T; },
   };
   return { gateway, calls, identities:() => identities };
 }

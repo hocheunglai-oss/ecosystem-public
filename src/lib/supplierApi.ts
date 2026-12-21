@@ -4,7 +4,7 @@ import type { SupplierRecord, SupplierUpdate, SupplierCreate, SupplierArchive, S
 import { useAccess } from '../auth';
 import { completeSupplierCatalog, type SupplierPage } from './supplierCatalog';
 export type { SupplierPage } from './supplierCatalog';
-import { assertPreviewWritable } from './previewGuard';
+import { assertSessionAvailable } from './sessionGuard';
 
 export type SupplierQuery = Partial<SupplierListQuery>;
 export function supplierQuery(query: SupplierQuery): string {
@@ -13,7 +13,7 @@ export function supplierQuery(query: SupplierQuery): string {
   return params.size ? `?${params}` : '';
 }
 async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  if (body !== undefined) { assertPreviewWritable(); assertLiveDataWritable(); }
+  if (body !== undefined) { assertSessionAvailable(); assertLiveDataWritable(); }
   const response = await fetch(`/api/suppliers/${path}`, {
     method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store',
     headers: body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Eco-Request': '1' },
@@ -36,7 +36,7 @@ export function announceSupplierUpdate(): void { window.dispatchEvent(new Event(
 
 /** Query-scoped server data. A failed request never falls back to a prototype directory. */
 export function useSupplierList(query: SupplierQuery, enabled = true, completeCatalog = false) {
-  const { realUser } = useAccess();
+  const { user: realUser } = useAccess();
   const queryString = supplierQuery(query);
   const key = `${realUser?.id ?? ""}:${enabled}:${completeCatalog}:${queryString}`;
   const [state, setState] = useState<{ key: string; data: SupplierPage | null; error: string; loading: boolean }>({ key: '', data: null, error: '', loading: false });

@@ -124,7 +124,6 @@
 }
 #root .immersive-app[data-design="flowing-water"] .main-search-field input::placeholder { color: var(--flow-muted); opacity: 1; }
 #root .immersive-app[data-design="flowing-water"] .main-search-field button { width: 44px; height: 44px; color: var(--flow-ink); }
-#root .immersive-app[data-design="flowing-water"] .main-search-results { left: 0; transform: none; border-radius: var(--ui-radius-panel); }
 #root .immersive-app[data-design="flowing-water"] .launcher-group { position: relative; min-width: 0; }
 #root .immersive-app[data-design="flowing-water"] .launcher-toggle {
   display: flex; align-items: center; justify-content: space-between; gap: 17px;
@@ -184,19 +183,18 @@
 #root .immersive-app[data-design="flowing-water"] .trader-hud .inbox-dropdown.account-inline-panel {
   background: transparent; border: 0; border-radius: 0; padding-inline: 0; color: var(--flow-panel-ink);
 }
-#root .immersive-app[data-design="flowing-water"] .home-preview-banner:not(:empty) { position: static; grid-column: 1 / -1; justify-self: center; align-self: center; left: auto; top: auto; transform: none; margin: 0; width: min(100%,580px); flex: none; }
 
 #root .immersive-app[data-design="flowing-water"] .flowing-footer { display: flex; align-items: center; justify-content: space-between; gap: 15px 24px; flex-wrap: wrap; padding: 14px 42px 24px; color: var(--flow-footer); }
 #root .immersive-app[data-design="flowing-water"] .world-controls { position: static; order: 0; width: auto; max-width: none; margin: 0; padding: 0; color: inherit; font-size: 10px; letter-spacing: .06em; text-shadow: none; }
 #root .immersive-app[data-design="flowing-water"] .home-display-controls { position: static; order: 0; width: auto; max-width: none; margin: 0; padding: 0; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px 18px; }
-#root .immersive-app[data-design="flowing-water"] .home-display-controls :is(.theme-toggle,.test-workspace-control,.role-preview-controls > button) { min-height: 44px; padding: 6px 0; background: transparent; border: 0; box-shadow: none; color: var(--flow-footer); font-size: var(--ui-text-action); border-radius: 6px; }
+#root .immersive-app[data-design="flowing-water"] .home-display-controls :is(.theme-toggle,.test-workspace-control) { min-height: 44px; padding: 6px 0; background: transparent; border: 0; box-shadow: none; color: var(--flow-footer); font-size: var(--ui-text-action); border-radius: 6px; }
 #root .immersive-app[data-design="flowing-water"] .home-display-controls button.ecosystem-feedback { min-height: 44px; padding: var(--ui-control-padding); font-size: var(--ui-text-action); border-radius: var(--ui-radius-action); }
 #root .immersive-app[data-design="flowing-water"] :is(.home-display-controls, .window-foot-actions) button.ecosystem-feedback { background: var(--ui-contribution); border: 1px solid var(--ui-contribution-border); color: var(--ui-contribution-ink); }
 #root .immersive-app[data-design="flowing-water"] :is(.home-display-controls, .window-foot-actions) button.ecosystem-feedback:hover { background: var(--ui-contribution-hover); border-color: var(--ui-contribution-hover); }
 #root .immersive-app[data-design="flowing-water"] .entry-privacy-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--flow-footer); font-size: var(--ui-text-label); text-underline-offset: 3px; }
 #root .immersive-app[data-design="flowing-water"] .entry-privacy-link:focus-visible { outline: 2px solid var(--flow-footer); outline-offset: 2px; }
-#root .immersive-app[data-design="flowing-water"] .home-display-controls :is(.theme-toggle,.test-workspace-control,.role-preview-controls > button):hover:not(.ecosystem-feedback):not(.theme-mode-toggle) { color: var(--flow-footer); background: var(--flow-footer-hover); }
-#root .immersive-app[data-design="flowing-water"] :is(.world-launcher,.development-brief-launcher,.home-hud-stack,.entry-screen,.flowing-footer) :focus-visible { outline: 2px solid var(--flow-focus); outline-offset: 4px; }
+#root .immersive-app[data-design="flowing-water"] .home-display-controls :is(.theme-toggle,.test-workspace-control):hover:not(.ecosystem-feedback):not(.theme-mode-toggle) { color: var(--flow-footer); background: var(--flow-footer-hover); }
+#root .immersive-app[data-design="flowing-water"] :is(.world-launcher,.development-brief-launcher,.home-hud-stack,.entry-screen,.flowing-footer) :focus-visible:not(:where(.main-search-field input)) { outline: 2px solid var(--flow-focus); outline-offset: 4px; }
 #root .immersive-app[data-design="flowing-water"] :is(.launcher-menu, .hud-header-actions, .hud-points-row) :focus-visible { outline-color: var(--flow-panel-ink); }
 
 /* Keep the existing credential fields and submission flow, with the same quiet entry language. */
@@ -228,7 +226,6 @@
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .home-display-controls .ecosystem-feedback { flex-basis: auto; margin: 0; }
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .entry-screen { min-height: 0; padding: 60px 24px 48px; gap: 35px; }
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .entry-brand { width: min(100%,360px); }
-:root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .home-preview-banner:not(:empty) { order: -2; margin-bottom: 18px; }
 @media (prefers-reduced-motion: reduce) {
   #root .flowing-water-background .flowing-water-canvas { opacity: 0; }
   #root .flowing-water-background .flowing-water-image { visibility: visible; }

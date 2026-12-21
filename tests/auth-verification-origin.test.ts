@@ -118,7 +118,6 @@ function fixture(current: AccessUser | null = user) {
   const gateway = {
     cookies: [] as string[],
     currentUser: async () => { calls.push('current'); return current; },
-    getPreview: async () => null,
     consumeLoginAttempt: async () => { calls.push('limit'); },
     signIn: async () => { calls.push('login'); gateway.cookies.push(providerCookie); },
     signOut: async () => { calls.push('logout'); },

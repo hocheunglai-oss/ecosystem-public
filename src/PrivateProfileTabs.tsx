@@ -7,9 +7,9 @@ import { profileTabsApi, useProfileTabs } from './lib/profileTabsApi';
 
 /** Private collections never enter the local knowledge store, search, history or Hats. */
 export function usePrivateProfileTabs(target: ProfileTarget, enabled = true) {
-  const { realUser, preview } = useAccess();
+  const { user: realUser } = useAccess();
   const { dataMode, namespace } = useTestWorkspace();
-  const allowed = Boolean(enabled && realUser?.isActive && !preview && dataMode === 'live');
+  const allowed = Boolean(enabled && realUser?.isActive && dataMode === 'live');
   const identityKey = `${namespace}:${realUser?.id ?? ''}:${allowed}:${target.kind}:${target.id}`;
   const epoch = useRef({ key: identityKey, value: 0 });
   if (epoch.current.key !== identityKey) epoch.current = { key: identityKey, value: epoch.current.value + 1 };

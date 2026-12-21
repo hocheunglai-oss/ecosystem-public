@@ -14,7 +14,7 @@ type SharedFeedbackResult = {
 
 /** Refresh after submissions and while visible; never persist another account's server records. */
 export function useSharedFeedback(period: ContributionPeriod = "7d", enabled = true) {
-  const { realUser } = useAccess();
+  const { user: realUser } = useAccess();
   const [result, setResult] = useState<SharedFeedbackResult | null>(null);
   useEffect(() => {
     setResult(null);

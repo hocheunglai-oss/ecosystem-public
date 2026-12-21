@@ -2,7 +2,7 @@
 
 ## Current access and storage boundary
 
-Buyer/credit work remains administrator-only development for ECO 2.0. Non-administrators, including a non-admin VIEW AS preview, see UNDER CONSTRUCTION: TO BE RELEASED WITH ECO 2.0 at every entry point. CREDIT is an office grouping and does not itself grant approval authority. Do not treat the prototype's historical Credit/Admin workflow labels as a new live permission grant.
+Buyer/credit work remains administrator-only development for ECO 2.0. Non-administrators see UNDER CONSTRUCTION: TO BE RELEASED WITH ECO 2.0 at every entry point. CREDIT is an office grouping and does not itself grant approval authority. Do not treat the prototype's historical Credit/Admin workflow labels as a new live permission grant.
 
 ECO uses independent authenticated accounts. The buyer/credit model, requests, legacy remarks and request attachments retain browser-local persistence; they do not write to CUP or constitute an authoritative invoice ledger. Authenticated owner-private profile tabs use the separate server API. Browser-local private remarks are not equivalent to that API-backed owner boundary. No demo identity selector may bypass authentication, and fictional examples belong only to the owner-authorized TEST mode.
 

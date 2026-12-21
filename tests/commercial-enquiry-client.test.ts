@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { commercialDetail, commercialPage, commercialEnquiryApi } from '../src/lib/commercialEnquiryApi.ts';
 import { assertLocalCommercialAction } from '../src/lib/commercialLocalGuard.ts';
-import { setPreviewReadOnly } from '../src/lib/previewGuard.ts';
+import { setSessionUnavailable } from '../src/lib/sessionGuard.ts';
 import { setWorkspaceDataMode } from '../src/lib/testWorkspaceGuard.ts';
 const owner = '10000000-0000-4000-8000-000000000001';
 const row = { id: '20000000-0000-4000-8000-000000000001', reference: 'ECO-1', ownerId: owner, ownerName: 'Fixture',
@@ -37,7 +37,7 @@ test('LIVE legacy commercial actions cannot save, confirm or change outcomes whi
   assert.throws(() => assertLocalCommercialAction({ type: 'record-actual-volume', id: row.id, quantity: 20 }, 'live'));
   assert.doesNotThrow(() => assertLocalCommercialAction({ type: 'save-buyer-private-list', buyerId: 'synthetic-buyer', entries: [], baseEntries: [] }, 'live'));
 });
-test('commercial API blocks LIVE reads before fetch in TEST and VIEW AS', async () => {
+test('commercial API blocks LIVE reads before fetch in TEST and unverified sessions', async () => {
   const original = globalThis.fetch; let calls = 0;
   globalThis.fetch = async () => { calls++; throw new Error('Fetch must not run'); };
   try {
@@ -45,11 +45,11 @@ test('commercial API blocks LIVE reads before fetch in TEST and VIEW AS', async 
     setWorkspaceDataMode('test');
     await assert.rejects(history(), /Switch to LIVE/);
     await assert.rejects(commercialEnquiryApi.page(owner, 'mine'), /Switch to LIVE/);
-    setWorkspaceDataMode('live'); setPreviewReadOnly(true);
-    await assert.rejects(commercialEnquiryApi.detail(owner, row.id), /READ ONLY/);
-    await assert.rejects(history(), /READ ONLY/);
+    setWorkspaceDataMode('live'); setSessionUnavailable(true);
+    await assert.rejects(commercialEnquiryApi.detail(owner, row.id), /SESSION TO RECONNECT/);
+    await assert.rejects(history(), /SESSION TO RECONNECT/);
     assert.equal(calls, 0);
-  } finally { globalThis.fetch = original; setWorkspaceDataMode('live'); setPreviewReadOnly(false); }
+  } finally { globalThis.fetch = original; setWorkspaceDataMode('live'); setSessionUnavailable(false); }
 });
 
 test('every personal enquiry list rejects another account’s summary, even in a mixed response', async () => {

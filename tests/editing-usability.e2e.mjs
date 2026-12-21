@@ -19,8 +19,8 @@ async function mock(context) {
   await context.route('**/api/**', route => route.fulfill({ status: 404, json: { message: 'Unconfigured test endpoint.' } }));
   await installEmptyLiveInbox(context);
   await installSharedLocations(context, { user: () => user });
-  await installProfileTabMocks(context, { ownerId: () => user.id, preview: () => false });
-  await context.route('**/api/access/session', route => route.fulfill({ json: { user, preview: null } }));
+  await installProfileTabMocks(context, { ownerId: () => user.id });
+  await context.route('**/api/access/session', route => route.fulfill({ json: { user } }));
   await context.route('**/api/admin/**', route => route.fulfill({ json: { count: 0, items: [], hats: [], timeZone: 'Asia/Hong_Kong' } }));
   await context.route('**/api/suppliers/list*', route => route.fulfill({ json: { items: [record], total: 1, page: 1, pageSize: 50 } }));
   await context.route('**/api/intelligence/snapshot*', route => route.fulfill({ json: { suppliers: [], fixtureCounts: [] } }));

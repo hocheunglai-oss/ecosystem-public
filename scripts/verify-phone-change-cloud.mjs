@@ -70,12 +70,8 @@ async function verify(){
   assert.equal((await post(admin,'phone-requests/review',{id:request.id,decision:'decline'})).status(),409);
   await page.reload();await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Personal details',exact:true}).click();await expect(page.locator('.personal-details')).toContainText('+6591815902');
   await page.screenshot({path:output+'/approved-personal-details.png',fullPage:true});
-  mark('decline-preview-and-stale-request-protection');
+  mark('decline-and-stale-request-protection');
   const pending=(await (await post(trader,'phone-requests',{requestId:randomUUID(),phone:'+6591815903'})).json()).request;requests.push(pending.id);save();
-  assert.equal((await post(admin,'preview',{role:'trader',officeId:office.id})).status(),200);
-  assert.equal((await post(admin,'phone-requests/review',{id:pending.id,decision:'approve'})).status(),403);
-  assert.equal((await post(admin,'phone-requests',{requestId:randomUUID(),phone:'+6591815999'})).status(),403);
-  assert.equal((await post(admin,'preview/end',{})).status(),200);
   assert.equal((await post(admin,'phone-requests/review',{id:pending.id,decision:'decline'})).status(),200);
   assert.equal((await (await trader.request.get(base+'/api/access/session')).json()).user.phone,'+6591815902');
   const stale=(await (await post(trader,'phone-requests',{requestId:randomUUID(),phone:'+6591815904'})).json()).request;requests.push(stale.id);save();
@@ -85,7 +81,7 @@ async function verify(){
   const final=rows(`select phone from eco_private.users where id=${quote(traderUser.id)}::uuid`)[0];assert.equal(final.phone,'+6591815905');
   const audit=rows(`select action from eco_private.access_audit where target_id=${quote(traderUser.id)}::uuid`);assert.ok(audit.some(x=>/phone/.test(x.action)));
   const authUser=await service.auth.admin.getUserById(traderUser.id);assert.ok(!authUser.data.user.phone);assert.equal(errors.length,0);
-  completed=true;save();console.log(JSON.stringify({realCloud:true,browserRequest:true,browserAdminApproval:true,automaticUpdate:true,decline:true,traderCannotReview:true,crossOriginDenied:true,previewWritesDenied:true,staleRequestSafe:true,idempotent:true,providerPhoneUnchanged:true}));
+  completed=true;save();console.log(JSON.stringify({realCloud:true,browserRequest:true,browserAdminApproval:true,automaticUpdate:true,decline:true,traderCannotReview:true,crossOriginDenied:true,staleRequestSafe:true,idempotent:true,providerPhoneUnchanged:true}));
  }finally{
   for(const c of contexts)await post(c,'logout',{}).catch(()=>{});await browser?.close();mark('cleanup-owned-fixtures');
   const candidates=rows(`select id,email,raw_app_meta_data->>'eco_verification' as marker from auth.users where email in (${identities.map(x=>quote(x.email)).join(',')||'null'})`);assert.ok(candidates.every(x=>x.marker===runId));

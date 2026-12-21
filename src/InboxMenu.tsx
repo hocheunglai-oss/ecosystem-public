@@ -164,37 +164,37 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
 
 export function InboxBanner({ onOpen }: { onOpen: (batchId?: string) => void }) {
   const { notifications, select, dismiss, testAvailable, dispatcherStalled } = useInbox();
-  const latest = notifications.find((item) => !item.read);
+  const unread = notifications.filter((item) => !item.read);
   return <>
     {dispatcherStalled && dispatcherWarning}
-    {latest && <aside className="inbox-banner" aria-label="New enquiry" aria-live="polite">
-      <button
-        type="button"
-        className="inbox-banner-open"
-        onClick={() => {
-          select(latest.id, true);
-          onOpen(latest.enquiryId ? undefined : latest.batchId);
-        }}
-      >
-        {latest.channel === "whatsapp" ? (
-          <MessageCircle size={18} />
-        ) : (
-          <Mail size={18} />
-        )}
-        <span>
-          <small>{source(latest, testAvailable)}</small>
-          <strong>{preview(latest)}</strong>
-        </span>
-        <ArrowUpRight size={17} />
-      </button>
-      <button
-        type="button"
-        className="inbox-banner-close"
-        aria-label="Dismiss enquiry notification"
-        onClick={() => dismiss(latest.id)}
-      >
-        <X size={15} />
-      </button>
+    {unread.length > 0 && <aside className="inbox-banner" aria-label="New enquiry" aria-live="polite">
+      {unread.map(item => (
+        <div key={item.batchId ?? item.id} className="inbox-banner-row">
+          <button
+            type="button"
+            className="inbox-banner-open"
+            onClick={() => {
+              select(item.id, true);
+              onOpen(item.enquiryId ? undefined : item.batchId);
+            }}
+          >
+            {item.channel === "whatsapp" ? <MessageCircle size={18} /> : <Mail size={18} />}
+            <span>
+              <small>{source(item, testAvailable)}</small>
+              <strong>{preview(item)}</strong>
+            </span>
+            <ArrowUpRight size={17} />
+          </button>
+          <button
+            type="button"
+            className="inbox-banner-close"
+            aria-label={`Dismiss enquiry notification for ${preview(item)}`}
+            onClick={() => dismiss(item.id)}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      ))}
     </aside>}
   </>;
 }

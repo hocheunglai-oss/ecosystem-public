@@ -1,8 +1,13 @@
-.email-batch-group { margin-bottom: 8px; border-bottom: 1px solid var(--ui-line); }
+.email-batch-group { margin-bottom: 6px; }
 .email-batch-bar, .email-batch-summary, .email-batch-imo, .email-batch-status, .email-batch-foot, .email-batch-toggle {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
 }
 .email-batch-bar, .email-batch-foot { flex-wrap: wrap; padding: 10px 0; }
+.email-batch-group > .email-batch-bar {
+  background: var(--ui-raised); border: 1px solid var(--ui-line);
+  border-inline-start: 3px solid var(--ui-focus); border-radius: var(--ui-radius-control);
+  padding: 6px 8px; margin-bottom: 6px;
+}
 .email-batch-toggle {
   flex: 1 1 135px; justify-content: flex-start; border: none; background: transparent;
   color: var(--ui-ink); text-align: left; font-size: var(--ui-text-label);
@@ -17,8 +22,8 @@
   min-height: 0; padding: 0 2px; display: flex; flex-direction: column; overflow: auto;
   color: var(--ui-ink); font-size: var(--ui-text-label);
 }
-.email-batch-rows, .email-batch-preview {
-  min-height: min(112px,22dvh); overflow: auto; border-block: 1px solid var(--ui-line);
+.email-batch-rows {
+  min-height: min(112px,16dvh); overflow: auto; border-block: 1px solid var(--ui-line);
 }
 .email-batch-line {
   display: grid; grid-template-columns: minmax(0,1fr) 152px 168px;
@@ -37,15 +42,12 @@
 .email-batch-status button { width: 100%; padding-inline: 6px; }
 .email-batch-foot { justify-content: flex-end; }
 .email-batch .icon-button { flex-shrink: 0; }
-.email-batch pre {
-  font: inherit; white-space: pre-wrap; line-height: 1.55; padding-block: 10px;
-  overflow-wrap: anywhere; margin: 0; color: var(--ui-ink);
-}
 .email-batch-foot span { flex: 1 1 180px; }
 .email-batch .batch-warning, .email-batch [role="alert"] { color: var(--ui-danger); }
 @media (max-width: 750px) {
   .email-batch-line input { min-height: 42px; font-size: 16px; }
-  .email-batch-line { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 6px; padding-block: 10px; }
+  .email-batch-line { grid-template-columns: minmax(142px,1fr) minmax(0,1fr); gap: 6px; padding-block: 10px; }
+  .email-batch-imo input { padding-inline: 6px; font-variant-numeric: tabular-nums; }
   .email-batch-summary { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-column: 1 / -1; gap: 4px 8px; }
   .email-batch-summary span { grid-column: 1 / -1; grid-row: 2; }
   .email-batch-status { justify-content: flex-end; text-align: right; }

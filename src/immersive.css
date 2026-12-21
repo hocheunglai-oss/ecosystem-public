@@ -580,7 +580,10 @@ body {
   cursor: pointer;
 }
 .inbox-banner {
-  display: flex;
+  max-height: min(36dvh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   background: var(--flow-account);
   border: 1px solid var(--flow-edge);
   border-radius: var(--ui-radius-window);
@@ -588,6 +591,12 @@ body {
   -webkit-backdrop-filter: blur(8px);
   color: var(--flow-panel-ink);
   animation: inbox-arrive 0.35s ease both;
+}
+.inbox-banner-row {
+  display: flex;
+}
+.inbox-banner-row + .inbox-banner-row {
+  border-top: 1px solid var(--flow-edge);
 }
 .inbox-banner-open {
   flex: 1;

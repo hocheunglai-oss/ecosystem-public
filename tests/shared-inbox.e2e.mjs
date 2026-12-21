@@ -189,7 +189,12 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await shot('launcher-notification');
       await trading.click();
       const banner = page.getByRole('complementary', { name: 'New enquiry', exact: true });
-      await expect(banner).toContainText('FIXTURE 53');
+      const alerts = banner.locator('.inbox-banner-open');
+      await expect(alerts).toHaveCount(50);
+      await expect(alerts.first()).toContainText('FIXTURE 53');
+      await expect(alerts.nth(1)).toContainText('FIXTURE 52');
+      await expect(alerts.last()).toContainText('FIXTURE 4');
+      assert.ok(await banner.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth + 1));
       const accountCard = page.getByRole('complementary', { name: 'Your dashboard', exact: true });
       for (const property of ['background-color', 'border-top-left-radius']) {
         await expect(banner).toHaveCSS(property, await accountCard.evaluate((node, key) => getComputedStyle(node).getPropertyValue(key), property));

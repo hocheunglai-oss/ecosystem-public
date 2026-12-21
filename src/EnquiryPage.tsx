@@ -14,6 +14,7 @@ import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 import { useCommercialEnquiries } from './useCommercialEnquiries';
 import { FixtureHandoff } from './FixtureDialogs';
 import { EnquiryDecisionDialog } from './EnquiryDecisionDialog';
+import type { BatchLookups } from './lib/emailBatch';
 import './email-batch.css';
 import type { EmailBatchWrite } from '../shared/commercialEnquiries';
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
@@ -170,6 +171,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   const { items, selected, select, clearSelection, retry: refreshInbox } = useInbox();
   const [batchId, setBatchId] = useState(liveEnabled && canTrade(actor) && selected?.batchId === context?.emailBatchId
     ? context?.emailBatchId ?? '' : '');
+  const batchLookups = useMemo<BatchLookups>(() => ({ results: new Map(), starts: [] }), [actor.id, liveEnabled]);
   const [batchOpen, setBatchOpen] = useState<Record<string, boolean>>({});
   const incomingVessels = useMemo(() => new Map(items.map(item => [item.id, enquiryVesselName(item.rawText)])), [items]);
   const [selection, setSelection] = useState<Selection>(
@@ -363,6 +365,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     setUnreadOnly(false);
     setBatchOpen(current => ({ ...current, [write.batchId]: true }));
     const sending = write.action === 'confirm-batch';
+    if (sending) batchLookups.results.delete(write.batchId);
     if (editId) chooseRecord(editId);
     else if (selection.id in links || write.items.some(item => item.id === selection.id)) newEnquiry();
     notify(sending ? 'Queued one WhatsApp message for SPC.' : 'Enquiry drafts saved.');
@@ -530,7 +533,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
         <div className="email-batch-bar">
           <button type="button" className="email-batch-toggle" aria-expanded={expanded}
             onClick={() => setBatchOpen(current => ({ ...current, [id]: !expanded }))}>
-            <ChevronRight size={16} /><strong>{label} · {size === members.length ? size + ' ENQUIRIES' : first.batchSize + ' IN EMAIL'}</strong>
+            <ChevronRight size={16} /><strong>{label} - {size === members.length ? size + ' ENQUIRIES' : first.batchSize + ' IN EMAIL'}</strong>
           </button>
           {canTrade(actor) && <button type="button" className="button secondary" onClick={() => void reviewBatch(id)}>
             BULK REVIEW</button>}
@@ -542,7 +545,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   return (
     <div className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
       {batchId && liveEnabled && <Suspense fallback={<p role="status">Loading batch...</p>}>
-        <EmailBatchDialog batchId={batchId} onClose={() => setBatchId('')} onComplete={batchComplete} />
+        <EmailBatchDialog key={batchId} batchId={batchId} lookups={batchLookups} onClose={() => setBatchId('')} onComplete={batchComplete} />
       </Suspense>}
       {decision && <EnquiryDecisionDialog enquiry={decision.enquiry} action={decision.action}
         onClose={() => setDecision(undefined)} onSaved={finishDecision} />}

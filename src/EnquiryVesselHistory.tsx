@@ -1,3 +1,4 @@
+import { Check, Flag, Copy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { CommercialProduct, VesselHistoryRow } from '../shared/commercialEnquiries';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
@@ -30,13 +31,14 @@ export function EnquiryVesselHistory({ imo, vessel, products }: Lookup) {
   if (!history?.length) return null;
   return (
     <section className="enquiry-vessel-history" aria-label="Vessel history" aria-live="polite">
-      {history.map((row, index) => (
-        <div key={index}>
-          <strong>{row.label}</strong>
+      {history.map((row, index) => {
+        const Icon = row.label === 'Stemmed' ? Check : row.label === 'Lost' ? Flag : Copy;
+        return <div key={index} data-outcome={row.label}>
+          <strong><Icon size={16} aria-hidden="true" />{row.label}</strong>
           {row.date && <time dateTime={row.date}>{date(row.date + 'T00:00:00')}</time>}
           <span>{row.value}{row.nameOnly && <small>Name only</small>}</span>
-        </div>
-      ))}
+        </div>;
+      })}
     </section>
   );
 }

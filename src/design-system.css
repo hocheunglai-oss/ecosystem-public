@@ -11,6 +11,7 @@
   --ui-boundary: #878787;
   --ui-accent: #4b4b4b;
   --ui-selection: #e5e5e5;
+  --ui-success: #286047;
   --ui-warning: #875510;
   --ui-tab-gap: 5px;
   --ui-tab-active: var(--ui-field);
@@ -89,6 +90,7 @@
   --ui-boundary: #6b6b70;
   --ui-accent: #d1d1d6;
   --ui-selection: #3a3a3c;
+  --ui-success: #a5e6bd;
   --ui-warning: var(--theme-amber);
   --ui-tab-active: var(--ui-selection);
   --ui-window-shadow: 0 20px 56px #000000a6;

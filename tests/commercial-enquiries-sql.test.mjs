@@ -47,8 +47,8 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal(await query(`select count(*) from eco_private.${table}`),'0');assert.equal(await query(`select relrowsecurity from pg_class where oid='eco_private.${table}'::regclass`),'t');
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
-   for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry','eco_enquiry_vessel_history','eco_write_email_batch'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261216112635');
+   for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry','eco_enquiry_vessel_history','eco_write_email_batch','eco_sent_email_batch'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261221094136');
   });
   await t.test('own draft survives new sessions; admin cannot read private details; queue is a strict projection',async()=>{
    await seed();const input=payload();const saved=await mutate(1,input);assert.equal(saved.item.status,'draft');assert.equal(saved.item.revision,1);assert.equal(saved.item.source.rawText,input.source.rawText);assert.equal(saved.item.reference,'ECO-00000001');
@@ -782,15 +782,74 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.doesNotMatch(JSON.stringify(board),/PRIVATE|rawText|providerMessageId/);
     assert.deepEqual(await op('reserve',{...job,id:items[1].id}),{accepted:false});
     await assert.rejects(mutate(1,{id:items[1].id,action:'cancel',requestId:randomUUID(),dataMode:'live',expectedRevision:2}),/batch delivery/);
-    assert.equal((await op('reserve',job)).accepted,true);
-    assert.equal((await op('reserve',job)).accepted,false);
-    assert.equal((await op('sent',job)).accepted,true);
+    const sentBatch=(input={},i=1)=>call(i,'eco_sent_email_batch',{action:'read-batch',dataMode:'live',batchId,...input});
+    const targets=items.map(({id})=>({id,expectedRevision:2}));
+    const cancel={action:'cancel-batch',requestId:randomUUID(),items:targets};
+    const resend={action:'retry-batch',requestId:randomUUID(),items:targets};
+    await assert.rejects(sentBatch({},0),/unavailable/);
+    await assert.rejects(sentBatch({...cancel,dataMode:'test'}));
+    await assert.rejects(sentBatch(cancel),/current batch/);
+    await assert.rejects(sentBatch(resend),/current batch/);
+    let attempt=job;
+    for(let n=1;n<=3;n++) {
+      assert.equal((await op('failed-before-send',attempt)).accepted,true);
+      assert.equal((await op('failed-before-send',attempt)).accepted,true);
+      assert.equal((await op('reserve',attempt)).accepted,false);
+      assert.equal((await op('claim')).job,null);
+      const review=await sentBatch();
+      assert.deepEqual(review.items.map(v=>v.id),one.ids);
+      assert.doesNotMatch(JSON.stringify(review),/PRIVATE|rawText|source|groupName|claimToken/);
+      assert.ok(review.items.every(v=>v.canResend===(n===3) && v.queue.delivery===(n===3?'failed_before_send':'queued')
+        && v.queue.retry===(n===3?undefined:n)));
+      if(n===3)break;
+      await query(`update eco_private.whatsapp_deliveries set updated_at=now()-interval '6 seconds'`);
+      if(n===2){
+        assert.equal((await op('claim')).job,null);
+        await query(`update eco_private.whatsapp_deliveries set updated_at=now()-interval '16 seconds'`);
+      }
+      const prior=attempt;
+      attempt=(await op('claim')).job;
+      assert.notEqual(attempt.claimToken,prior.claimToken);
+      assert.deepEqual(attempt.items,job.items);
+      assert.equal((await op('reserve',prior)).accepted,false);
+    }
+    // An individual retry already succeeded. Never include it in the next message.
+    await mutate(1,{...targets[0],action:'retry-delivery',requestId:randomUUID(),dataMode:'live'});
+    const single=(await op('claim')).job;
+    assert.equal(single.id,targets[0].id);
+    assert.equal((await op('reserve',single)).accepted,true);
+    assert.equal((await op('sent',single)).accepted,true);
+    assert.deepEqual((await sentBatch()).items.map(v=>v.canResend),[false,true,true]);
+    await assert.rejects(sentBatch(resend),/current batch/);
+    await assert.rejects(sentBatch(resend,0),/unavailable/);
+    await assert.rejects(sentBatch({...resend,items:[targets[1],targets[1]]}),/current batch/);
+    await assert.rejects(sentBatch({...resend,items:[targets[1],{...targets[2],expectedRevision:1}]}),/revision conflict/);
+    assert.equal((await op('claim')).job,null);
+    resend.items=targets.slice(1);
+    const [a,b]=await Promise.all([sentBatch(resend),sentBatch(resend)]);
+    assert.deepEqual(a,b);
+    assert.deepEqual(a.ids,one.ids.slice(1));
+    await assert.rejects(sentBatch({...resend,action:'cancel-batch'}),/payload conflict/);
+    const combined=(await op('claim')).job;
+    assert.deepEqual(combined.items,job.items.slice(1));
+    assert.equal((await op('reserve',combined)).accepted,true);
+    assert.equal((await op('reserve',combined)).accepted,false);
+    assert.equal((await op('failed-before-send',combined)).accepted,false);
+    assert.equal((await op('sent',combined)).accepted,true);
     assert.deepEqual(await op('claim'),{job:null});
     assert.deepEqual((await get(1)).items.map(i=>i.queue.delivery),['sent','sent','sent']);
     const amendment=structuredClone(items[1]);amendment.reviewed.eta='21 OCT';
-    await mutate(1,{...amendment,requestId:randomUUID(),action:'amend',expectedRevision:2});
+    await mutate(1,{...amendment,requestId:randomUUID(),action:'amend',expectedRevision:3});
     const next=(await op('claim')).job;
     assert.equal(next.event,'amend');assert.equal(next.id,items[1].id);assert.equal(next.items,undefined);
+    assert.equal((await op('review',next)).accepted,true);
+    await assert.rejects(sentBatch({...cancel,items:[{...targets[1],expectedRevision:4}]}),/current batch/);
+    cancel.items=[targets[0],targets[2]].map(t=>({...t,expectedRevision:3}));
+    const cancelled=await sentBatch(cancel);
+    assert.deepEqual(cancelled,await sentBatch(cancel));
+    assert.deepEqual((await sentBatch()).items.map(v=>v.id),[targets[1].id]);
+    for(const {id} of cancel.items)assert.equal((await get(1,{id})).item.outcome,'cancelled');
+    assert.equal((await op('claim')).job,null);
   });
   await t.test('operator checks are single-use, time-limited and isolated from real trades',async()=>{
     await seed();
@@ -992,6 +1051,16 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal(failed.id,toRetry.id);
     assert.deepEqual(await op('failed-before-send',failed,replacement),{accepted:true});
     assert.deepEqual(await op('reserve',failed,replacement),{accepted:false});
+    const other=(await confirm(0)).item;
+    const ahead=(await op('claim',null,replacement)).job;
+    assert.equal(ahead.id,other.id);
+    await op('review',ahead,replacement);
+    for(let i=0;i<2;i++){
+      await query(`update eco_private.whatsapp_deliveries set updated_at=now()-interval '16 seconds' where enquiry_id=${lit(failed.id)}`);
+      const again=(await op('claim',null,replacement)).job;
+      assert.equal(again.id,failed.id);
+      assert.equal((await op('failed-before-send',again,replacement)).accepted,true);
+    }
     const retry = {action:'retry-delivery',dataMode:'live',id:toRetry.id,expectedRevision:toRetry.revision,requestId:randomUUID()};
     await assert.rejects(mutate(2,retry),/not found/);
     await query(`update eco_private.whatsapp_routes set group_name='Fixture Other' where owner_id=${lit(users[0])}`);

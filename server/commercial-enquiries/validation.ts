@@ -4,7 +4,7 @@ import { parseProductQuantity } from '../../shared/productQuantity.ts';
 import { supplierPortById } from '../../shared/supplierPorts.ts';
 import { snapshot } from '../parser/validation.ts';
 import { ApiError } from '../auth/validation.ts';
-import type { EmailBatchWrite } from '../../shared/commercialEnquiries.ts';
+import type { EmailBatchWrite, SentBatchWrite } from '../../shared/commercialEnquiries.ts';
 import { combinedSingaporeMessage } from '../../shared/singaporeMessage.ts';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function fail(): never { throw new ApiError(400, 'Invalid enquiry request.'); }
@@ -18,7 +18,20 @@ function text(value: unknown, max: number, min = 0): string {
 function uuid(value: unknown): string { return typeof value === 'string' && UUID.test(value) ? value : fail(); }
 export function batchQuery(url: URL) {
   if (url.searchParams.size !== 1) return fail();
-  return uuid(url.searchParams.get('batch'));
+  return uuid(url.searchParams.get('batch') ?? url.searchParams.get('sentBatch'));
+}
+export function sentBatchWrite(value: unknown, batchId: string): SentBatchWrite {
+  const v = object(value, ['dataMode', 'requestId', 'batchId', 'action', 'items']);
+  if (v.batchId !== batchId || v.dataMode !== 'live' || (v.action !== 'retry-batch' && v.action !== 'cancel-batch')
+    || !Array.isArray(v.items) || !v.items.length || v.items.length > 60) return fail();
+  const items = v.items.map(value => {
+    const row = object(value, ['id', 'expectedRevision']);
+    const revision = row.expectedRevision;
+    if (typeof revision !== 'number' || !Number.isInteger(revision) || revision < 1 || revision > 2147483646) return fail();
+    return { id: uuid(row.id), expectedRevision: revision };
+  });
+  if (new Set(items.map(row => row.id)).size !== items.length) return fail();
+  return { dataMode: 'live', requestId: uuid(v.requestId), action: v.action, batchId, items };
 }
 export function emailBatchWrite(value: unknown, batchId: string): EmailBatchWrite {
   const v = object(value, ['dataMode', 'requestId', 'batchId', 'action', 'items']);

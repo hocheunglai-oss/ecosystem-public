@@ -15,7 +15,7 @@ export function LiveLostRecords({ onOpen }: { onOpen: OpenWorkspace }) {
   const list = useCommercialEnquiries(owner, Boolean(realUser?.isActive && realUser.activated), 'lost-records', search.trim());
   const rows = list.rows;
 
-  return <section className="record-sheet" aria-label="Lost records">
+  return <section className="record-sheet record-sheet--lost" aria-label="Lost records">
     <div className="record-sheet__toolbar">
       <label className="record-sheet__search">
         <Search size={15} aria-hidden="true" />
@@ -27,7 +27,7 @@ export function LiveLostRecords({ onOpen }: { onOpen: OpenWorkspace }) {
     <div className="record-sheet__grid" role="region" aria-label="Record table" tabIndex={0} aria-busy={list.busy}>
       <table>
         <thead><tr>{['DATE', 'VESSEL', 'TRADER', 'PORT', 'ETA', 'IMO', ...grades, 'LOST REASON']
-          .map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+          .map(label => <th key={label} className={label === 'VESSEL' ? 'record-sheet__vessel' : undefined} scope="col">{label}</th>)}</tr></thead>
         <tbody>
           {rows.map(item => <tr key={item.id} data-record-id={item.id}>
             <td>{date(item.updatedAt)}</td>

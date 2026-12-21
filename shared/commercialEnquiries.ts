@@ -50,12 +50,13 @@ export interface CommercialReviewed {
 }
 export interface CommercialPort { id: string; countryCode: string; countryName: string; portName: string }
 export const deliveryStates = ['queued', 'claimed', 'sending', 'sent', 'manual_review', 'failed_before_send'] as const;
-export interface CommercialQueue { status: 'awaiting_connection'; queuedAt: string; delivery?: typeof deliveryStates[number] }
+export interface CommercialQueue { status: 'awaiting_connection'; queuedAt: string; delivery?: typeof deliveryStates[number]; retry?: 1 | 2 }
 export function deliveryLabel(queue: CommercialQueue): string {
   if (!queue.delivery) return 'Awaiting connection';
   if (queue.delivery === 'sent') return 'Sent to WhatsApp';
   if (queue.delivery === 'manual_review') return 'Delivery needs review';
   if (queue.delivery === 'failed_before_send') return 'Failed to send';
+  if (queue.delivery === 'queued' && queue.retry) return `WhatsApp retry ${queue.retry} of 2 queued`;
   return queue.delivery === 'queued' ? 'Queued for WhatsApp' : 'Sending to WhatsApp';
 }
 /** Safe projection used by both lists; never contains source, buyer or private notes. */
@@ -84,6 +85,11 @@ export interface EmailBatchRow { inboxId: string; rawText: string; receivedAt: s
 export interface EmailBatchWrite {
   dataMode: 'live'; requestId: string; batchId: string; action: 'save-batch' | 'confirm-batch';
   items: CommercialEnquiryMutation[];
+}
+export interface SentBatchRow extends CommercialEnquirySummary { canResend: boolean }
+export interface SentBatchWrite {
+  dataMode: 'live'; requestId: string; batchId: string; action: 'retry-batch' | 'cancel-batch';
+  items: Pick<CommercialEnquiryMutation, 'id' | 'expectedRevision'>[];
 }
 export const emailBatchBytes = 2_000_000;
 export type CommercialEnquiryQuery = { dataMode: 'live'; id: string } | { dataMode: 'live'; inboxId: string } | { dataMode: 'live'; scope: CommercialEnquiryScope; limit: number; cursor?: string; search?: string; ids?: string[] };

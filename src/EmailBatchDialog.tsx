@@ -7,10 +7,15 @@ import { vesselAndImo } from './lib/vesselSnippet';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 import { useDemo } from './store';
 import { Modal } from './ui';
+import SentBatchDialog from './SentBatchDialog';
 import { useImoHandoff } from './useImoHandoff';
 import { useSubmission } from './FixtureDialogs';
 
-export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete }: {
+export default function EmailBatchDialog(props: React.ComponentProps<typeof SentBatchDialog> | React.ComponentProps<typeof DraftBatchDialog>) {
+  return 'owner' in props ? <SentBatchDialog {...props} /> : <DraftBatchDialog {...props} />;
+}
+
+function DraftBatchDialog({ batchId, lookups, onClose, onComplete }: {
   batchId: string;
   lookups: BatchLookups;
   onClose: () => void;

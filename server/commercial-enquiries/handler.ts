@@ -2,7 +2,7 @@ import type { BuyerLostReason, VesselHistoryRow } from '../../shared/commercialE
 import type { AdministrationGateway } from '../admin/handler.ts';
 import type { AuthConfig } from '../auth/config.ts';
 import { ApiError } from '../auth/validation.ts';
-import { batchQuery, commercialWrite, commercialQuery, emailBatchWrite, vesselQuery } from './validation.ts';
+import { batchQuery, commercialWrite, commercialQuery, emailBatchWrite, sentBatchWrite, vesselQuery } from './validation.ts';
 import { emailBatchBytes, isLostRecordSummary } from '../../shared/commercialEnquiries.ts';
 import { fixtureQuery, fixtureWrite } from './fixtures.ts';
 import { formatSingaporeMessage, type SingaporeEnquiryMessage } from '../../shared/singaporeMessage.ts';
@@ -48,7 +48,8 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
     const fixtures = url.pathname === '/api/enquiries/fixtures';
     if (!fixtures && url.pathname !== '/api/enquiries/records') throw new ApiError(404,'Not found.');
     if (request.headers.get('x-eco-data-mode') !== 'live') throw new ApiError(403,'Switch to LIVE to use shared enquiries.');
-    const batchId = !fixtures && url.searchParams.has('batch') ? batchQuery(url) : null;
+    const sentBatch = url.searchParams.has('sentBatch');
+    const batchId = !fixtures && (sentBatch || url.searchParams.has('batch')) ? batchQuery(url) : null;
     let input;
     if (request.method === 'POST') {
       if (url.search && !batchId) throw new ApiError(400,'Invalid enquiry query.');
@@ -59,7 +60,7 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
       if (Buffer.byteLength(raw,'utf8') > (batchId ? emailBatchBytes : 131072)) throw new ApiError(413,'Request too large.');
       try { input = JSON.parse(raw); } catch { throw new ApiError(400,'Invalid enquiry request.'); }
       // Keep the vessel name and offered quantities out of request URLs.
-      input = fixtures ? fixtureWrite(input) : batchId ? emailBatchWrite(input, batchId) : input?.action === 'vessel-history' ? vesselQuery(input) : commercialWrite(input);
+      input = fixtures ? fixtureWrite(input) : batchId ? (sentBatch ? sentBatchWrite : emailBatchWrite)(input, batchId) : input?.action === 'vessel-history' ? vesselQuery(input) : commercialWrite(input);
     }
     const board = request.method === 'GET' && !fixtures && (url.search === '?board=1' || url.searchParams.get('board') === '2');
     const query = request.method === 'GET' && !board && !batchId ? fixtures ? fixtureQuery(url) : commercialQuery(url) : null;
@@ -69,6 +70,14 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
       const { dataMode, imo, vessel, products } = input;
       const result = await gateway.authenticatedRpc<EnquiryVesselHistory>('eco_enquiry_vessel_history', { p_query: { dataMode, imo, vessel, products } });
       return respond(vesselHistoryRows(result));
+    }
+    if (batchId && sentBatch) {
+      if (input) return respond(await gateway.authenticatedRpc('eco_sent_email_batch', { p_input: input }));
+      const batch = await gateway.authenticatedRpc<{ownerId:string;batchId:string;items:{ownerId:string;batchId:string}[]}>(
+        'eco_sent_email_batch', { p_input: { dataMode: 'live', action: 'read-batch', batchId } });
+      if (batch.ownerId !== actor.id || batch.batchId !== batchId || batch.items.some(row => row.ownerId !== actor.id || row.batchId !== batchId))
+        throw new ApiError(404, 'Batch unavailable.');
+      return respond(batch);
     }
     if (batchId) {
       if (input) return respond(await gateway.authenticatedRpc('eco_write_email_batch', { p_input: input }));

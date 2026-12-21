@@ -11,11 +11,14 @@ test('copied IMO answers and result titles suggest both fields, ignoring other i
     'Vessel MSC NICOLE X (IMO 9214898, MMSI 636022661)',
     'Vessel MSC NICOLE X (***IMO 9214898***, MMSI 636022661)',
     'MSC NICOLE X - IMO 9214898',
+    'MSC NICOLE X IMO 9214898',
+    'MSC NICOLE X (IMO 9214898)',
+    'MSC NICOLE X (9214898)',
   ]) assert.deepEqual(vesselSnippet(text), { vessel: 'MSC NICOLE X', imo: '9214898' });
 });
 test('ambiguous, unlabelled and invalid snippets stay manual', () => {
   for (const text of [
-    'MSC NICOLE X 9214898', 'MSC NICOLE X (IMO: 9214897)', 'IMO 9214898',
+    'MSC NICOLE X 9214898', 'MSC NICOLE X (9214897)', 'MSC NICOLE X (IMO: 9214897)', 'IMO 9214898',
     'MSC NICOLE X - IMO 9214898\nOTHER - IMO 9348986',
     'MSC NICOLE X - IMO 9214898\nOTHER - IMO 9214898',
     'MSC NICOLE X - IMO 9214898' + ' '.repeat(2000),

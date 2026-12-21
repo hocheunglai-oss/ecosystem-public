@@ -40,7 +40,7 @@ function HolidayCalendar({ country, timezone, port }: HolidayCalendarProps) {
     <span className="public-holidays-control" data-hint-hidden={open || hintDismissed || undefined}
       onPointerEnter={() => setHintDismissed(false)} onFocus={() => setHintDismissed(false)}
       onKeyDown={event => { if (event.key === 'Escape' && !open && !hintDismissed) { event.preventDefault(); event.stopPropagation(); setHintDismissed(true); } }}>
-      <button type="button" className="button secondary public-holidays-trigger" aria-label="Public holidays" aria-describedby={`${statusId} ${hintId}`} aria-haspopup="dialog" aria-expanded={open}
+      <button type="button" className="public-holidays-trigger" aria-label="Public holidays" aria-describedby={`${statusId} ${hintId}`} aria-haspopup="dialog" aria-expanded={open}
         onClick={() => { setYear(currentYear); setOpen(true); }}>
         <CalendarDays size={16} aria-hidden="true" />
         <span id={statusId} className={today.kind === 'holiday' ? 'public-holidays-today' : undefined}>{status}</span>

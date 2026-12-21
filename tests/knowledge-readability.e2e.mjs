@@ -136,12 +136,18 @@ for (const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       await expect(infoHeader).toHaveCSS('background-color',headingPaint);
       await expect(workspace.locator('.knowledge-top-suppliers > header')).toHaveCSS('background-color',headingPaint);
       await expect(workspace.locator('.knowledge-supplier-bar > i').first()).toHaveCSS('background-color',theme==='dark'?'rgb(174, 174, 178)':'rgb(93, 93, 93)');
+      const headers=await workspace.locator('.knowledge-port-summary > * > header').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height));
+      assert.equal(headers.length,3);
+      if(width===1440)assert.equal(new Set(headers).size,1,'All summary headers align');
       const alignment=await infoHeader.evaluate(node=>{const heading=node.querySelector('h3').getBoundingClientRect(),action=node.querySelector('.attachments-control').getBoundingClientRect();return {headingRight:heading.right,actionLeft:action.left,actionRight:action.right,right:node.getBoundingClientRect().right};});
       assert.ok(alignment.actionLeft>=alignment.headingRight-1&&alignment.right-alignment.actionRight<=20,'Key Info attachments align at header right');
       await infoHeader.scrollIntoViewIfNeeded();await shot('key-info-read');
       const before=sharedLocations(page).snapshot().contributions.length;
       await btn(workspace,/^EDIT$/i).click();
       await expect(editor.locator('.knowledge-key-info-fields')).toBeVisible();
+      const tools=await editor.locator('.knowledge-editor-additions button').evaluateAll(nodes=>nodes.map(node=>[node.clientWidth,node.scrollWidth,node.clientHeight]));
+      assert.equal(tools.length,3);
+      assert.ok(tools.every(([width,scroll,height])=>scroll<=width+1 && height===tools[0][2]),'Section actions fit at equal heights');
       const claim=editor.getByLabel('30 days quality claim period',{exact:true});
       await claim.fill('45 DAYS');await bordered(claim);await shot('key-info-edit');
       await editor.getByLabel('ISO Specs',{exact:true}).evaluate(node=>node.closest('label').scrollIntoView({block:'start'}));await shot('key-info-fields');

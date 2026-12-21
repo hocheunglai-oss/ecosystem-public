@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { chromium, webkit, expect } from '@playwright/test';
 import { tsImport } from 'tsx/esm/api';
 import { installStagingCookies } from './fixtures/protection-cookies.mjs';
-import { locationHistoryPage, selectSingaporeProfile } from './fixtures/shared-locations.mjs';
+import { openLocationSettings, locationHistoryPage, selectSingaporeProfile } from './fixtures/shared-locations.mjs';
 import { activateDeveloperMode, installTestWorkspacePolicy } from './fixtures/test-workspace.mjs';
 import { installEmptyLiveInbox } from './fixtures/empty-live-inbox.mjs';
 import { invalidateFixtureAuthority } from './fixtures/authority-transition.mjs';
@@ -159,6 +159,7 @@ for(const engine of (process.env.ECO_SHARED_LOCATION_ENGINES||'chromium,webkit')
       assert.deepEqual(db.envelope.snapshot.knowledgeHistory,[],'Current reads do not carry before/after archives');
       assert.deepEqual(db.envelope.snapshot.contributions,[],'Current reads do not carry full proposal bodies');
       assert.equal(db.history.length,26,'Older history survives a fresh edit');
+      await openLocationSettings(workspace);
       await button(profile,/^History(?: \d+)?$/i).click();
       await expect(profile.locator('.knowledge-history-row')).toHaveCount(20);
       await button(profile,'Load more').click();await expect(profile.locator('.knowledge-history-row')).toHaveCount(26);

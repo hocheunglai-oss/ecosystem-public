@@ -135,3 +135,9 @@ export async function selectSingaporeProfile(workspace) {
   }
   await singapore.waitFor();
 }
+
+export async function openLocationSettings(workspace) {
+  const header = workspace.locator('.knowledge-location-header');
+  await header.getByRole('button', { name: 'Location settings', exact: true }).click();
+  await header.locator('.knowledge-settings-panel').waitFor();
+}

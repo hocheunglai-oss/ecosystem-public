@@ -58,6 +58,11 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       const workspace = page.getByRole('dialog', { name: 'Countries & Ports', exact: true });
       await workspace.getByRole('button', { name: 'Port Index', exact: true }).click(); await workspace.getByLabel('Country or port', { exact: true }).fill('Chiba'); await expect(workspace.getByRole('columnheader', { name: 'Country', exact: true })).toBeVisible(); await expect(workspace.getByText('Tokyo Bay', { exact: true })).toHaveCount(0); await shot('directory');
       await workspace.locator('.location-table').getByRole('button', { name: 'Chiba', exact: true }).click(); await expect(workspace.getByRole('heading', { name: 'Chiba', exact: true })).toBeVisible(); await expect(workspace.locator('.location-parent-path')).toContainText('Japan'); await expect(workspace.locator('.location-parent-path')).not.toContainText('Tokyo Bay'); await shot('port');
+      // A focused holiday hint can overlap the parent country link.
+      await workspace.getByRole('button', { name: 'Public holidays', exact: true }).focus();
+      const hint = workspace.locator('.public-holidays-hint');
+      await expect(hint).toBeVisible();
+      await expect(hint).toHaveCSS('pointer-events', 'none');
       await workspace.locator('.location-parent-path').getByRole('button', { name: 'Japan', exact: true }).click(); await workspace.getByRole('tab', { name: /^Ports$/i }).click(); await expect(workspace.getByRole('region', { name: 'Ports in this country' })).toContainText('Chiba'); await shot('country');
       await openLocationSettings(workspace);
       await workspace.locator('.knowledge-header .attachments-trigger').click(); const attachments = page.getByRole('dialog', { name: 'Attachments', exact: true }); await attachments.locator('.attachment-folder-tile').filter({ hasText: /Tokyo Bay/i }).click(); await expect(attachments.locator('.attachment-file-tile').filter({ hasText: 'ORIGINAL SOURCE.txt' })).toBeVisible(); await expect(attachments.getByText('(Area)', { exact: false })).toHaveCount(0); await shot('preserved-files');

@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Pencil, Send, Sparkles, X } from 'lucide-react';
 import { type CommercialEnquiryMutation, type EmailBatchWrite } from '../shared/commercialEnquiries';
 import { combinedSingaporeMessage, formatSingaporeMessage } from '../shared/singaporeMessage';
-import { directoryImos, batchDraft, batchFields, batchProblem, outbound, suggestImo, vesselAndImo, vesselKey, type BatchDraft, type BatchLookups } from './lib/emailBatch';
+import { directoryImos, batchDraft, batchFields, batchProblem, outbound, suggestImo, vesselKey, type BatchDraft, type BatchLookups } from './lib/emailBatch';
+import { vesselAndImo } from './lib/vesselSnippet';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
-import { vesselSnippet } from './lib/vesselSnippet';
 import { useDemo } from './store';
 import { Modal } from './ui';
 import { useImoHandoff } from './useImoHandoff';
@@ -43,13 +43,12 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
   const issues = rows.map(batchProblem);
   const incomplete = issues.filter(Boolean).length;
   const locked = busy || rows.length < 2;
-  const openImo = useImoHandoff(id => {
+  const { openImo, pasteImo } = useImoHandoff(id => {
     const row = rows.find(item => item.id === id);
     return !locked && !discard && row ? JSON.stringify([actor.id, batchId, row.expectedRevision, row.reviewed.vessel, row.reviewed.imo]) : undefined;
   }, (id, pasted) => {
-    if (!pasted) { setError('Check vessel and IMO'); return; }
     setRows(current => current.map(row => row.id === id ? { ...row, pasted } : row));
-    setError('');
+    setError(pasted ? '' : 'Check vessel and IMO');
   });
   const awaitingConfirmation = rows.some(row => row.pasted);
   const message = incomplete ? '' : combinedSingaporeMessage(rows.map(outbound));
@@ -107,14 +106,9 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
     setRows(current => current.map(row => row.id === id ? batchFields(row, changes) : row));
   }
   function paste(event: React.ClipboardEvent<HTMLInputElement>, id: string) {
-    const text = event.clipboardData.getData('text/plain');
-    const pair = vesselAndImo(text);
+    const pair = vesselAndImo(event.clipboardData.getData('text/plain'));
     if (pair) { event.preventDefault(); edit(id, pair); return; }
-    const pasted = vesselSnippet(text);
-    if (!pasted && !(/\bIMO\b/i.test(text) && /\d{7}/.test(text))) return;
-    event.preventDefault();
-    setRows(current => current.map(row => row.id === id ? { ...row, pasted } : row));
-    setError(pasted ? '' : 'Check vessel and IMO');
+    pasteImo(event, id);
   }
   async function submit(send: boolean, editId?: string) {
     if (locked || progress || awaitingConfirmation || (send && !message)) return;
@@ -169,7 +163,7 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
                   disabled={locked} placeholder="IMO" value={r.imo}
                   onChange={event => edit(row.id, { imo: event.target.value })} />
                 {r.vessel && <a className="icon-button" title="Check IMO" aria-label={'Check IMO for ' + r.vessel}
-                  onClick={event => !sourceLink && openImo(event, row.id)} href={url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /></a>}
+                  onClick={event => openImo(event, row.id, !!sourceLink)} href={url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /></a>}
               </div>
               <div className="email-batch-status">
                 {row.pasted ? <>

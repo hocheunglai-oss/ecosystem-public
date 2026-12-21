@@ -245,6 +245,24 @@ async function exercisePagedReports(page, shot) {
     await page.unroute(routePattern,routePages);
   }
 }
+async function checkWithoutExtension(page,link,field) {
+  // Keep the real new-tab interaction but never send the test vessel to Google.
+  const href=await link.getAttribute('href');
+  assert.equal(new URL(href).origin,'https://www.google.com');
+  await link.evaluate(el=>el.href='about:blank');
+  const popup=page.waitForEvent('popup');
+  await link.click();
+  await (await popup).close();
+  await link.evaluate((el,url)=>el.href=url,href);
+  await expect(field).toBeFocused();
+}
+async function pasteText(field,text) {
+  return field.evaluate((el,text)=>{
+    const clipboardData=new DataTransfer();
+    clipboardData.setData('text/plain',text);
+    return !el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData}));
+  },text);
+}
 async function beginSearch(link) {
   await link.evaluate(el => document.addEventListener('eco-imo-open', event => {
     el.dataset.imo = event.detail;
@@ -382,11 +400,9 @@ async function exerciseBatch(page, shot) {
   await expect(inputs.nth(1)).toHaveValue('');
   await vessel.fill('SAMPLE LAKE');
   await expect(confirm).toHaveCount(2);
-  await inputs.nth(1).evaluate(el=>{
-    const clipboardData=new DataTransfer();
-    clipboardData.setData('text/plain','The IMO number for MSC NICOLE X is 9214898.');
-    el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData}));
-  });
+  await checkWithoutExtension(page,check,inputs.nth(1));
+  assert.ok(await pasteText(inputs.nth(1),'The IMO number for MSC NICOLE X is 9214898.'));
+  await expect(inputs.first()).toHaveValue('');
   await expect(vessel).toHaveValue('SAMPLE LAKE');
   await expect(inputs.nth(1)).toHaveValue('');
   await expect(send).toBeDisabled();
@@ -395,11 +411,7 @@ async function exerciseBatch(page, shot) {
   await modal.getByRole('button',{name:/Confirm MSC NICOLE X/i}).click();
   await expect(vessel).toHaveValue('MSC NICOLE X');
   await expect(inputs.nth(1)).toHaveValue('9214898');
-  await vessel.evaluate(el=>{
-    const clipboardData=new DataTransfer();
-    clipboardData.setData('text/plain','SAMPLE BAY (9876543)');
-    el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData}));
-  });
+  assert.ok(await pasteText(vessel,'SAMPLE BAY (9876543)'));
   await expect(vessel).toHaveValue('SAMPLE BAY');
   await expect(inputs.nth(1)).toHaveValue('9876543');
   await expect(send).toBeDisabled();
@@ -479,7 +491,25 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
         await shot('single-check');
         await proposal.getByRole('button',{name:'Dismiss'}).click();
         await expect(proposal).toHaveCount(0);
-        await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue(before);
+        const vessel=dialog.getByLabel('Vessel',{exact:true}), imo=dialog.getByLabel('IMO',{exact:true});
+        await expect(vessel).toHaveValue(before);
+        const original=await imo.inputValue();
+        await checkWithoutExtension(page,check,imo);
+        assert.equal(await pasteText(imo,'9214898'),false);
+        assert.ok(await pasteText(vessel,'MSC NICOLE X (IMO 9214898)'));
+        await expect(proposal).toContainText('MSC NICOLE X (9214898)');
+        assert.ok(await pasteText(vessel,'MSC NICOLE X (IMO 9214897)'));
+        await expect(proposal).toHaveCount(0);
+        assert.ok(await pasteText(imo,'Vessel MSC NICOLE X (IMO 9214898, MMSI 636022661)'));
+        await expect(proposal).toContainText('MSC NICOLE X (9214898)');
+        await expect(imo).toHaveValue(original);
+        await expect(vessel).toHaveValue(before);
+        await expect(dialog.getByRole('button',{name:'Send to SPC',exact:true})).toBeDisabled();
+        await proposal.getByRole('button',{name:'Confirm',exact:true}).click();
+        await expect(vessel).toHaveValue('MSC NICOLE X');
+        await expect(imo).toHaveValue('9214898');
+        await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue(/MSC NICOLE X \(9214898\)/);
+        await vessel.fill(before);await imo.fill(original);
       }
       await expect(rawInput).toHaveValue(raw);
       await expect(dialog.getByLabel('ETA',{exact:true})).toHaveValue('25 OCT');

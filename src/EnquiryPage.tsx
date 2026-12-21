@@ -819,8 +819,8 @@ function Composer({
   const [correction, setCorrection] = useState<{ version: string; pair: NonNullable<ReturnType<typeof vesselSnippet>> }>();
   const checkVersion = editable && !aiBusy && !pending && dataMode === 'live' && tab === 'Enquiry'
     ? JSON.stringify([actor.id, sourceRevision, draft.editVersion, fields.vessel, fields.imo]) : undefined;
-  const openImo = useImoHandoff(() => checkVersion, (_, pair) => {
-    if (!pair || !checkVersion) { notify('Check vessel and IMO'); return; }
+  const { openImo, pasteImo } = useImoHandoff(() => checkVersion, (_, pair) => {
+    if (!pair || !checkVersion) { setCorrection(undefined); notify('Check vessel and IMO'); return; }
     setCorrection({ version: checkVersion, pair });
   });
   const proposed = correction && checkVersion === correction.version ? correction.pair : undefined;
@@ -1357,6 +1357,7 @@ function Composer({
                 <Field label="Vessel">
                   <input
                     value={fields.vessel}
+                    onPaste={event => pasteImo(event, 'single')}
                     onChange={(event) => update("vessel", event.target.value)}
                   />
                 </Field>
@@ -1364,6 +1365,7 @@ function Composer({
                   <Field label="IMO">
                     <input
                       value={fields.imo}
+                      onPaste={event => pasteImo(event, 'single')}
                       inputMode="numeric"
                       aria-invalid={editable && Boolean(fields.imo.trim()) && !validImo}
                       onChange={(event) => update("imo", event.target.value)}

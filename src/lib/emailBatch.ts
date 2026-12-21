@@ -51,13 +51,6 @@ export function batchDraft(row: EmailBatchRow, ports: (ParserPort & { country: s
   };
 }
 
-// Accept a deliberately pasted vessel/IMO pair, never infer a number from free-form text.
-export function vesselAndImo(text: string) {
-  const match = text.trim().match(/^([\p{L}\d][\p{L}\d .'-]*?)\s+(?:\((?:IMO\s*)?(\d{7})\)|IMO\s*:?\s*(\d{7}))$/iu);
-  if (!match || !/\p{L}/u.test(match[1]) || /\d{7}|\bIMO\b|-$/.test(match[1].toUpperCase())) return;
-  return { vessel: vesselKey(match[1]), imo: match[2] ?? match[3] };
-}
-
 export function batchFields(row: BatchDraft, changes: Partial<BatchDraft['reviewed']>): BatchDraft {
   const reviewed = { ...row.reviewed, ...changes };
   if (changes.imo === undefined && vesselKey(reviewed.vessel) !== vesselKey(row.reviewed.vessel)) reviewed.imo = '';

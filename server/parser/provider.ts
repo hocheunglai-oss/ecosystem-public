@@ -1,5 +1,5 @@
 import { ApiError } from '../auth/validation.ts';
-import { aiParserFieldKeys, emptyParserFields, imoSourceDomains, isAiParserField, isParserFields, PARSER_VERSION, publicImoSource, type ParserFields, type ParserFixResult, type ParserSuggestion } from '../../shared/parserService.ts';
+import { lookupName, aiParserFieldKeys, emptyParserFields, imoSourceDomains, isAiParserField, isParserFields, PARSER_VERSION, publicImoSource, type ParserFields, type ParserFixResult, type ParserSuggestion } from '../../shared/parserService.ts';
 import { normalizeSuggestedPort, parseEnquiry } from '../../src/lib/parser.ts';
 import { hasEnquiryImo } from '../../shared/commercialEnquiries.ts';
 import { parseProductQuantity } from '../../shared/productQuantity.ts';
@@ -129,7 +129,7 @@ export function createParserProvider(environment = process.env, fetcher: typeof 
     async lookupImo(vessel) {
       // Only a public vessel name goes to search. Never attach the enquiry, port, ETA or contact details.
       const name = vessel.trim().replace(/ +/g, ' ');
-      if (!/^[A-Z0-9][A-Z0-9 .()'-]{2,99}$/i.test(name) || !/[A-Z]/i.test(name)) return null;
+      if (!lookupName(name.toUpperCase())) return null;
       try {
         const { output, text, annotations } = await complete({
           max_output_tokens: 500,
@@ -167,6 +167,15 @@ export function createParserProvider(environment = process.env, fetcher: typeof 
   };
 }
 export async function produceSuggestions(provider: ParserProvider, input: { requestId: string; rawText: string; sourceRevision: string; sourceHash: string; current: ParserFields; dataMode?: 'live' | 'test' }): Promise<ParserFixResult> {
+  // The batch client already has a vessel name. Keep normal AI FIX and its receipt contract intact.
+  const name = input.current.vessel;
+  if (input.dataMode === 'live' && lookupName(name) && input.rawText === 'Vessel: ' + name &&
+      Object.entries(input.current).every(([field, value]) => field === 'vessel' || value === '')) {
+    const match = await provider.lookupImo?.(name);
+    return { requestId: input.requestId, sourceHash: input.sourceHash, sourceRevision: input.sourceRevision,
+      parserVersion: PARSER_VERSION, model: provider.model, warnings: [],
+      suggestions: match ? [{ field: 'imo', ...match, vessel: name }] : [] };
+  }
   const extraction = validateExtraction(await provider.extract(input.rawText), input.rawText);
   // Re-run the existing parser on explicit extracted fields. No buyer/port IDs are
   // assigned here; directory matching remains in the reviewed browser workflow.

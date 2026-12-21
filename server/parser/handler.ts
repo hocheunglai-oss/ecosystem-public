@@ -1,7 +1,7 @@
 import type { AuthConfig } from '../auth/config.ts';
 import type { AdministrationGateway } from '../admin/handler.ts';
 import { ApiError } from '../auth/validation.ts';
-import { fixInput, reportInput, reportQuery, reviewIdentity, reviewInput } from './validation.ts';
+import { vesselNames, fixInput, reportInput, reportQuery, reviewIdentity, reviewInput } from './validation.ts';
 import { ParserProviderError, produceSuggestions, type ParserProvider } from './provider.ts';
 import { produceReview, type ParserReviewProvider } from './review-provider.ts';
 import { replayParserCase, isParserReplaySnapshot } from '../../shared/parserReplay.ts';
@@ -73,6 +73,9 @@ export async function handleParser(request: Request, config: AuthConfig, gateway
         if (completed.state !== 'complete' || !completed.result) throw new Error();
         return respond(completed.result);
       } catch { return respond({ message: 'Review outcome is unconfirmed. Retry the same request.', operationState: 'pending' },503); }
+    }
+    if (url.pathname === '/api/parser/vessels' && request.method === 'POST') {
+      return respond(await gateway.authenticatedRpc('eco_lookup_vessels', { p_names: vesselNames(body) }));
     }
     if (url.pathname !== '/api/parser/fix' || request.method !== 'POST') return respond({ message: 'Not found.' }, 404);
     const input = fixInput(body);

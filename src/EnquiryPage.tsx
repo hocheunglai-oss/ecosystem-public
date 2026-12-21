@@ -1,3 +1,5 @@
+import { useImoHandoff } from './useImoHandoff';
+import type { vesselSnippet } from './lib/vesselSnippet';
 import { useTimeZone } from './displayPreferences';
 import { deliveryLabel, hasEnquiryImo } from '../shared/commercialEnquiries';
 import { ReleaseNotice, useBuyerCreditAvailable } from './ReleaseGate';
@@ -814,6 +816,19 @@ function Composer({
   const fingerprint = JSON.stringify([raw, currentSnapshot, draft.preview, rmk, viscosity, dataMode, generation]);
   if (revision.current.value !== fingerprint) revision.current = { value: fingerprint, id: crypto.randomUUID() };
   const sourceRevision = revision.current.id;
+  const [correction, setCorrection] = useState<{ version: string; pair: NonNullable<ReturnType<typeof vesselSnippet>> }>();
+  const checkVersion = editable && !aiBusy && !pending && dataMode === 'live' && tab === 'Enquiry'
+    ? JSON.stringify([actor.id, sourceRevision, draft.editVersion, fields.vessel, fields.imo]) : undefined;
+  const openImo = useImoHandoff(() => checkVersion, (_, pair) => {
+    if (!pair || !checkVersion) { notify('Check vessel and IMO'); return; }
+    setCorrection({ version: checkVersion, pair });
+  });
+  const proposed = correction && checkVersion === correction.version ? correction.pair : undefined;
+  function confirmCorrection(pair: NonNullable<typeof proposed>) {
+    editDraft(current => ({ ...current, fields: { ...current.fields, ...pair }, preview: null, imoSuggestion: undefined,
+      manualFields: [...new Set<ParserField>([...(current.manualFields ?? []), 'imo', 'vessel'])] }));
+    setCorrection(undefined);
+  }
   const products = useMemo(() => productsFromFields(fields), [fields]);
   const validAmounts = products.every(product => (parseProductQuantity(product.quantityText)?.max ?? Infinity) <= 1_000_000);
   const peers = dataMode === 'test' ? activeAccountTraders(state, fields.buyerId, actor.id, savedId) : [];
@@ -847,7 +862,7 @@ function Composer({
       state.ports,
     ).matches;
   const complete = Boolean(
-    editable &&
+    editable && !proposed &&
       !pending &&
       !saveBusy &&
       !saveError &&
@@ -1354,9 +1369,15 @@ function Composer({
                       onChange={(event) => update("imo", event.target.value)}
                     />
                   </Field>
-                  {hasImoLookup && !pending ? <a className="button secondary" href={`https://www.google.com/search?q=${encodeURIComponent(imoLookupQuery)}`} target="_blank" rel="noopener noreferrer">CHECK IMO<ArrowUpRight size={15} aria-hidden="true" /></a> : <button className="button secondary" type="button" disabled>CHECK IMO<ArrowUpRight size={15} aria-hidden="true" /></button>}
+                  {hasImoLookup && !pending ? <a className="button secondary" onClick={event => openImo(event, 'single')} href={`https://www.google.com/search?q=${encodeURIComponent(imoLookupQuery)}`} target="_blank" rel="noopener noreferrer">CHECK IMO<ArrowUpRight size={15} aria-hidden="true" /></a> : <button className="button secondary" type="button" disabled>CHECK IMO<ArrowUpRight size={15} aria-hidden="true" /></button>}
                 </div>
-                {imoSuggestion && editable && <div className="enquiry-imo-review" role="status">
+                {proposed && <div className="enquiry-imo-review" role="status">
+                  <strong>Please double-check</strong>
+                  <span>{fields.vessel || '—'} ({fields.imo || '—'}) → {proposed.vessel} ({proposed.imo})</span>
+                  <button type="button" className="ui-button ui-button--secondary" onClick={() => confirmCorrection(proposed)}>Confirm</button>
+                  <button type="button" className="ui-button" onClick={() => setCorrection(undefined)}>Dismiss</button>
+                </div>}
+                {!proposed && imoSuggestion && editable && <div className="enquiry-imo-review" role="status">
                   <span>PLEASE DOUBLE-CHECK IMO {imoSuggestion.value}.</span>
                   {imoSource && <a href={imoSource} target="_blank" rel="noopener noreferrer">SOURCE<ArrowUpRight size={14} aria-hidden="true" /></a>}
                   <button type="button" className="ui-button ui-button--secondary" disabled={pending || aiBusy}

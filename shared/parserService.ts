@@ -11,6 +11,9 @@ export const parserFieldLabels: Record<ParserField, string> = { vessel: 'VESSEL'
 export type ParserScope = { dataMode: 'live' | 'test'; generation?: string };
 export interface ParserFixInput extends ParserScope { requestId: string; rawText: string; sourceRevision: string; parserVersion: string; current: ParserFields }
 export interface ParserSuggestion { field: ParserField; value: string; evidence: string; vessel?: string; sourceUrl?: string }
+export const mrvUrl = 'https://mrv.emsa.europa.eu/#public/emission-report';
+export const lookupName = (name: string) => /^[A-Z0-9][A-Z0-9 .()'-]{2,99}$/.test(name) && /[A-Z]/.test(name);
+export interface VesselReference { vessel: string; value: string; url: string; edition: string | null }
 export const imoSourceDomains = ['imo.org', 'vesselfinder.com', 'marinetraffic.com', 'equasis.org', 'classnk.or.jp', 'krs.co.kr'];
 export function publicImoSource(value?: string): string {
   if (!value || value.length > 500) return '';

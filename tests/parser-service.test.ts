@@ -231,3 +231,37 @@ test('AI cannot remove CBM warnings or reintroduce compact or split-line non-MT 
     assert.match(warnings[0], /^WARNING: CBM spotted\..*non-MT quantity unit/, product);
   }
 });
+
+test('live directory checks are bounded, authenticated and independent of AI quota', async () => {
+  const f = fixture(), ask = (body: unknown, actor = f) => handleParser(request('vessels', body),config,actor.gateway,actor.services);
+  const valid = {dataMode:'live',names:['SHIP ONE','SHIP ONE','SHIP TWO']};
+  assert.equal((await ask(valid,fixture(null))).status,401);
+  for (const bad of [{...valid,dataMode:'test'}, {...valid,names:['']}, {...valid,other:true}, {...valid,names:Array(61).fill('SHIP ONE')}]) {
+    assert.equal((await ask(bad)).status,400);
+  }
+  assert.equal((await ask(valid)).status,200);
+  assert.deepEqual(f.calls,[{name:'eco_lookup_vessels',args:{p_names:['SHIP ONE','SHIP TWO']}}]);
+  assert.equal(f.providerCalls(),0);
+});
+
+test('a live vessel-only miss uses a single direct source search with no extraction', async () => {
+  const calls: string[]=[];
+  const provider = {model:'fixture', extract: async () => {calls.push('extract');return extraction;},
+    lookupImo: async (name:string) => {calls.push(name); return {value:'9310226',sourceUrl:'https://www.vesselfinder.com/vessels/details/9310226',evidence:'Source'};}};
+  const bare = fixInput({...input,rawText:'Vessel: ALPHA',current:{...emptyParserFields(),vessel:'ALPHA'}});
+  const result=await produceSuggestions(provider,bare);
+  assert.deepEqual(calls,['ALPHA']);
+  assert.equal(result.suggestions[0].vessel,'ALPHA');
+  await produceSuggestions(provider,{...bare,dataMode:'test'});
+  assert.deepEqual(calls,['ALPHA','extract']);
+});
+
+test('search throttling is retryable rather than a remembered negative match', async () => {
+  const f=fixture();
+  f.services.provider=()=>createParserProvider({OPENAI_API_KEY:'fixture',OPENAI_PARSER_MODEL:'fixture'},
+    async ()=>new Response('',{status:429}));
+  const result=await handleParser(request('fix',{...input,rawText:'Vessel: ALPHA',current:{...emptyParserFields(),vessel:'ALPHA'}}),config,f.gateway,f.services);
+  assert.equal(result.status,429);
+  assert.equal(result.headers.get('retry-after'),'60');
+  assert.equal(f.finishes.length,1);
+});

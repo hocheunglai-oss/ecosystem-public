@@ -1,12 +1,12 @@
 import { ApiError } from '../auth/validation.ts';
-import { aiParserFieldKeys, emptyParserFields, imoSourceDomains, isAiParserField, isParserFields, PARSER_VERSION, publicImoSource, type ParserFields, type ParserFixResult, type ParserSuggestion } from '../../shared/parserService.ts';
+import { lookupName, aiParserFieldKeys, emptyParserFields, imoSourceDomains, isAiParserField, isParserFields, PARSER_VERSION, publicImoSource, type ParserFields, type ParserFixResult, type ParserSuggestion } from '../../shared/parserService.ts';
 import { normalizeSuggestedPort, parseEnquiry } from '../../src/lib/parser.ts';
 import { hasEnquiryImo } from '../../shared/commercialEnquiries.ts';
 import { parseProductQuantity } from '../../shared/productQuantity.ts';
 export interface ParserProvider {
   model: string;
   extract(rawText: string): Promise<{ fields: ParserFields; evidence: ParserFields; warnings: string[] }>;
-  lookupImo?(vessel: string): Promise<Pick<ParserSuggestion, 'value' | 'evidence' | 'sourceUrl'> | null>;
+  lookupImo?(vessel: string, direct?: boolean): Promise<Pick<ParserSuggestion, 'value' | 'evidence' | 'sourceUrl'> | null>;
 }
 export class ParserProviderError extends Error { constructor(public readonly code: string) { super('AI suggestions are unavailable. Your enquiry is unchanged.'); } }
 export const parserOutputSchema = { type: 'object', properties: { suggestions: { type: 'array', items: {
@@ -126,10 +126,10 @@ export function createParserProvider(environment = process.env, fetcher: typeof 
       try { return decodeSuggestions(JSON.parse(text), rawText); }
       catch (error) { if (error instanceof ParserProviderError) throw error; throw new ParserProviderError('invalid_output'); }
     },
-    async lookupImo(vessel) {
+    async lookupImo(vessel, direct = false) {
       // Only a public vessel name goes to search. Never attach the enquiry, port, ETA or contact details.
       const name = vessel.trim().replace(/ +/g, ' ');
-      if (!/^[A-Z0-9][A-Z0-9 .()'-]{2,99}$/i.test(name) || !/[A-Z]/i.test(name)) return null;
+      if (!lookupName(name.toUpperCase())) return null;
       try {
         const { output, text, annotations } = await complete({
           max_output_tokens: 500,
@@ -162,11 +162,24 @@ export function createParserProvider(environment = process.env, fetcher: typeof 
         if (citedNumbers.size !== 1 || !citedNumbers.has(value)) return null;
         const citation = matches.find(source => source.sourceText.includes(value));
         return citation ? { value, evidence: citation.title || citation.url, sourceUrl: citation.url } : null;
-      } catch { return null; }
+      } catch (error) {
+        // A failed search is retryable. Optional enrichment must not discard a successful AI FIX.
+        if (direct) throw error;
+        return null;
+      }
     },
   };
 }
 export async function produceSuggestions(provider: ParserProvider, input: { requestId: string; rawText: string; sourceRevision: string; sourceHash: string; current: ParserFields; dataMode?: 'live' | 'test' }): Promise<ParserFixResult> {
+  // The batch client already has a vessel name. Keep normal AI FIX and its receipt contract intact.
+  const name = input.current.vessel;
+  if (input.dataMode === 'live' && lookupName(name) && input.rawText === 'Vessel: ' + name &&
+      Object.entries(input.current).every(([field, value]) => field === 'vessel' || value === '')) {
+    const match = await provider.lookupImo?.(name, true);
+    return { requestId: input.requestId, sourceHash: input.sourceHash, sourceRevision: input.sourceRevision,
+      parserVersion: PARSER_VERSION, model: provider.model, warnings: [],
+      suggestions: match ? [{ field: 'imo', ...match, vessel: name }] : [] };
+  }
   const extraction = validateExtraction(await provider.extract(input.rawText), input.rawText);
   // Re-run the existing parser on explicit extracted fields. No buyer/port IDs are
   // assigned here; directory matching remains in the reviewed browser workflow.

@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Send to Ecosystem",
+  "description": "Return a selected vessel name and IMO from Google Search to the ECO enquiry you opened it from, for confirmation.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "106",
+  "permissions": ["contextMenus", "storage"],
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [{
+    "matches": ["https://eco.fcuno.com/*"],
+    "js": ["eco.js"],
+    "run_at": "document_start"
+  }]
+}

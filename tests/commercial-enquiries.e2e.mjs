@@ -245,6 +245,21 @@ async function exercisePagedReports(page, shot) {
     await page.unroute(routePattern,routePages);
   }
 }
+async function beginSearch(link) {
+  await link.evaluate(el => document.addEventListener('eco-imo-open', event => {
+    el.dataset.imo = event.detail;
+    event.preventDefault();
+  }, {once:true}));
+  await link.click();
+  const {ticket,url}=JSON.parse(await link.getAttribute('data-imo'));
+  assert.equal(new URL(url).origin,'https://www.google.com');
+  return ticket;
+}
+async function returnResult(page,ticket,text='Vessel MSC NICOLE X (IMO 9214898, MMSI 636022661)') {
+  return page.evaluate(detail => !document.dispatchEvent(new CustomEvent('eco-imo-result',
+    {cancelable:true,detail:JSON.stringify(detail)})),{ticket,text});
+}
+
 async function exerciseBatch(page, shot) {
   const batchId='70000000-0000-4000-8000-000000000003';
   const rows=['SAMPLE RIVER','SAMPLE LAKE','SAMPLE RIVER'].map((vessel,i)=>({
@@ -277,6 +292,14 @@ async function exerciseBatch(page, shot) {
     }
     sent=body;
     return route.fulfill({json:{requestId:sent.requestId,ids:sent.items.map(row=>row.id)}});
+  });
+  let reads=0;
+  await page.route('**/api/parser/vessels',route=>{
+    reads++;
+    const body=route.request().postDataJSON();
+    assert.deepEqual(body,{dataMode:'live',names:reads===1?['SAMPLE RIVER','SAMPLE LAKE']:['SAMPLE BAY']});
+    return route.fulfill({json:reads===1?[{vessel:'SAMPLE RIVER',value:'9310226',edition:'2025 v1',
+      url:'https://mrv.emsa.europa.eu/#public/emission-report'}]:[]});
   });
   await page.route('**/api/parser/fix',route=>{
     const input=route.request().postDataJSON();lookups++;
@@ -321,7 +344,8 @@ async function exerciseBatch(page, shot) {
   await modal.getByText('BULK IMO LOOKUP').click();
   const confirm=modal.getByRole('button',{name:'CONFIRM 9310226'});
   await expect(confirm).toHaveCount(2);
-  assert.equal(lookups,2);
+  assert.equal(reads,1);
+  assert.equal(lookups,1);
   const vessel=modal.getByLabel('Vessel 2',{exact:true});
   const unmatched=modal.getByText('No verified match');
   await expect(unmatched).toBeVisible();
@@ -331,16 +355,30 @@ async function exerciseBatch(page, shot) {
   await expect(confirm).toHaveCount(2);
   await expect(unmatched).toBeVisible();
   await expect(inputs.first()).toHaveValue('');
-  assert.equal(lookups,2);
+  assert.equal(reads,1);
+  assert.equal(lookups,1);
   await shot('batch-correction');
+  await expect(modal.getByText(/EU MRV 2025/)).toHaveCount(2);
+  const check=modal.getByRole('link',{name:'Check IMO for SAMPLE LAKE'});
+  const ticket=await beginSearch(check);
+  assert.equal(await returnResult(page,crypto.randomUUID()),false);
+  assert.equal(await returnResult(page,ticket),true);
+  assert.equal(await returnResult(page,ticket),false);
+  await expect(vessel).toHaveValue('SAMPLE LAKE');
+  await expect(inputs.nth(1)).toHaveValue('');
+  await expect(modal.getByRole('button',{name:/Confirm MSC NICOLE X/i})).toBeVisible();
+  await modal.getByRole('button',{name:'Dismiss suggestion'}).click();
+  const stale=await beginSearch(check);
   await unmatched.click();
   await expect(vessel).toBeFocused();
   await inputs.nth(1).fill('1111111');
+  assert.equal(await returnResult(page,stale),false);
   await vessel.fill('SAMPLE BAY');
   await expect(inputs.nth(1)).toHaveValue('');
   await modal.getByRole('button',{name:'Look up IMO for SAMPLE BAY'}).click();
   await expect(confirm).toHaveCount(3);
-  assert.equal(lookups,3);
+  assert.equal(reads,2);
+  assert.equal(lookups,2);
   await expect(inputs.nth(1)).toHaveValue('');
   await vessel.fill('SAMPLE LAKE');
   await expect(confirm).toHaveCount(2);
@@ -429,6 +467,20 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(rawInput).toHaveValue(raw);await expect(rawInput).toBeEditable();
       await page.evaluate(() => document.fonts.ready);
       await checkEnquiryTabs(dialog);
+      if ([320,390,1440].includes(width)) {
+        const before=await dialog.getByLabel('Vessel',{exact:true}).inputValue();
+        const check=dialog.getByRole('link',{name:'CHECK IMO',exact:true});
+        const ticket=await beginSearch(check);
+        assert.equal(await returnResult(page,ticket),true);
+        const proposal=dialog.locator('.enquiry-imo-review');
+        await expect(proposal).toContainText('MSC NICOLE X (9214898)');
+        await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue(before);
+        await proposal.scrollIntoViewIfNeeded();
+        await shot('single-check');
+        await proposal.getByRole('button',{name:'Dismiss'}).click();
+        await expect(proposal).toHaveCount(0);
+        await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue(before);
+      }
       await expect(rawInput).toHaveValue(raw);
       await expect(dialog.getByLabel('ETA',{exact:true})).toHaveValue('25 OCT');
       await expect(dialog.getByRole('textbox',{name:'Remarks',exact:true})).toHaveValue('');

@@ -1,4 +1,4 @@
-import type { ParserFixInput, ParserFixResult, ParserReportInput, ParserReportPage, ParserReportDetail, ParserReviewAnalysis, ParserReviewInput, ParserReviewIdentity, ParserScope } from '../../shared/parserService';
+import type { VesselReference, ParserFixInput, ParserFixResult, ParserReportInput, ParserReportPage, ParserReportDetail, ParserReviewAnalysis, ParserReviewInput, ParserReviewIdentity, ParserScope } from '../../shared/parserService';
 import { assertSessionAvailable } from './sessionGuard';
 async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   if (body !== undefined) assertSessionAvailable();
@@ -8,6 +8,7 @@ async function request<T>(path: string, body?: unknown, signal?: AbortSignal): P
   return data as T;
 }
 export const parserApi = {
+  vessels: (names: string[], signal: AbortSignal) => request<VesselReference[]>('vessels', { dataMode: 'live', names }, signal),
   fix: (input: ParserFixInput, signal?: AbortSignal) => request<ParserFixResult>('fix', input, signal),
   report: (input: ParserReportInput, signal?: AbortSignal) => request<{ id: string; createdAt: string }>('reports', input, signal),
   reportDetail: (id: string, scope: ParserScope, signal?: AbortSignal) => { const query = new URLSearchParams({ id, dataMode: scope.dataMode, ...(scope.generation ? { generation: scope.generation } : {}) }); return request<ParserReportDetail>(`reports?${query}`, undefined, signal); },

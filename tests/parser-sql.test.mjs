@@ -53,6 +53,32 @@ test('parser workspace SQL against isolated native PostgreSQL 17', async t => {
     assert.equal(await query('select count(*) from eco_private.owner_capabilities'),'0','A fresh installation never grants owner capabilities implicitly.');
     await query("insert into eco_private.offices values('hk','Hong Kong'),('sg','Singapore') on conflict do nothing");
 
+    await t.test('only fresh, unambiguous, sourced public identities survive a batch lookup', async () => {
+      await seed();
+      const find = async (...names) => JSON.parse(await as(2,`select public.eco_lookup_vessels(array[${names.map(lit)}]::text[])`));
+      const url='https://www.vesselfinder.com/vessels/details/9310226';
+      const record = async (vessel, value, sourceUrl=url, extra={}) => {
+        const input=ai(extra);
+        await call(0,'eco_begin_parser_ai',input);
+        await finish(0,input.requestId,{suggestions:[{field:'imo',value,vessel,sourceUrl}]});
+      };
+      await assert.rejects(query('set role authenticated;select * from eco_private.vessel_directory'),/permission denied/);
+      await assert.rejects(as(1,"select eco_private.remember_imo('{}',now())"),/permission denied/);
+      await assert.rejects(query("set role anon;select public.eco_lookup_vessels(array['SHIP ONE'])"),/permission denied/);
+      await assert.rejects(find(...Array(61).fill('SHIP ONE')),/Invalid vessel names/);
+      await record('Ship One','9310226');
+      await record('SHIP TWO','9310227');
+      await record('SHIP THREE','9214898','https://invalid.test/details');
+      await record('SHIP FOUR','9214898',url,{dataMode:'test',generation:await generation()});
+      assert.deepEqual(await find('SHIP ONE','SHIP TWO','SHIP THREE','SHIP FOUR'),[{vessel:'SHIP ONE',value:'9310226',url,edition:null}]);
+      await record('SHIP ONE','9214898');
+      assert.deepEqual(await find('SHIP ONE'),[]);
+      await query("update eco_private.vessel_directory set checked_at=now()-interval '91 days' where imo='9214898'");
+      assert.equal((await find('SHIP ONE')).length,1);
+      await record('SHIP NEW','9310226');
+      assert.deepEqual(await find('SHIP ONE','SHIP NEW'),[]);
+      await query("truncate eco_private.vessel_directory");
+    });
     await t.test('private tables, helpers, completion and purge are unavailable to browser roles', async () => {
       await seed();
       for (const table of ['owner_capabilities','test_workspace_policy','parser_ai_requests','parser_reports']) {

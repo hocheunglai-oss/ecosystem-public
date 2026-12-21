@@ -15,9 +15,9 @@ const version = 'versions/historical-20261130-v1';
 const owner = '10000000-0000-4000-8000-000000000001';
 const draft = `drafts/${version}/${owner}/000000000001.json`;
 
-test('all sixteen current payload shapes and every safe historical version use exact published MIME rules', () => {
+test('all current payload shapes and every safe historical version use exact published MIME rules', () => {
   assert.equal(ecoPlatformBriefBucket, configuredPlatformBriefBucket, 'legacy and private backup bucket identities must remain compatible');
-  assert.equal(platformBriefAssetNames.length, 16);
+  assert.equal(platformBriefAssetNames.length, 19);
   for (const name of platformBriefAssetNames) {
     const path = `${version}/${name}`, contentType = platformBriefContentType(name);
     assert.ok(contentType); assert.equal(classifyEcoPrivateBriefObject(ecoPlatformBriefBucket, path, 1, contentType), 'published', name);

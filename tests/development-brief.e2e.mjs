@@ -117,6 +117,36 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       const firstInstance = await instance();
       if (packetRoot) {
         await expect(frame.locator('[contenteditable=true],textarea,#edit-button,#draft-controls')).toHaveCount(0);
+        const choices = frame.getByRole('navigation').getByRole('button');
+        await expect(choices).toHaveCount(2);
+        await expect(choices.first()).toHaveAttribute('aria-current', 'true');
+        const articles = frame.locator('main > article');
+        await expect(articles.first()).toBeVisible();
+        await expect(articles.last()).toBeHidden();
+        for (const i of [0, 1]) {
+          const date = i === 0 ? '2026-12-23' : '2026-12-17';
+          await expect(choices.nth(i).locator('time')).toHaveAttribute('datetime', date);
+          await expect(articles.nth(i).locator('header time')).toHaveAttribute('datetime', date);
+        }
+        const pictures = articles.first().locator('.screenshot-link');
+        await expect(pictures).toHaveCount(3);
+        await expect(articles.first().locator('a[download]')).toHaveCount(3);
+        await shot('latest');
+        for (const picture of await pictures.all()) {
+          await picture.click();
+          const image = frame.locator('#image-dialog-image');
+          await expect(image).toBeVisible();
+          await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBe(3200);
+          await expect(image).toHaveAttribute('src', await picture.evaluate(link => link.href));
+          await frame.locator('#image-dialog-close').press('Escape');
+          await expect(frame.locator('#image-dialog')).toBeHidden();
+          await expect(picture).toBeFocused();
+        }
+        assert.ok(await reader.evaluate(n => n.ownerDocument.documentElement.scrollWidth <= n.ownerDocument.documentElement.clientWidth + 1));
+        await choices.last().click();
+        await expect(choices.last()).toHaveAttribute('aria-current', 'true');
+        await expect(articles.first()).toBeHidden();
+        await expect(articles.last()).toBeVisible();
         await frame.locator('.screenshot-link[href*="ports-suppliers"]').click();
         await expect.poll(() => frame.locator('#image-dialog-image').evaluate(img => img.naturalWidth)).toBe(2265);
         await shot('suppliers');
@@ -133,6 +163,8 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
         });
         assert.equal(images.length, 7);
         assert.ok(images.every(([, , valid]) => valid), 'All seven images match declared dimensions');
+        await frame.getByRole('navigation').getByRole('button').first().click();
+        await expect(frame.locator('main > article').first()).toBeVisible();
       }
       await dialog.getByRole('button', { name: 'Shrink window', exact: true }).click();
       assert.equal(await instance(), firstInstance, 'Retain the loaded reader');

@@ -23,22 +23,22 @@ export function platformBriefContentType(name: string): string | null {
 
 // Immutable files are stored privately; each authenticated response verifies these pins.
 export const platformBriefManifest = Object.freeze({
-  prefix: 'versions/20261202-ebfa09086038b6ec1a6c',
+  prefix: 'versions/20261223-1eae74287122ed9d9dc7',
   assets: Object.freeze({
   "index.html": {
     "contentType": "text/html",
-    "size": 13116,
-    "sha256": "13344e9e3c837a0a85a7202fc5941578538a3d3f68b725f6d6a7eeef705d3352"
+    "size": 17585,
+    "sha256": "353304de1e5496b143382d18ae83f43315bca5973ae01b4d31f45e600150d15c"
   },
   "brief.css": {
     "contentType": "text/css",
-    "size": 37701,
-    "sha256": "cecdd71bbfab94fbc78c8d504e04bcdb890553bf5647de5315fdba857607bf68"
+    "size": 40091,
+    "sha256": "d275f3f5e232688371c03b3ce73c27490720b4be923d3ab2f0f3811c346bee9c"
   },
   "brief.js": {
     "contentType": "application/javascript",
-    "size": 3654,
-    "sha256": "7f90da93e982ae910a9f8f3ea2f2c285fa8f2d3bc7a602b5a34a0964b51d43fa"
+    "size": 4142,
+    "sha256": "98abaf7095312efa2d6b56a5adbd16c0cee5708ee1f2ab25a996fff6de765436"
   },
   "assets/home.png": {
     "contentType": "image/png",
@@ -104,6 +104,21 @@ export const platformBriefManifest = Object.freeze({
     "contentType": "image/png",
     "size": 141354,
     "sha256": "2b424eecaf9c3c04c9bded9349d569e956404959482e14843cf2c77e6c01420c"
+  },
+  "assets/access-overview.png": {
+    "contentType": "image/png",
+    "size": 323452,
+    "sha256": "f20e75b20b4e59ca36ab0a5ec4bfcb9ff87f12b9b6b8b959c646c55b8b24aa52"
+  },
+  "assets/enquiry-routes.png": {
+    "contentType": "image/png",
+    "size": 354953,
+    "sha256": "002612637a3da7120069d46d61f4ecda99064d17ae1fc8b8e5c95e93ce3b2723"
+  },
+  "assets/credit-example.png": {
+    "contentType": "image/png",
+    "size": 290074,
+    "sha256": "d75ad832e4e684919765ba476b00bdf8703e91310bf3e31a52686a79062a8121"
   }
 }),
 }) satisfies PlatformBriefManifest;

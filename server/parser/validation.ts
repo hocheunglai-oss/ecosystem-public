@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ApiError } from '../auth/validation.ts';
-import { isParserFields, PARSER_TEXT_LIMIT, PARSER_VERSION, type ParserFixInput, type ParserReportInput, type ParserScope, type ParserSnapshot, type ParserReviewInput, type ParserReviewIdentity } from '../../shared/parserService.ts';
+import { lookupName, isParserFields, PARSER_TEXT_LIMIT, PARSER_VERSION, type ParserFixInput, type ParserReportInput, type ParserScope, type ParserSnapshot, type ParserReviewInput, type ParserReviewIdentity } from '../../shared/parserService.ts';
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function fail(): never { throw new ApiError(400, 'Invalid parser request.'); }
 function object(value: unknown, allowed: string[]): Record<string, unknown> { if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !allowed.includes(key))) return fail(); return value as Record<string, unknown>; }
@@ -16,6 +16,12 @@ const commonKeys = ['requestId', 'rawText', 'sourceRevision', 'parserVersion', '
 function common(value: Record<string, unknown>) {
   if (value.parserVersion !== PARSER_VERSION) throw new ApiError(409, 'Refresh ECO before using the parser.');
   return { requestId: uuid(value.requestId), rawText: text(value.rawText, PARSER_TEXT_LIMIT), sourceRevision: text(value.sourceRevision, 128), parserVersion: PARSER_VERSION, ...scope(value) };
+}
+export function vesselNames(value: unknown): string[] {
+  const data = object(value, ['dataMode', 'names']);
+  if (data.dataMode !== 'live' || !Array.isArray(data.names) || !data.names.length || data.names.length > 60 ||
+      data.names.some(name => typeof name !== 'string' || !lookupName(name))) return fail();
+  return [...new Set<string>(data.names)];
 }
 export function fixInput(value: unknown): ParserFixInput & { sourceHash: string } {
   const input = object(value, [...commonKeys, 'current']);

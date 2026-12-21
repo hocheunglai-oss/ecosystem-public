@@ -1,7 +1,7 @@
 import type { AuthConfig } from '../auth/config.ts';
 import type { AdministrationGateway } from '../admin/handler.ts';
 import { ApiError } from '../auth/validation.ts';
-import { fixInput, reportInput, reportQuery, reviewIdentity, reviewInput } from './validation.ts';
+import { vesselNames, fixInput, reportInput, reportQuery, reviewIdentity, reviewInput } from './validation.ts';
 import { ParserProviderError, produceSuggestions, type ParserProvider } from './provider.ts';
 import { produceReview, type ParserReviewProvider } from './review-provider.ts';
 import { replayParserCase, isParserReplaySnapshot } from '../../shared/parserReplay.ts';
@@ -74,6 +74,9 @@ export async function handleParser(request: Request, config: AuthConfig, gateway
         return respond(completed.result);
       } catch { return respond({ message: 'Review outcome is unconfirmed. Retry the same request.', operationState: 'pending' },503); }
     }
+    if (url.pathname === '/api/parser/vessels' && request.method === 'POST') {
+      return respond(await gateway.authenticatedRpc('eco_lookup_vessels', { p_names: vesselNames(body) }));
+    }
     if (url.pathname !== '/api/parser/fix' || request.method !== 'POST') return respond({ message: 'Not found.' }, 404);
     const input = fixInput(body);
     const receipt = await gateway.authenticatedRpc<ParserReceipt>('eco_begin_parser_ai', { p_input: input });
@@ -86,7 +89,7 @@ export async function handleParser(request: Request, config: AuthConfig, gateway
     catch (error) {
       const code = error instanceof ParserProviderError ? error.code.toUpperCase() : error instanceof ApiError ? 'CONFIGURATION_UNAVAILABLE' : 'PROVIDER_FAILED';
       try { await services.finish(actor.id, input.requestId, null, code); } catch { return respond({ message: 'AI FIX outcome is unconfirmed. Retry the same request.', operationState: 'pending' }, 503); }
-      return respond({ message: 'AI suggestions are unavailable. Your enquiry is unchanged.', operationState: 'failed' }, 503);
+      return respond({ message: 'AI suggestions are unavailable. Your enquiry is unchanged.', operationState: 'failed' }, code === 'PROVIDER_RATE_LIMIT' ? 429 : 503);
     }
     try {
       const completed = await services.finish(actor.id, input.requestId, result, null);

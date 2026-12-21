@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Pencil, Send, Sparkles, X } from 'lucide-react';
 import { type CommercialEnquiryMutation, type EmailBatchWrite } from '../shared/commercialEnquiries';
 import { combinedSingaporeMessage, formatSingaporeMessage } from '../shared/singaporeMessage';
-import { batchDraft, batchFields, batchProblem, outbound, suggestImo, vesselAndImo, vesselKey, type BatchDraft, type BatchLookups } from './lib/emailBatch';
+import { directoryImos, batchDraft, batchFields, batchProblem, outbound, suggestImo, vesselAndImo, vesselKey, type BatchDraft, type BatchLookups } from './lib/emailBatch';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 import { vesselSnippet } from './lib/vesselSnippet';
 import { useDemo } from './store';
 import { Modal } from './ui';
+import { useImoHandoff } from './useImoHandoff';
 import { useSubmission } from './FixtureDialogs';
 
 export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete }: {
@@ -42,9 +43,17 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
   const issues = rows.map(batchProblem);
   const incomplete = issues.filter(Boolean).length;
   const locked = busy || rows.length < 2;
+  const openImo = useImoHandoff(id => {
+    const row = rows.find(item => item.id === id);
+    return !locked && !discard && row ? JSON.stringify([actor.id, batchId, row.expectedRevision, row.reviewed.vessel, row.reviewed.imo]) : undefined;
+  }, (id, pasted) => {
+    if (!pasted) { setError('Check vessel and IMO'); return; }
+    setRows(current => current.map(row => row.id === id ? { ...row, pasted } : row));
+    setError('');
+  });
   const awaitingConfirmation = rows.some(row => row.pasted);
   const message = incomplete ? '' : combinedSingaporeMessage(rows.map(outbound));
-  const names = [...new Set(rows.filter(row => !row.reviewed.imo.trim() && !row.suggestion)
+  const names = [...new Set(rows.filter(row => !row.reviewed.imo.trim() && !row.suggestion && !row.pasted)
     .map(row => vesselKey(row.reviewed.vessel)).filter(Boolean))];
 
   async function lookup(targets: string[]) {
@@ -52,12 +61,25 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
     setError('');
     const signal = controller.current!.signal;
     let completed = 0;
-    const queue = [...targets];
     const { starts, results } = lookups;
     const cached = results.get(batchId) ?? new Map();
     results.set(batchId, cached);
+    setProgress('0 / ' + targets.length);
+    function show(vessel: string, suggestion?: BatchDraft['suggestion'], lookupError = 'No verified match') {
+      const result = suggestion ? { suggestion, lookupError: '' } : { lookupError };
+      if (lookupError !== 'Lookup unavailable') cached.set(vessel, result);
+      else cached.delete(vessel);
+      setRows(current => current.map(row => vesselKey(row.reviewed.vessel) !== vessel || row.reviewed.imo.trim() || row.pasted
+        ? row : { ...row, ...result }));
+      setProgress(++completed + ' / ' + targets.length);
+    }
+    const hits = await directoryImos(targets, signal).catch(() => new Map<string, NonNullable<BatchDraft['suggestion']>>());
+    if (signal.aborted) return;
+    for (const [vessel, hit] of hits) show(vessel, hit);
+    const queue = targets.filter(name => !hits.has(name));
+    let limited = false;
     async function worker() {
-      while (queue.length && !signal.aborted) {
+      while (queue.length && !signal.aborted && !limited) {
         // Stay within the parser's ten-requests-per-minute allowance.
         while (starts.length && Date.now() - starts[0] >= 61000) starts.shift();
         if (starts.length >= 10) {
@@ -66,19 +88,18 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
         }
         const vessel = queue.shift()!;
         starts.push(Date.now());
-        let lookupError = 'No verified match';
-        const suggestion = await suggestImo(vessel, signal).catch(() => { lookupError = 'Lookup unavailable'; return undefined; });
-        if (signal.aborted) return;
-        const result = suggestion ? { suggestion, lookupError: '' } : { lookupError };
-        if (lookupError !== 'Lookup unavailable') cached.set(vessel, result);
-        else cached.delete(vessel);
-        setRows(current => current.map(row => vesselKey(row.reviewed.vessel) !== vessel || row.reviewed.imo.trim()
-          ? row : { ...row, ...result }));
-        setProgress(++completed + ' / ' + targets.length);
+        try {
+          const suggestion = await suggestImo(vessel, signal);
+          if (!signal.aborted) show(vessel, suggestion);
+        } catch (error) {
+          if (signal.aborted) return;
+          if ((error as { status?: number })?.status === 429) limited = true;
+          show(vessel, undefined, 'Lookup unavailable');
+        }
       }
     }
-    setProgress('0 / ' + targets.length);
-    await Promise.all([worker(), worker()]);
+    await Promise.all(Array.from({ length: Math.min(queue.length, 4) }, worker));
+    if (!signal.aborted && limited) for (const vessel of queue) show(vessel, undefined, 'Lookup unavailable');
     if (!signal.aborted) setProgress('');
   }
   function edit(id: string, changes: { imo: string } | { vessel: string }) {
@@ -121,11 +142,14 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
           {rows.length > 1 && <button type="button" className="button secondary" onClick={() => void lookup(names)} disabled={!names.length || !!progress || busy}>
             <Sparkles size={15} />{progress || 'BULK IMO LOOKUP'}</button>}
         </div>
+        {rows.some(row => row.suggestion || row.pasted) &&
+          <strong className="batch-check" role="status">Please double-check suggested IMOs before confirming.</strong>}
         <div className="email-batch-rows">
           {rows.map((row, index) => {
             const r = row.reviewed;
             const details = (formatSingaporeMessage(outbound(row)) || r.formattedText).split(' / ').slice(1).join(' / ');
-            const url = row.suggestion?.url || 'https://www.google.com/search?q=' + encodeURIComponent(r.vessel + ' vessel IMO ' + r.imo);
+            const sourceLink = !row.suggestion?.edition && row.suggestion?.url;
+            const url = sourceLink || 'https://www.google.com/search?q=' + encodeURIComponent(r.vessel + ' vessel IMO ' + (row.suggestion?.value || r.imo));
             const noMatch = row.lookupError === 'No verified match';
             return <div key={row.id} className="email-batch-line">
               <div className="email-batch-summary">
@@ -145,10 +169,11 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
                   disabled={locked} placeholder="IMO" value={r.imo}
                   onChange={event => edit(row.id, { imo: event.target.value })} />
                 {r.vessel && <a className="icon-button" title="Check IMO" aria-label={'Check IMO for ' + r.vessel}
-                  href={url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /></a>}
+                  onClick={event => !sourceLink && openImo(event, row.id)} href={url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /></a>}
               </div>
               <div className="email-batch-status">
                 {row.pasted ? <>
+                  <span>{r.vessel} ({r.imo || '—'}) →</span>
                   <button className="button secondary" type="button" disabled={busy}
                     onClick={() => edit(row.id, row.pasted!)}>Confirm {row.pasted.vessel} ({row.pasted.imo})</button>
                   <button className="icon-button" type="button" aria-label="Dismiss suggestion" disabled={busy}
@@ -163,6 +188,8 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
                 : <label htmlFor={noMatch ? row.id : undefined} className={issues[index] ? 'batch-warning' : ''}>
                   {row.lookupError || issues[index] || 'Ready'}</label>}
               </div>
+              {!row.pasted && row.suggestion?.edition && <a className="batch-citation" href={row.suggestion.url}
+                target="_blank" rel="noopener noreferrer">European Commission · EMSA · EU MRV {row.suggestion.edition}</a>}
               {r.warnings.filter(w => /^WARNING:|non-MT quantity unit/i.test(w)).map(w => <div className="batch-warning" key={w}>{w}</div>)}
             </div>;
           })}
@@ -170,10 +197,10 @@ export default function EmailBatchDialog({ batchId, lookups, onClose, onComplete
         <div className="email-batch-foot">
           {error ? <span role="alert">{error}</span> : <span role="status">{rows.length === 1 ? 'One enquiry remains. Send it individually.' : incomplete
             ? 'COMPLETE EVERY ENQUIRY FOR BULK SENDING.' : !message ? 'Message too long. Send individually.' : 'All enquiries complete.'}
-            {rows.some(row => row.suggestion) && ' Please double-check suggested IMOs before confirming.'}</span>}
+            </span>}
           {rows.length > 1 && <>
             <button className="button secondary" disabled={busy || !!progress || awaitingConfirmation} onClick={() => void submit(false)}>SAVE DRAFTS</button>
-            <button className="button primary" disabled={!message || busy || !!progress} onClick={() => void submit(true)}>
+            <button className="button primary" disabled={!message || busy || !!progress || awaitingConfirmation} onClick={() => void submit(true)}>
               <Send size={15} />SEND TO SPC ({rows.length})</button>
           </>}
         </div>

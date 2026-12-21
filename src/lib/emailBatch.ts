@@ -1,5 +1,6 @@
 import { hasEnquiryImo, type CommercialEnquiryMutation, type EmailBatchRow } from '../../shared/commercialEnquiries';
-import { PARSER_VERSION, emptyParserFields, publicImoSource } from '../../shared/parserService';
+import { PARSER_VERSION, emptyParserFields, publicImoSource, lookupName, mrvUrl } from '../../shared/parserService';
+import { isValidImo } from '../vendor/fcuno/lib/enquiryWorksheetParser';
 import { parseProductQuantity } from '../../shared/productQuantity';
 import { supplierPortById, supplierPortForLocation } from '../../shared/supplierPorts';
 import { formatSingaporeMessage } from '../../shared/singaporeMessage';
@@ -10,7 +11,7 @@ import { reportingDate } from './reportingDate';
 
 export type BatchDraft = CommercialEnquiryMutation & {
   previewConflict?: boolean;
-  suggestion?: { value: string; url: string };
+  suggestion?: { value: string; url: string; edition?: string };
   lookupError?: string;
   pasted?: { vessel: string; imo: string };
 };
@@ -88,6 +89,20 @@ export function outbound(row: BatchDraft) {
   return { ...row.reviewed, specialTerms: terms };
 }
 
+// One authenticated read for the whole batch. These are references, never reviewed fields.
+export async function directoryImos(names: string[], signal: AbortSignal) {
+  const hits = new Map<string, NonNullable<BatchDraft['suggestion']>>();
+  const keys = names.filter(lookupName);
+  if (!keys.length) return hits;
+  const refs = await parserApi.vessels(keys, signal);
+  for (const { vessel, value, url, edition } of refs) {
+    if (!keys.includes(vessel) || !/^[1-9]/.test(value) || !isValidImo(value)) continue;
+    if (url === mrvUrl && edition && /^20\d{2} v\d{1,5}$/.test(edition)) hits.set(vessel, { value, url, edition });
+    else if (publicImoSource(url)) hits.set(vessel, { value, url });
+  }
+  return hits;
+}
+
 // Look up each distinct name once. Only a cited, exact-name IMO can be offered for confirmation.
 export async function suggestImo(vessel: string, signal: AbortSignal) {
   const requestId = crypto.randomUUID(), sourceRevision = crypto.randomUUID();
@@ -95,6 +110,6 @@ export async function suggestImo(vessel: string, signal: AbortSignal) {
     sourceRevision, requestId, dataMode: 'live', parserVersion: PARSER_VERSION }, signal);
   if (result.requestId !== requestId || result.sourceRevision !== sourceRevision || result.parserVersion !== PARSER_VERSION) return;
   const matches = result.suggestions.filter(item => item.field === 'imo' && vesselKey(item.vessel ?? '') === vessel
-    && hasEnquiryImo(item.value) && publicImoSource(item.sourceUrl));
+    && /^[1-9]/.test(item.value) && isValidImo(item.value) && publicImoSource(item.sourceUrl));
   if (matches.length === 1) return { value: matches[0].value, url: publicImoSource(matches[0].sourceUrl) };
 }

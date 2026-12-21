@@ -8,6 +8,8 @@ test('copied IMO answers and result titles suggest both fields, ignoring other i
     'MSC Nicole X, Container Ship - IMO 9214898',
     'IMO 9214898 - MSC NICOLE X, Container Ship',
     'MSC NICOLE X (IMO: 9214898)',
+    'Vessel MSC NICOLE X (IMO 9214898, MMSI 636022661)',
+    'Vessel MSC NICOLE X (***IMO 9214898***, MMSI 636022661)',
     'MSC NICOLE X - IMO 9214898',
   ]) assert.deepEqual(vesselSnippet(text), { vessel: 'MSC NICOLE X', imo: '9214898' });
 });

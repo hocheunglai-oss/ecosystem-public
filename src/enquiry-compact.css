@@ -53,7 +53,7 @@
 
 /* Keep the manual vessel lookup next to its field at phone and desktop widths. */
 .enquiry-imo-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 8px; min-width: 0; }
-.enquiry-imo-review { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--ui-danger); }
+.enquiry-imo-review { overflow-wrap: anywhere; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--ui-danger); }
 
 .center-parser-actions, .center-draft-actions { display: flex; gap: 8px; }
 .center-parser-actions { flex-wrap: wrap; margin-bottom: 8px; }

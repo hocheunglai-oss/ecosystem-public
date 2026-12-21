@@ -61,6 +61,13 @@
   margin-top: 12px;
 }
 
+.port-stat-stack { display: grid; gap: 12px; min-width: 0; }
+.port-stat-stack .port-report-table { border: 0; }
+.port-stat-stack table { font-variant-numeric: tabular-nums; }
+#root .port-stat-stack :is(th,td) { padding: 7px 10px; letter-spacing: 0; }
+#root .port-stat-stack tbody th { color: inherit; background: none; white-space: normal; overflow-wrap: anywhere; }
+.port-stat-stack tr:last-child th { border: 0; }
+.port-stat-stack thead th:first-child { width: 38%; }
 .port-stat-ranks { max-height: 300px; overflow: auto; }
 .port-stat-ranks > li {
   display: grid;
@@ -110,4 +117,7 @@
 @container knowledge-profile (max-width: 730px) {
   .port-stat-grid { grid-template-columns: minmax(0, 1fr); }
   .port-document-list button { min-height: 44px; }
+  #root .port-stat-stack :is(th,td) { font-size: var(--ui-text-meta); padding: 8px 4px; }
+  .port-stat-stack thead th:first-child { width: auto; }
+  #root .port-stat-stack thead th { font-size: 11px; }
 }

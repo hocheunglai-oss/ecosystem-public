@@ -261,7 +261,7 @@ export function KnowledgePanel({
   const showingPorts = hasPortsTab && sectionId === portsTabId;
   let statisticsTabId = "spc-statistics";
   while (reservedTabIds.has(statisticsTabId)) statisticsTabId += "-report";
-  const hasStatistics = port?.id === 'port-singapore' && dataMode === 'live' && Boolean(realUser?.isAdmin || realUser?.isSpcTrader);
+  const hasStatistics = port?.id === 'port-singapore' && dataMode === 'live' && Boolean(realUser?.isActive && realUser.activated);
   const showingStatistics = hasStatistics && sectionId === statisticsTabId;
   const statisticsTab = { id: statisticsTabId, title: "SPC Statistics", visibility: "shared" as const };
   const navigationTabs = tabs.flatMap(tab => {

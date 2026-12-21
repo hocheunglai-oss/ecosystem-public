@@ -23,12 +23,12 @@ export function platformBriefContentType(name: string): string | null {
 
 // Immutable files are stored privately; each authenticated response verifies these pins.
 export const platformBriefManifest = Object.freeze({
-  prefix: 'versions/20261223-1eae74287122ed9d9dc7',
+  prefix: 'versions/20261223-98a62f44c4646628c4e8',
   assets: Object.freeze({
   "index.html": {
     "contentType": "text/html",
-    "size": 17585,
-    "sha256": "353304de1e5496b143382d18ae83f43315bca5973ae01b4d31f45e600150d15c"
+    "size": 17562,
+    "sha256": "35fa55c4cf55106f6897a609cfbb1ecaf0fba4dc4369c1b0dafc21f6807e677a"
   },
   "brief.css": {
     "contentType": "text/css",
@@ -107,18 +107,18 @@ export const platformBriefManifest = Object.freeze({
   },
   "assets/access-overview.png": {
     "contentType": "image/png",
-    "size": 323452,
-    "sha256": "f20e75b20b4e59ca36ab0a5ec4bfcb9ff87f12b9b6b8b959c646c55b8b24aa52"
+    "size": 164793,
+    "sha256": "5875f640bb3f444008f968bb2ffeb89cc9d662c97a43fabf3ebd49c5766ef0f2"
   },
   "assets/enquiry-routes.png": {
     "contentType": "image/png",
-    "size": 354953,
-    "sha256": "002612637a3da7120069d46d61f4ecda99064d17ae1fc8b8e5c95e93ce3b2723"
+    "size": 213564,
+    "sha256": "6ccceaaffb2388efbe548fae5daa35d9b01b70fc43a9c96d0a5740514588a1d9"
   },
   "assets/credit-example.png": {
     "contentType": "image/png",
-    "size": 290074,
-    "sha256": "d75ad832e4e684919765ba476b00bdf8703e91310bf3e31a52686a79062a8121"
+    "size": 541014,
+    "sha256": "77eae1f23c77c2584f5c798751ebbf289ddcc72d8d48bf9291922a1a1b17e6ea"
   }
 }),
 }) satisfies PlatformBriefManifest;

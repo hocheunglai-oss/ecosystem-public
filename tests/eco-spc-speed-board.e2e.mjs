@@ -176,19 +176,27 @@ for (const [width, colorScheme] of [
     await expect(row(2)).toContainText('DUP-PARTIAL');
     await expect(row(5)).toHaveCount(0);
     await expect(feed.locator('.record').first()).toHaveAttribute('data-id', records[0].id);
-    await expect(feed.locator('.outcome')).toHaveText(['S','L','P','C']);
+    await expect(board.locator('body')).toHaveCSS('background-color', 'rgb(238, 242, 245)');
+    await expect(board.locator('header')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(board.locator('header')).toHaveCSS('border-bottom-width', '0px');
+    assert.ok(await board.locator('.logo').evaluate(img => img.naturalWidth > 0));
+    assert.equal(await row(1).locator('.arrow').evaluate(el => getComputedStyle(el, '::before').backgroundColor), 'rgb(29, 170, 97)');
+    const statuses = feed.locator('.meta .outcome');
+    await expect(statuses).toHaveText(['STEM', 'LOST', 'POSTPONED', 'CANCELLED']);
+    assert.deepEqual(await statuses.evaluateAll(nodes => nodes.map(el => getComputedStyle(el).color)),
+      ['rgb(6, 112, 71)', 'rgb(180, 56, 66)', 'rgb(138, 97, 0)', 'rgb(86, 101, 115)']);
     await expect(feed.locator('[data-closed="true"] .arrow')).toHaveCount(0);
     await expect(feed.locator('[data-closed="true"] .pick:disabled')).toHaveCount(4);
     await expect(row(4).locator('.change-heading')).toHaveText('AMENDED (ETA, VLSFO QUANTITY)');
     await expect(row(4).locator('.changed')).toHaveText(['9 DEC','90 MT']);
     const bg = n => row(n).evaluate(el => getComputedStyle(el).backgroundColor);
-    await row(2).click({ position: { x: 2, y: 2 } });
+    await row(2).click({ position: { x: 4, y: 5 } });
     await expect(row(2).locator('.pick')).toHaveAttribute('aria-pressed', 'true');
     await row(2).locator('.meta').click();
     await expect(row(2).locator('.pick')).toHaveAttribute('aria-pressed', 'false');
     const green = await bg(1);
     const red = await bg(4);
-    assert.equal(await row(6).evaluate(el => getComputedStyle(el,'::before').borderTopWidth), '2px');
+    assert.equal(await row(6).evaluate(el => getComputedStyle(el,'::before').borderTopWidth), '1px');
     await expect(row(1)).toHaveAttribute('data-new','true');
     await row(1).locator('.pick').click();
     await expect(row(1)).toHaveAttribute('data-new','false');
@@ -239,7 +247,7 @@ for (const [width, colorScheme] of [
       }
       await board.getByRole('textbox', { name: 'Chat name' }).fill('Morning Desk');
       await board.getByRole('button', { name: 'SAVE', exact: true }).click();
-      await expect(board.locator('#supplier .target')).toHaveCSS('font-size', '16px');
+      await expect(board.locator('#supplier .target')).toHaveCSS('font-size', '14px');
       await expect(feed).not.toContainText('CHECK DELIVERY IN ECO');
       await expect(board.getByRole('button', { name: 'SHOW HIDDEN' })).toHaveCount(0);
     }
@@ -452,17 +460,17 @@ for (const [width, colorScheme] of [
     await expect.poll(() => worker.evaluate(async () => Object.keys(await chrome.storage.session.get(null))
       .filter(key=>key.startsWith('notified:new:') && /00000000000[abc]:$/.test(key)).length)).toBe(1);
     const toggle = batchRow.locator('.batch-toggle');
-    await expect(toggle).toHaveText('+');
+    await expect(toggle).toHaveAccessibleName('Expand batch');
     await expect(toggle).toHaveAttribute('aria-expanded','false');
     await toggle.click();
-    await expect(toggle).toHaveText('−');
+    await expect(toggle).toHaveAccessibleName('Collapse batch');
     await expect(toggle).toHaveAttribute('aria-expanded','true');
     await expect(row(10).locator('.duplicate')).toBeVisible();
     await row(10).locator('.pick').click();
     await expect(batchRow.locator('.pick')).toHaveAttribute('aria-pressed','mixed');
     await row(10).locator('.pick').click();
     await toggle.click();
-    await expect(toggle).toHaveText('+');
+    await expect(toggle).toHaveAccessibleName('Expand batch');
     await row(2).locator('.pick').click();
     await batchRow.locator('.pick').click();
     await expect(board.locator('#send')).toContainText('4 ENQS');

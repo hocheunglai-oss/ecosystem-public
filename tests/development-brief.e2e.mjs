@@ -129,10 +129,10 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
           await expect(articles.nth(i).locator('header time')).toHaveAttribute('datetime', date);
         }
         const pictures = articles.first().locator('.screenshot-link');
-        await expect(pictures).toHaveCount(3);
-        await expect(articles.first().locator('a[download]')).toHaveCount(3);
+        const sizes = [[3200, 1800], [4320, 2278]];
+        await expect(pictures).toHaveCount(sizes.length);
+        await expect(articles.first().locator('a[download]')).toHaveCount(sizes.length);
         await shot('latest');
-        const sizes = [[3200, 1800], [3200, 1800], [4320, 2278]];
         for (const [index, picture] of (await pictures.all()).entries()) {
           const [width, height] = sizes[index];
           await expect(picture.locator('img')).toHaveAttribute('width', String(width));

@@ -179,7 +179,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       state.supplierStatus = 200; await focus(page); await expect(attachments.locator('.attachment-folder-tile')).toHaveCount(12);
       await expect.poll(() => page.evaluate(() => Object.values(localStorage).some(value => value.includes('SYNTHETIC SUPPLIER') || value.includes('CANONICAL SUPPLIER')))).toBe(false);
       await button(attachments, 'Close dialog').click();
-      await dialog.getByRole('tab', { name: 'Uploaded Documents', exact: true }).click();
+      await dialog.getByRole('tab', { name: 'Documents and Links', exact: true }).click();
       await button(dialog, documentName).click();
       const preview = page.getByRole('dialog', { name: documentName, exact: true });
       await expect(preview.getByRole('link', { name: 'Open link' })).toHaveAttribute('href', 'https://example.test/Synthetic-Refinery-Guide.pdf');

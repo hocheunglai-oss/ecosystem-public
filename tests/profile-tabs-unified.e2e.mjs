@@ -182,6 +182,10 @@ async function verifyProfile(page, state, kind, width, shot) {
   let profile = await openProfile(page, kind);
   const sharedBefore = await sharedLocations(page).browserState(page, user.id);
   await assertPrivateFirst(profile, kind);
+  if (kind === 'buyer') {
+    await expect(button(profile.locator('.buyer-profile__header'), 'EDIT')).toBeVisible();
+    await shot('buyer-overview');
+  }
   await (await tab(profile, privateTitle(kind))).click();
   await expect(profile.locator('.profile-tab-content')).toContainText(privateText(kind));
   const sibling = structuredClone([...state.private.values()].find(scope => scope.tabs.some(entry => entry.title === privateTitle(kind))).tabs[1]);
@@ -360,9 +364,9 @@ async function verifySharedEditing(page, state, width, shot) {
   }
   const profile = await openProfile(page, 'supplier');
   await profile.getByRole('tab', { name: 'Supplier information', exact: true }).click();
-  await expect(profile.locator('.shared-supplier-profile-heading').getByRole('button', { name: 'EDIT', exact: true })).toHaveCount(0);
+  await expect(profile.locator('.shared-supplier-profile-heading').getByRole('button', { name: 'EDIT', exact: true })).toHaveCount(1);
   const before = structuredClone(state.record);
-  await button(profile.locator('.shared-supplier-content-toolbar'), 'EDIT').click();
+  await button(profile.locator('.shared-supplier-profile-heading'), 'EDIT').click();
   await profile.getByLabel('Payment terms', { exact: true }).fill('21');
   await shot('supplier-shared-inline');
   await button(profile.locator('.shared-supplier-save'), /^SAVE$/i).click();

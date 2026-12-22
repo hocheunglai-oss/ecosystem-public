@@ -1,7 +1,8 @@
 {
-  "description": "Startup JavaScript is capped at 309.2 KB gzip. Including on-demand email batch review and port statistics the core cap is 314.4 KB. User Management is loaded only by an administrator and limited to 6 KB gzip. The SPC-only Speed Board setup has a separate 1.5 KB gzip limit when loaded on demand. PDF.js renderer, worker and decoders have a 700 KB gzip ceiling and all PDF assets have a 5 MB raw ceiling. Every asset remains scanned and counted in total build bytes.",
+  "description": "Startup JavaScript is capped at 309.2 KB gzip. Including on-demand email batch review and port statistics the core cap is 314.4 KB. The profile table editor loads on demand with its own 5.8 KB gzip limit. User Management is loaded only by an administrator and limited to 6 KB gzip. The SPC-only Speed Board setup has a separate 1.5 KB gzip limit when loaded on demand. PDF.js renderer, worker and decoders have a 700 KB gzip ceiling and all PDF assets have a 5 MB raw ceiling. Every asset remains scanned and counted in total build bytes.",
   "maxStartupJavaScriptGzipBytes": 309200,
   "maxJavaScriptGzipBytes": 314400,
+  "maxOptionalTableEditorGzipBytes": 5800,
   "maxOptionalUserAdminGzipBytes": 6000,
   "maxOptionalSpeedBoardGzipBytes": 1500,
   "maxOptionalPdfJavaScriptGzipBytes": 700000,

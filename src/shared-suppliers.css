@@ -3,8 +3,8 @@
 .workspace-window:is([data-workspace="suppliers"],[data-workspace="singapore-suppliers"]) .workspace-module:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
 .shared-suppliers .shared-supplier-search>input{padding-left:34px;padding-right:42px}
 .shared-suppliers,.shared-supplier-profile{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;color:var(--ink);font-family:var(--font-body, "DM Sans",sans-serif);font-size:var(--ui-text-body)}
-.shared-supplier-toolbar,.shared-supplier-profile-toolbar,.shared-supplier-heading-actions,.shared-supplier-pagination,.shared-supplier-pagination>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.shared-supplier-toolbar,.shared-supplier-profile-toolbar{margin-bottom:10px;flex-shrink:0}
+.shared-supplier-toolbar,.shared-supplier-pagination,.shared-supplier-pagination>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.shared-supplier-toolbar{margin-bottom:10px;flex-shrink:0}
 .shared-supplier-search{display:flex;align-items:center;gap:8px;min-width:0;flex:1;position:relative}
 .shared-supplier-search>svg{position:absolute;left:10px;color:var(--muted)}
 
@@ -31,11 +31,14 @@
 .shared-supplier-message{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:5px;margin:0 0 10px;background:var(--surface);overflow-wrap:anywhere;flex-shrink:0}
 .shared-supplier-message[role=alert]{border-color:color-mix(in srgb,var(--line) 35%,#bc645d)}
 .shared-supplier-review{display:block;color:var(--muted);font-size:var(--ui-text-meta);font-weight:600;margin-top:4px}
-.shared-supplier-profile-heading{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:14px;background:color-mix(in srgb,var(--surface) 85%,var(--ui-accent));border:1px solid var(--line);border-radius:5px;flex-shrink:0}
-.shared-supplier-profile-heading>div:first-child{min-width:0}.shared-supplier-profile-heading h2{overflow-wrap:anywhere;margin:0 0 5px}
-.shared-supplier-profile-heading span{font-size:var(--ui-text-meta);color:var(--muted)}
-.shared-supplier-heading-actions{flex-shrink:0}
-
+.shared-supplier-profile-heading { flex-shrink:0; }
+.shared-supplier-profile-heading .knowledge-profile-country { overflow-wrap:anywhere; }
+.shared-supplier-profile-heading:not(:has(.knowledge-settings)) .knowledge-profile-search { grid-column: span 2; }
+.profile-search-results { display:grid; gap:8px; }
+.profile-search-results button {
+  display:flex; align-items:center; justify-content:space-between; text-align:left; overflow-wrap:anywhere;
+  padding:10px; background:var(--ui-raised); color:var(--ink); border:1px solid var(--line); border-radius:6px;
+}
 .shared-supplier-profile-form{display:flex;flex-direction:column;min-height:0;flex:1}
 .shared-supplier-profile-content{overflow-y:auto;min-height:0;flex:1;padding-top:12px}
 .shared-supplier-section{margin-bottom:12px;border:1px solid var(--line);border-radius:5px;overflow:hidden;background:var(--surface)}
@@ -82,7 +85,7 @@
   .shared-suppliers .is-spc-view tbody :is(th,td:nth-child(4),td:nth-child(5),td:last-child){grid-column:1/-1}
   .shared-suppliers .is-spc-view td[data-label]::before{content:attr(data-label);display:block;font-size:var(--ui-text-meta);color:var(--muted);margin-bottom:3px}
 }
-@media(max-width:600px){.shared-supplier-toolbar{align-items:stretch}.shared-supplier-search{flex-basis:100%}.shared-suppliers :is(input,select),.shared-supplier-profile :is(input,select,textarea){font-size:16px;min-height:44px}.shared-supplier-profile-heading{gap:8px;padding:10px}.shared-supplier-edit-grid{grid-template-columns:1fr;padding:12px}.shared-supplier-profile-toolbar .button{flex:1}.shared-supplier-section>header{flex-wrap:wrap}.shared-supplier-pagination>span{flex-basis:100%}.shared-supplier-pagination>div{margin-left:auto}.shared-supplier-pagination{gap:8px 4px}.shared-supplier-record dl{grid-template-columns:1fr}.shared-supplier-source-link{min-height:36px}.shared-supplier-message{flex-wrap:wrap}.shared-supplier-profile-content{padding-top:8px}:root .workspace-window:is([data-workspace="suppliers"],[data-workspace="singapore-suppliers"]) .window-content{padding:8px}.shared-supplier-create :is(input,select),.supplier-pic-form select{min-height:44px;font-size:16px}.shared-supplier-contact-groups section:has(input) table,.shared-supplier-contact-groups section:has(input) tbody{display:block}.shared-supplier-contact-groups section:has(input) thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.shared-supplier-contact-groups section:has(input) tr{display:grid;grid-template-columns:minmax(0,1fr) 44px;border-bottom:1px solid var(--line);padding:8px 0;gap:8px}.shared-supplier-contact-groups section:has(input) td{padding:0;border:0;grid-column:1/-1}.shared-supplier-contact-groups section:has(input) td:nth-last-child(2){grid-column:1}.shared-supplier-contact-groups section:has(input) td:last-child{grid-column:2}.shared-supplier-profile-heading{flex-direction:column;align-items:stretch}.shared-supplier-heading-actions{flex-direction:row;justify-content:flex-end;flex-wrap:wrap}}
+@media(max-width:600px){.shared-supplier-toolbar{align-items:stretch}.shared-supplier-search{flex-basis:100%}.shared-suppliers :is(input,select),.shared-supplier-profile :is(input,select,textarea){font-size:16px;min-height:44px}.shared-supplier-edit-grid{grid-template-columns:1fr;padding:12px}.shared-supplier-section>header{flex-wrap:wrap}.shared-supplier-pagination>span{flex-basis:100%}.shared-supplier-pagination>div{margin-left:auto}.shared-supplier-pagination{gap:8px 4px}.shared-supplier-record dl{grid-template-columns:1fr}.shared-supplier-source-link{min-height:36px}.shared-supplier-message{flex-wrap:wrap}.shared-supplier-profile-content{padding-top:8px}:root .workspace-window:is([data-workspace="suppliers"],[data-workspace="singapore-suppliers"]) .window-content{padding:8px}.shared-supplier-create :is(input,select),.supplier-pic-form select{min-height:44px;font-size:16px}.shared-supplier-contact-groups section:has(input) table,.shared-supplier-contact-groups section:has(input) tbody{display:block}.shared-supplier-contact-groups section:has(input) thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.shared-supplier-contact-groups section:has(input) tr{display:grid;grid-template-columns:minmax(0,1fr) 44px;border-bottom:1px solid var(--line);padding:8px 0;gap:8px}.shared-supplier-contact-groups section:has(input) td{padding:0;border:0;grid-column:1/-1}.shared-supplier-contact-groups section:has(input) td:nth-last-child(2){grid-column:1}.shared-supplier-contact-groups section:has(input) td:last-child{grid-column:2}}
 .knowledge .shared-supplier-name{border:0;padding:0;background:transparent;font:inherit;font-weight:600}
 @media(max-width:800px){
   .knowledge-content.knowledge-content--suppliers{display:block;overflow-y:auto}

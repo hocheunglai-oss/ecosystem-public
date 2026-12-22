@@ -18,12 +18,6 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const main = document.querySelector('main');
-const scheme = matchMedia('(prefers-color-scheme: dark)');
-const theme = () => {
-  document.documentElement.dataset.theme = scheme.matches ? 'dark' : 'light';
-};
-scheme.addEventListener('change', theme);
-theme();
 const call = (input) => chrome.runtime.sendMessage(input);
 const accountKey = (account) => 'eco-spc-speed-board:' + account;
 const storage = chrome.storage.local;
@@ -386,24 +380,12 @@ async function perform({ owner, kind, rows, chat, message }) {
   if (rows.length) save();
   renderFeed();
 }
-const outcomes = { stem: 'S', lost: 'L', postponed: 'P', cancelled: 'C' };
-
-function leadingControl(rows) {
+function replyButton(rows) {
   const item = rows[0];
-  if (item.status !== 'open') {
-    const badge = element('span', 'outcome', outcomes[item.status]);
-    badge.setAttribute('aria-hidden', 'true');
-    return badge;
-  }
   const reply = button('', () => act('reply', rows), 'arrow', 'Reply to ' + item.buyerTrader +
     (rows.length > 1 ? ' · ' + rows.length + ' enquiries' : ''));
   reply.disabled = !canQuote(rows);
   if (reply.disabled) reply.title = 'BUYER TRADER GROUP UNAVAILABLE';
-  const icon = element('img');
-  icon.src = 'spc-enquiry-chat-button.webp';
-  icon.alt = '';
-  icon.draggable = false;
-  reply.append(icon);
   return reply;
 }
 
@@ -429,7 +411,7 @@ function batchHeader(members) {
   header.dataset.new = String(members.some(item => !prefs.seen.includes(item.id)));
   header.dataset.amended = String(!!amendments.length);
   header.dataset.selected = String(count === members.length);
-  const toggle = button(shown ? '−' : '+', () => {
+  const toggle = button('', () => {
     if (shown) expanded.delete(id);
     else expanded.add(id);
     renderFeed();
@@ -458,7 +440,7 @@ function batchHeader(members) {
   const body = element('div', 'record-body');
   body.append(pick, meta);
   const remove = button('×', () => removeRows(members), 'remove', 'Remove batch from board');
-  header.append(leadingControl(members), body, toggle, remove);
+  header.append(replyButton(members), body, toggle, remove);
   header.onclick = event => {
     if (!event.target.closest('button')) pick.click();
   };
@@ -508,7 +490,7 @@ function renderFeed(focusId) {
     });
     const meta = element('div', 'meta');
     if (warnings.has(item.id)) meta.append(element('b', 'duplicate', warnings.get(item.id)));
-    if (item.status !== 'open') meta.append(element('b', '', item.status.toUpperCase()));
+    if (item.status !== 'open') meta.append(element('b', 'outcome ' + item.status, item.status.toUpperCase()));
     if (item.event === 'reoffer') meta.append(element('b', '', 'REOFFER'));
     meta.append(
       element('b', 'trader', item.buyerTrader.toUpperCase()),
@@ -531,7 +513,8 @@ function renderFeed(focusId) {
       );
     body.append(pick, meta);
     const remove = button('×', () => removeRows([item]), 'remove', 'Remove from board');
-    li.append(leadingControl([item]), body, remove);
+    if (item.status === 'open') li.append(replyButton([item]));
+    li.append(body, remove);
     li.draggable = open(item);
     li.onclick = event => {
       if (open(item) && !event.target.closest('button')) select(item);
@@ -558,7 +541,7 @@ function renderFeed(focusId) {
   ul.replaceChildren(...(rows.length ? rows : [element('li', 'empty', 'NO ENQUIRIES')]));
   ul.scrollTop = scroll;
   if (focusId) ul.querySelector('[data-id="' + focusId + '"] .pick')?.focus({ preventScroll: true });
-  $('clear-inactive').disabled = !visibleItems.some(item => Object.hasOwn(outcomes, item.status));
+  $('clear-inactive').disabled = !visibleItems.some(item => item.status !== 'open');
   setSendLabel();
 }
 
@@ -863,7 +846,7 @@ $('use-template').onchange = () => {
 };
 $('send').onclick = () => act('send', chosen());
 $('clear-inactive').onclick = () =>
-  removeRows(items.filter(item => !removed.has(item.id) && Object.hasOwn(outcomes, item.status)));
+  removeRows(items.filter(item => !removed.has(item.id) && item.status !== 'open'));
 $('close-board').onclick = () => window.parent.postMessage('eco-spc-close', 'https://web.whatsapp.com');
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') menuClose();

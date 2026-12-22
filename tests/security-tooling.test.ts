@@ -54,6 +54,15 @@ test('build check blocks leaked files, source maps, symlinks and excessive paylo
     await writeFile(join(root, 'index.html'), '<link rel="modulepreload" href="/assets/UsersAccess-abc.js">');
     assert.ok((await inspectBuild(root, cap)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
     await rm(management);
+    const editor = join(root, 'assets', 'KnowledgeTableEditor-abc.js');
+    await writeFile(editor, 'export const table=true;');
+    const table = await inspectBuild(root, limits);
+    assert.ok(table.findings.some(f => f.rule === 'budget:optionalTableEditorGzipBytes'));
+    const editorCap = { ...limits, maxOptionalTableEditorGzipBytes: table.metrics.optionalTableEditorGzipBytes };
+    assert.deepEqual((await inspectBuild(root, editorCap)).findings, []);
+    await writeFile(join(root, 'index.html'), '<link rel="modulepreload" href="/assets/KnowledgeTableEditor-abc.js">');
+    assert.ok((await inspectBuild(root, editorCap)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
+    await rm(editor);
     await writeFile(join(root, 'index.html'), '<script src="/assets/EmailBatchDialog-abc.js"></script>');
     assert.ok((await inspectBuild(root, limits)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
     await writeFile(join(root, '.env.local'), 'fixture');

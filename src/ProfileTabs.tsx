@@ -105,7 +105,7 @@ export interface ProfileTabEditorNavigation {
 }
 function ProfileContentBlockView({ block }: { block: ProfileContentBlock }) {
   const [page, setPage] = useState(0);
-  if (block.type === 'text') return <article className="knowledge-block">{block.id !== 'legacy-text' && <header className="knowledge-block-head"><h4>{block.title}</h4></header>}<p className="knowledge-prose"><TextWithLinks text={block.text || '—'} /></p></article>;
+  if (block.type === 'text') return <article className="knowledge-block">{block.id !== 'legacy-text' && <header className="knowledge-block-head"><h4>{block.title}</h4></header>}<p className="knowledge-prose"><TextWithLinks compact text={block.text || '—'} /></p></article>;
   const index = Math.min(page, Math.max(0, Math.ceil(block.rows.length / 50) - 1));
   return <article className="knowledge-block"><header className="knowledge-block-head"><h4>{block.title}</h4></header>
     <div className="knowledge-table-wrap" role="region" aria-label={block.title} tabIndex={0}>

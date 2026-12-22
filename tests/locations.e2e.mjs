@@ -7,7 +7,7 @@ const BASE = process.env.ECO_DEMO_URL || "http://127.0.0.1:4173";
 const OUT = new URL("../artifacts/locations/", import.meta.url);
 const LOG = "/tmp/eco-locations-e2e.log";
 const TITLE = "Countries & Ports";
-const TABS = ["Suppliers", "Refineries", "Grades and delivery modes", "Tax and regulations", "Trader's Remarks", "Uploaded Documents"];
+const TABS = ["Suppliers", "Refineries", "Grades and delivery modes", "Tax and regulations", "Trader's Remarks", "Documents and Links"];
 const RAW = "Buyer: Meridian Shipping Pte Ltd\nVessel: LOCATION TEST VESSEL\nPort: Singapore\nETA: 15 October\nVLSFO: 500 MT".toUpperCase();
 await mkdir(OUT, { recursive: true });
 await writeFile(LOG, "");

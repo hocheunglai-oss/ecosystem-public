@@ -6,7 +6,7 @@ Support the established SPC trading tasks with shared, authenticated persistence
 
 In USER MANAGEMENT, a manager assigned to the CREDIT office is a CREDIT MANAGER. Settings → User Management includes a read-only access table. Use only the authenticated account for access checks. Keep existing account permissions unchanged. Credit approval, limits and escalation are separate future decisions and do not follow from manager status.
 
-Keep countries and ports as the location model. Shared profile actions, tab management and private owner-only tabs use the same design language. Only administrators and SPC traders may change Singapore supplier information.
+Keep countries and ports as the location model. Use Countries & Ports as the layout reference for suppliers and future buyer profiles, with Edit beside the name and full-width information cards below the tabs. Documents and Links collects shared references without indexing private notes. Shared profile actions, tab management and private owner-only tabs use the same design language. Only administrators and SPC traders may change Singapore supplier information.
 
 Fixture history uses the SPC column order and links to existing ECO users and supplier profiles. Preserve the original trading offices and source row provenance for the calendar 2025 and 2026 import. All active traders and managers can read company-wide fixture summaries, TOP SUPPLIERS, PRICE HISTORY and LOST RECORDS. Everyone with an active account can view SPC STATISTICS. Keep expanded records and edits separately permissioned. Resolve ambiguous links before publication. Keep commercial values and the reconciliation outside public source, and retain existing browser fixture records in their owner’s workspace.
 

@@ -1,3 +1,4 @@
+import { referenceTabTitle } from './lib/textLinks';
 import { useRef, useState } from 'react';
 import type { ProfileTab, ProfileTabCollection } from '../shared/profileTabs';
 import { defaultKnowledgeSections, sameKnowledge, type KnowledgeChange, type KnowledgeDocument, type KnowledgeSection, type KnowledgeTarget } from './lib/knowledge';
@@ -46,7 +47,7 @@ export function ManageKnowledgeTabs({ tabs, primary, embeddedSources = [], activ
     ...tabs.map(tab => ({ ...tab, visibility: 'shared' as const, entryCount: tab.blockCount, builtin: tab.role, reorderGroup: own(tab) ? 'primary' : 'inherited' })),
   ]);
   const defaults = defaultKnowledgeSections(base.primary.target.kind)
-    .filter(section => section.role !== "refineries" || base.primary.target.kind !== "port").map(section => ({ title: section.title, builtin: section.role }));
+    .filter(section => section.role !== "refineries" || base.primary.target.kind !== "port").map(section => ({ title: referenceTabTitle(section.title, section.role), builtin: section.role }));
   async function save(draft: DraftTab[]) {
     // Save only the private scope first. Retain its acknowledged revision if a shared save fails.
     const records: ProfileTab[] = draft.filter(tab => tab.visibility === 'private' && tab.id.startsWith('private:')).map(tab => ({
@@ -82,7 +83,10 @@ export function ManageKnowledgeTabs({ tabs, primary, embeddedSources = [], activ
         for (const owner of tab.sources) {
           if (sourceKey(owner.target) !== key) continue;
           const section = source.document.sections.find(item => item.id === owner.sectionId);
-          if (section) sections.push({ ...structuredClone(section), title: tab.title.trim() });
+          if (section) {
+            const renamed = initial.find(entry => entry.id === tab.id)?.title !== tab.title;
+            sections.push({ ...structuredClone(section), title: renamed ? tab.title.trim() : section.title });
+          }
         }
       }
       // Embedded refinery tables keep their saved IDs, attachment scopes and layout.

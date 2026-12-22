@@ -66,8 +66,10 @@ export function BuyerProfile({ buyer, open, enquiryId }: { buyer: Company; open:
   const groupUsed = group.reduce((total, item) => total + item.exposure, 0);
   const panel = (name: BuyerTab) => ({ role: 'tabpanel', id: activeTab === name ? `${id}-panel` : undefined, 'aria-labelledby': `${id}-shared:${tabs.indexOf(name)}`, hidden: activeTab !== name });
   return <section className="buyer-profile" aria-label="Buyers and Credit">
-    <header className="buyer-profile__header">
-      <div className="buyer-profile__title"><h2>{buyer.name}</h2>{companyLifecycle(buyer) === 'lead' && <span className="buyer-status" data-status="Lead">Lead</span>}<span className="buyer-status" data-status={status}>{status}</span></div>
+    <header className="buyer-profile__header knowledge-header">
+      <div className="buyer-profile__title"><h2>{buyer.name}</h2>
+        {activeTab === 'Overview' && !overviewEditors.length && <KnowledgeUpdateButton onClick={() => setOverviewEditors(['team', 'private', ...(canTrade(actor) ? ['competition'] : []), ...(['credit', 'admin'].includes(actor.role) ? ['credit'] : [])])} />}
+        {companyLifecycle(buyer) === 'lead' && <span className="buyer-status" data-status="Lead">Lead</span>}<span className="buyer-status" data-status={status}>{status}</span></div>
       <BuyerFacts className="buyer-profile__identity" items={[
         ['Credit manager', person(buyer.creditManagerId)], ['Customer ID', buyer.customerId], ['Group', buyer.accountGroupName && group.length > 0 ? <button className="buyer-inline-link" aria-expanded={showGroup} onClick={() => { privateTabs.leave(() => { setShowGroup(value => !value); setTab('Overview'); }); }}>{buyer.accountGroupName}<ChevronDown size={12}/></button> : buyer.accountGroupName],
       ]}/>
@@ -81,7 +83,6 @@ export function BuyerProfile({ buyer, open, enquiryId }: { buyer: Company; open:
     {activePrivate && privateTabs.data && !privateTabs.manager && <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-private:${activePrivate.id}`}><PrivateProfileTabPanel key={`${privateTabs.scopeKey}:${activePrivate.id}:${privateTabs.data.private.revision}`} controller={privateTabs} tab={activePrivate} editorTabs={[...tabs.map((title, index) => ({ id: `shared:${index}`, title, visibility: 'shared' as const })), ...privateTabs.tabs.map(item => ({ ...item, id: `private:${item.id}` }))]} editorTabId={`private:${activePrivate.id}`} initialEditing={inlineEditorTab === `private:${activePrivate.id}`} onSelectEditorTab={next => { setInlineEditorTab(next.startsWith('private:') ? next : null); setTab(next.startsWith('shared:') ? tabs[Number(next.slice(7))] : next); }} onManageTabs={privateTabs.openManagerAfterDiscard} /></div>}
     <PrivateProfileTabsManager controller={privateTabs} sharedTabs={tabs.map((title, index) => ({ id: `shared:${index}`, title, visibility: 'shared' as const }))} onSaved={saved => { if (activePrivate && !saved.some(item => item.id === activePrivate.id)) setTab('Overview'); else if (!activePrivate && saved.length) setTab(`private:${saved[0].id}`); }} />
     <div {...panel('Overview')} ref={overview} className="buyer-overview-grid">
-      {!overviewEditors.length && <div className="buyer-profile__form-actions" style={{ gridColumn: '1 / -1' }}><KnowledgeUpdateButton onClick={() => setOverviewEditors(['team', 'private', ...(canTrade(actor) ? ['competition'] : []), ...(['credit', 'admin'].includes(actor.role) ? ['credit'] : [])])} /></div>}
       <div className="buyer-overview-column buyer-overview-credit">
       <BuyerSection title="Credit Information" className="buyer-profile__credit" action={<><AttachmentsButton scope={{ target: { kind: 'credit', id: buyer.id } }} />{(buyer.creditUpdatedAt || buyer.reviewDate) && <small>Last review {date(buyer.creditUpdatedAt || buyer.reviewDate)}</small>}</>}>
         <div className="buyer-credit-visual"><CreditUsage limit={effectiveLimit} used={buyer.exposure} available={available} label="Credit limit used" /></div>

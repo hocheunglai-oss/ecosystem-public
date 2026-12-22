@@ -8,7 +8,6 @@ import { assertSessionAvailable } from './lib/sessionGuard';
 import { parseClipboardTable, pasteTableCells, tableToTsv, type TableClipboard } from './lib/tablePaste';
 import { knowledgeCellAddress, knowledgeColumnLetter, moveKnowledgeColumn, moveKnowledgeRow, sortKnowledgeRows } from "./lib/knowledgeTableEditor";
 import { dropDestination, dropEdge, type DropEdge } from "./lib/dropPosition";
-import "./knowledge-sheet.css";
 import './table-paste.css';
 
 type Table = Extract<KnowledgeBlock, { type: "table" }>;

@@ -1,6 +1,6 @@
 import KnowledgeUpdateButton from "./KnowledgeUpdateButton";
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
-import { ArrowLeft, ArrowRight, ClipboardPaste, FileText, GripVertical, Plus, Table2, Trash2, Type, Pencil } from "lucide-react";
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef } from "react";
+import { ArrowLeft, ArrowRight, ClipboardPaste, Link2, FileText, GripVertical, Plus, Table2, Trash2, Type, Pencil } from "lucide-react";
 import { dropDestination, dropEdge, type DropEdge } from "./lib/dropPosition";
 import { Modal } from "./ui";
 import { useDemo } from "./store";
@@ -15,13 +15,15 @@ import {
   type KnowledgeDocument,
   type KnowledgeTarget,
 } from "./lib/knowledge";
-import KnowledgeTableEditor from "./KnowledgeTableEditor";
 import type { ImportedTable } from "./lib/tablePaste";
+import "./knowledge-sheet.css";
 import "./knowledge-editor.css";
 
+import { namedLink, splitSources } from './lib/textLinks';
 import TablePasteDialog from "./TablePasteDialog";
 import OfficialFuelTable, { useOfficialFuelTable } from './OfficialFuelTable';
 import { isOfficialNotes, officialNotes, officialTableTitle, updateOfficialNote } from './lib/officialTableNotes';
+const KnowledgeTableEditor = lazy(() => import("./KnowledgeTableEditor"));
 const blockNames = { text: "Text", table: "Table", file: "File" };
 const blockIcons = { text: Type, table: Table2, file: FileText };
 function makeBlock(type: KnowledgeBlock["type"]): KnowledgeBlock {
@@ -72,6 +74,7 @@ export function KnowledgeEditor({ target, initial, initialSection, initialBlock,
   const [baseKeyInfo] = useState(() => ({ ...(state.ports.find(port => port.id === keyInfoPortId)?.intelligenceKeyInfo ?? emptyIntelligenceKeyInfo()) }));
   const [keyInfo, setKeyInfo] = useState(() => ({ ...baseKeyInfo }));
   const [saving, setSaving] = useState(false), [saveError, setSaveError] = useState("");
+  const [link, setLink] = useState<{ name: string; url: string; index?: number }>();
   const [pasting, setPasting] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -101,6 +104,11 @@ export function KnowledgeEditor({ target, initial, initialSection, initialBlock,
   const officialSection = officialTable && section.id === initialTabId;
   const editingOfficial = officialSection && selected === officialId;
   const block = editingKeyInfo || editingOfficial ? undefined : section.blocks.find(item => item.id === selected) ?? section.blocks[0];
+  const { body, sources } = splitSources(block?.type === 'text' ? block.text : '');
+  const markup = link && namedLink(link.name, link.url);
+  const updated = sources.map(source => source.raw);
+  if (markup) updated[link?.index ?? sources.length] = markup;
+  const linkedText = markup ? [body, ...updated].filter(Boolean).join('\n') : '';
   const blockIndex = section.blocks.findIndex(item => item.id === block?.id);
   const baseSection = base.sections.find(item => item.id === section.id);
   const isFixed = Boolean(baseSection && fixedTab(baseSection.title, target));
@@ -283,6 +291,7 @@ export function KnowledgeEditor({ target, initial, initialSection, initialBlock,
               <input ref={titleInput} className="knowledge-block-title" aria-label={"Block " + (blockIndex + 1) + " title"} placeholder={block.type === "file" ? "File name" : "Title"}
                 required pattern={".*\\S.*"} maxLength={150} value={block.title} onChange={event => updateBlock({ ...block, title: event.target.value })} />
               </label>
+              {block.type === "text" && <button type="button" className="button secondary" onClick={() => setLink({ name: '', url: '' })}><Link2 size={14} />Add link</button>}
               <button type="button" className="knowledge-icon-control" aria-label={"Delete block " + (blockIndex + 1)} title="Delete block" onClick={() => {
                 if (window.confirm("DELETE THIS BLOCK?")) {
                   change(document => { const current = document.sections.find(item => item.id === section.id)!; current.blocks = current.blocks.filter(item => item.id !== block.id); });
@@ -290,10 +299,16 @@ export function KnowledgeEditor({ target, initial, initialSection, initialBlock,
                 }
               }}><Trash2 size={14} /></button>
             </header>
-            {block.type === "text" ? <label className="knowledge-text-field">Text<textarea className="knowledge-text-canvas" aria-label={"Block " + (blockIndex + 1) + " text"} rows={12} placeholder="Text" maxLength={30000} value={block.text}
-              onChange={event => updateBlock({ ...block, text: event.target.value })} /></label>
+            {block.type === "text" ? <><label className="knowledge-text-field">Text<textarea className="knowledge-text-canvas" aria-label={"Block " + (blockIndex + 1) + " text"} rows={12} placeholder="Text" maxLength={Math.max(0, 30000 - sources.reduce((total, source) => total + source.raw.length + 1, 0))} value={body}
+              onChange={event => updateBlock({ ...block, text: [event.target.value, ...sources.map(source => source.raw)].filter(Boolean).join('\n') })} /></label>
+              {sources.map(({ name, url }, index) => <div className="profile-link-row" key={index}>
+                <Link2 size={14} /><strong>{name}<small data-preserve-case>{new URL(url).host}</small></strong>
+                <button type="button" className="knowledge-icon-control" aria-label={'Edit link ' + name} onClick={() => setLink({ name, url, index })}><Pencil size={14} /></button>
+                <button type="button" className="knowledge-icon-control" aria-label={'Remove link ' + name} onClick={() =>
+                  updateBlock({ ...block, text: [body, ...sources.filter((_, i) => i !== index).map(source => source.raw)].filter(Boolean).join('\n') })}><Trash2 size={14} /></button>
+              </div>)}</>
               : block.type === "file" ? <label className="knowledge-field knowledge-file-field">HTTPS file link<input type="url" required value={block.url} onChange={event => updateBlock({ ...block, url: event.target.value })} /></label>
-                : <KnowledgeTableEditor table={block} onChange={updateBlock} />}
+                : <Suspense fallback={null}><KnowledgeTableEditor table={block} onChange={updateBlock} /></Suspense>}
           </div> : <div className="knowledge-editor-empty"><span>No information</span></div>}
         </div>
       </>}
@@ -303,6 +318,18 @@ export function KnowledgeEditor({ target, initial, initialSection, initialBlock,
       </footer>
     </form>;
   return <>{embedded ? form : <Modal title={tabOnly ? mode === "section" ? "Add Tab" : "Rename Tab" : "Update information"} onClose={close} wide={!tabOnly}>{form}</Modal>}
+    {link && block?.type === 'text' && <Modal title={link.index === undefined ? "Add link" : "Edit link"} onClose={() => setLink(undefined)}>
+      <form className="profile-link-form" onSubmit={event => {
+        event.preventDefault();
+        if (!linkedText || linkedText.length > 30000) return;
+        updateBlock({ ...block, text: linkedText });
+        setLink(undefined);
+      }}>
+        <label>Title<input required autoFocus maxLength={150} value={link.name} onChange={event => setLink({ ...link, name: event.target.value })} /></label>
+        <label>URL<input required type="url" data-preserve-case placeholder="https://" value={link.url} onChange={event => setLink({ ...link, url: event.target.value })} /></label>
+        <button className="button primary" disabled={!linkedText || linkedText.length > 30000}>{link.index === undefined ? "Add link" : "Save"}</button>
+      </form>
+    </Modal>}
     {pasting && <TablePasteDialog onClose={() => setPasting(false)} onImport={addPastedTable} />}
   </>;
 }

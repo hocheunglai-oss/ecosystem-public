@@ -86,7 +86,7 @@ try {
       let dialog=await manage(page,profile);
       assert.equal(await dialog.locator('.knowledge-manage-row').count(),8);
       await rename(dialog,'Port Information','OPERATIONS');
-      await rename(dialog,'Uploaded Documents','DOCUMENT LIBRARY');
+      await rename(dialog,'Documents and Links','DOCUMENT LIBRARY');
       await rename(dialog,'Price History','RECORDED PRICES');
       await rename(dialog,'Suppliers',SUPPLIERS);
       await remove(dialog,'Refineries');
@@ -95,7 +95,7 @@ try {
       await save(dialog);
       await assertWrap(profile,viewport);
       for (const name of ['OPERATIONS','DOCUMENT LIBRARY','RECORDED PRICES',SUPPLIERS,EXTRA]) await expect(profile.getByRole('tab',{name,exact:true})).toBeVisible();
-      for (const name of ['Port Information','Uploaded Documents','Price History','Refineries']) await expect(profile.getByRole('tab',{name,exact:true})).toHaveCount(0);
+      for (const name of ['Port Information','Documents and Links','Price History','Refineries']) await expect(profile.getByRole('tab',{name,exact:true})).toHaveCount(0);
       await profile.getByRole('tab',{name:'OPERATIONS',exact:true}).click();
       await expect(profile.locator('.knowledge-facts')).toBeVisible();
       await profile.getByRole('tab',{name:'RECORDED PRICES',exact:true}).click();
@@ -137,7 +137,7 @@ try {
       await remove(dialog,'OPERATIONS'); await remove(dialog,'RECORDED PRICES'); await remove(dialog,'DOCUMENT LIBRARY');
       await save(dialog);
       await page.reload(); await enter(page); profile=await openProfile(page);
-      for(const name of ['OPERATIONS','RECORDED PRICES','DOCUMENT LIBRARY','Port Information','Price History','Uploaded Documents']) await expect(profile.getByRole('tab',{name,exact:true})).toHaveCount(0);
+      for(const name of ['OPERATIONS','RECORDED PRICES','DOCUMENT LIBRARY','Port Information','Price History','Documents and Links']) await expect(profile.getByRole('tab',{name,exact:true})).toHaveCount(0);
       const afterRemove=await readState(page);
       assert.ok(afterRemove.knowledgeHistory.length>beforeRemove.knowledgeHistory.length);
       assert.ok(JSON.stringify(afterRemove.knowledgeHistory).includes('AGENT DOCUMENT'),'Removed information remains in audit snapshots');

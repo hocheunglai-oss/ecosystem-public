@@ -3,11 +3,13 @@ import { usePrivateProfileTabs, PrivateProfileTabPanel, PrivateProfileTabsStatus
 import KnowledgeUpdateButton from "./KnowledgeUpdateButton";
 import AttachmentsButton from "./AttachmentsButton";
 import { lazy, Suspense, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, Check, FileText, History, Plus, Search, Settings2, X } from "lucide-react";
+import { ArrowUpRight, Check, FileText, History, Plus, X } from "lucide-react";
 import { useDemo } from "./store";
 import { actors } from "./lib/model";
 import { isEmailText } from "./lib/uppercase";
-import TextWithLinks from './TextWithLinks';
+import { ProfileSearch, ProfileSettings } from './ProfileTools';
+import { profileLinks, referenceTabTitle } from './lib/textLinks';
+import TextWithLinks, { ReferenceList } from './TextWithLinks';
 import { getLocationIntelligence } from "./lib/intelligence";
 import { hatForEntry, type HatTarget } from "./lib/hats";
 import { knowledgeBlockMatches, knowledgeRowMatches, matchesKnowledgeSearch, portBuyPriceRows } from "./lib/knowledgeSearch";
@@ -55,7 +57,7 @@ import { portLocalTime } from "./lib/portTime";
 import type { Port } from "./lib/model";
 import CountryPublicHolidays from "./CountryPublicHolidays";
 import OfficialFuelTable, { officialTableMatches, useOfficialFuelTable } from './OfficialFuelTable';
-import { isOfficialNotes, officialNotes } from './lib/officialTableNotes';
+import { isOfficialNotes, officialNotes, officialTableTitle } from './lib/officialTableNotes';
 import LocationStorageStatus from './LocationStorageStatus';
 import { useLocationHistory } from './lib/useLocationHistory';
 import { useTestWorkspace } from './TestWorkspace';
@@ -127,29 +129,6 @@ export function KnowledgePage({
   );
 }
 
-function LocationSettings({ children }: { children: ReactNode }) {
-  const id = useId();
-  const menu = useRef<HTMLDivElement>(null);
-  return <div className="knowledge-settings">
-    <button type="button" className="icon-button" aria-label="Location settings" title="Settings" popoverTarget={id}
-      onClick={event => {
-        const bounds = event.currentTarget.getBoundingClientRect();
-        if (menu.current) {
-          menu.current.style.top = `${bounds.bottom + 6}px`;
-          menu.current.style.right = `${window.innerWidth - bounds.right}px`;
-        }
-      }}><Settings2 size={17} /></button>
-    <div id={id} ref={menu} popover="auto" className="knowledge-settings-panel"
-      onClickCapture={event => {
-        if (event.target instanceof Element && event.currentTarget.contains(event.target) && event.target.closest("button")) {
-          event.currentTarget.hidePopover();
-        }
-      }}>
-      {children}
-    </div>
-  </div>;
-}
-
 export function KnowledgePanel({
   target,
   open,
@@ -200,7 +179,7 @@ export function KnowledgePanel({
   const countryEntryUpdate = useMemo(() => countryTarget && countryDoc ? knowledgeEntryUpdateLookup(state, countryTarget, countryDoc) : undefined, [state, countryTarget?.kind, countryTarget?.id, countryDoc]);
   const profileSections = useMemo(() => {
     const sections = doc.sections.map((section) => ({
-      id: section.id, title: section.title, role: knowledgeSectionRole(section), target: actual, document: doc, sectionId: section.id,
+      id: section.id, title: referenceTabTitle(section.title, knowledgeSectionRole(section)), role: knowledgeSectionRole(section), target: actual, document: doc, sectionId: section.id,
       sources: [{ target: actual, document: doc, sectionId: section.id }] as KnowledgeTabSource[],
       entries: section.blocks.map((block) => ({ block, target: actual, document: doc, sectionId: section.id })),
     }));
@@ -210,7 +189,7 @@ export function KnowledgePanel({
       const source = { target: countryTarget, document: countryDoc, sectionId: section.id };
       const match = sections.find((item) => role ? item.role === role : !item.role && item.title.trim().toLowerCase() === section.title.trim().toLowerCase());
       if (match) { match.entries.push(...entries); match.sources.push(source); }
-      else sections.push({ id: `country:${section.id}`, title: section.title, role, ...source, sources: [source], entries });
+      else sections.push({ id: `country:${section.id}`, title: referenceTabTitle(section.title, role), role, ...source, sources: [source], entries });
     }
     return sections;
   }, [doc, countryDoc, actual.kind, actual.id, countryTarget?.kind, countryTarget?.id]);
@@ -282,7 +261,15 @@ export function KnowledgePanel({
   const officialSection = port?.id === 'port-singapore' ? profileSections.find(section => section.entries.some(entry => isOfficialNotes(entry.block))) ?? profileSections.find(section => section.role === 'grades-delivery') : undefined;
   const officialEntry = officialSection?.entries.find(entry => isOfficialNotes(entry.block));
   const officialNotesValues = officialNotes(officialSection ? { blocks: officialSection.entries.map(entry => entry.block) } : undefined);
-  const officialFeed = useOfficialFuelTable(Boolean(officialSection && (searching || active?.id === officialSection.id)));
+  const referencesOpen = active?.role === "uploaded-documents" && !activePrivate;
+  const officialFeed = useOfficialFuelTable(Boolean(officialSection && (referencesOpen || searching || active?.id === officialSection.id)));
+  // Only shared sections belong to a shared profile's reference list.
+  const references = referencesOpen || searching ? profileLinks(
+    profileSections.filter(section => section.role !== 'uploaded-documents').map(section =>
+      ({ title: section.title, blocks: section.entries.map(entry => entry.block) })),
+    info ? keyInfoFields.map(([field, label]) => ({ section: label, text: info.keyInfo[field] || '' })) : [],
+    officialFeed.snapshot?.rows.map(row => ({ section: officialTableTitle, name: row.sourceTitle, href: row.sourceUrl })),
+  ) : [];
   const renderOfficialTable = (query = '') => <OfficialFuelTable {...officialFeed} notes={officialNotesValues} query={query} />;
   const supplierSearch = query.trim();
   const supplierScope = port ? supplierPortForLocation(port) : undefined;
@@ -315,8 +302,9 @@ export function KnowledgePanel({
     const fixtures = actual.kind === "supplier" && section.role === "supplier-fixtures" && (titleMatches || querySupplierFixtures(supplierFixtureRecords, { search: sectionQuery }).total > 0);
     const supplierDirectory = Boolean(port && section.role === "suppliers" && (titleMatches || (checkSupplierMatches && (supplierMatches.data?.total ?? 0) > 0)));
     const supplierDetails = actual.kind === "supplier" && section.role === "supplier-information" && Boolean(supplierInformation) && matchesKnowledgeSearch(sectionQuery, supplierInformationSearch);
-    return { ...section, entries, facts, suppliers, refineryMatches, prices, fixtures, supplierDetails, supplierDirectory, official, query: sectionQuery.trim() };
-  }).filter(section => section.entries.length || section.facts || section.suppliers || section.refineryMatches || section.prices || section.fixtures || section.supplierDetails || section.supplierDirectory || section.official || matchesKnowledgeSearch(query, section.title)) : [];
+    const links = section.role === 'uploaded-documents' ? references.filter(link => matchesKnowledgeSearch(sectionQuery, link.name, link.href)) : [];
+    return { ...section, links, entries, facts, suppliers, refineryMatches, prices, fixtures, supplierDetails, supplierDirectory, official, query: sectionQuery.trim() };
+  }).filter(section => section.links.length || section.entries.length || section.facts || section.suppliers || section.refineryMatches || section.prices || section.fixtures || section.supplierDetails || section.supplierDirectory || section.official || matchesKnowledgeSearch(query, section.title)) : [];
   const openEditor = (
     mode: NonNullable<typeof editing>["mode"],
     source: { target: KnowledgeTarget; document: KnowledgeDocument; sectionId: string } = active,
@@ -350,7 +338,7 @@ export function KnowledgePanel({
     <dl>{keyInfoFields.filter(([field, label]) => matchesKnowledgeSearch(search, "Key Info", label, info.keyInfo[field])).map(([field, label]) => <div key={field}>
       <dt className="knowledge-fact-title"><span>{label}</span><KnowledgeEntryAttribution label={label} update={knowledgeKeyInfoUpdate(state, port.id, field)} hatTarget={{ kind: "key-info", portId: port.id, field }} /></dt>
       <dd className="knowledge-fact-value">
-        <span>{info.keyInfo[field] || "—"}</span>
+        <span><TextWithLinks compact text={info.keyInfo[field] || "—"} /></span>
       </dd>
     </div>)}</dl>
   </div>;
@@ -418,14 +406,10 @@ export function KnowledgePanel({
           {navigation ?? (port && countryTarget && holidayCountry && holidayCountry.toLowerCase() !== port.name.toLowerCase() && <span className="knowledge-profile-country">{holidayCountry}</span>)}
           {isLocation && holidayCountry && <CountryPublicHolidays country={holidayCountry} port={port} />}
         </div>
-        <label className="knowledge-profile-search">
-          <Search size={14} aria-hidden="true" />
-          <input aria-label="Search all tabs" placeholder="Search all tabs" maxLength={160} value={query}
-            onChange={event => { const value = event.target.value; leaveEditor(() => { setQuery(value); setPanel(null); content.current?.scrollTo({ top: 0 }); }); }}
-            onKeyDown={event => { if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); setQuery(""); } }} />
-          {query && <button type="button" aria-label="Clear information search" onClick={() => setQuery("")}><X size={13} /></button>}
-        </label>
-        {isLocation ? (extractor || !activePrivate) && <LocationSettings>{extractor}{profileTools}</LocationSettings>
+        <ProfileSearch query={query} onChange={value => leaveEditor(() => {
+          setQuery(value); setPanel(null); content.current?.scrollTo({ top: 0 });
+        })} />
+        {isLocation ? (extractor || !activePrivate) && <ProfileSettings label="Location settings">{extractor}{profileTools}</ProfileSettings>
           : <div className="knowledge-tools">{profileTools}</div>}
       </header>
       <div className="knowledge-layout">
@@ -520,8 +504,9 @@ export function KnowledgePanel({
               {section.prices && port && <PortBuyPrices portId={port.id} scopeId={supplierScope?.id} title={section.title} search={section.query} searchResults={priceSearchReport.data} />}
               {section.supplierDirectory && port && <div className="knowledge-supplier-search-results"><SupplierWorkspace key={`${port.id}:${section.query}`} open={open} onOpen={onOpen} port={port} embedded initialSearch={section.query} /></div>}
               {section.fixtures && <SupplierFixtures supplierId={actual.id} open={open} search={section.query} />}
+              <ReferenceList links={section.links} />
               {section.entries.map(entry => renderEntry(entry, section.query))}
-              {!section.facts && !section.suppliers && !section.refineryMatches && !section.supplierDetails && !section.prices && !section.fixtures && !section.supplierDirectory && !section.official && !section.entries.length && <p className="knowledge-empty">—</p>}
+              {!section.links.length && !section.facts && !section.suppliers && !section.refineryMatches && !section.supplierDetails && !section.prices && !section.fixtures && !section.supplierDirectory && !section.official && !section.entries.length && <p className="knowledge-empty">—</p>}
             </section>)}</> : !statisticsMatch && !searchPending && !priceSearchReport.error && !(checkSupplierMatches && supplierMatches.error) && <p className="knowledge-empty" role="status">No results</p>}
             </>
           ) : activePrivateEntry?.controller.data ? (
@@ -550,7 +535,8 @@ export function KnowledgePanel({
                   {onOpen && portCountry && <div className="knowledge-related"><button onClick={() => onOpen("countries", { country: portCountry.id })}>Countries &amp; Ports ↗</button></div>}
                 </>
               )}
-              {isLocation && active.role === "uploaded-documents" && <PortDocuments showEmpty={!active.entries.length}
+              {referencesOpen && <ReferenceList links={references} />}
+              {isLocation && referencesOpen && <PortDocuments catalogView showEmpty={!active.entries.length && !references.length}
                 scopes={[{ target: actual }, ...(countryTarget ? [{ target: countryTarget }] : [])]} />}
               {actual.kind === "supplier" && active.role === "supplier-information" && supplierInformation}
               {active.entries.length ? active.entries.map(entry => renderEntry(entry)) : active === overview || active.id === officialSection?.id || (isLocation && active.role === "uploaded-documents") || (actual.kind === "supplier" && active.role === "supplier-information" && supplierInformation) ? null : <p className="knowledge-empty">—</p>}
@@ -681,7 +667,7 @@ export function KnowledgeBlockView({
         </div>
       </header>
       {block.type === "text" ? (
-        <p className="knowledge-prose"><TextWithLinks text={block.text} /></p>
+        <p className="knowledge-prose"><TextWithLinks compact text={block.text} /></p>
       ) : block.type === "file" ? (
         <a href={block.url} target="_blank" rel="noreferrer">
           <FileText size={14} /> {block.title} ↗

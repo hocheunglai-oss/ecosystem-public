@@ -36,7 +36,7 @@ function rows(){pane.replaceChildren();let duplicateVisible=false;for(const name
  if(search.value?!name.includes(search.value):!visibleWithoutSearch)continue;
  const row=document.createElement('div');row.setAttribute('role','row');const s=document.createElement('span');s.dir='auto';s.title=name;s.textContent=name;row.append(s);
  if(name==='Test Supplier A'){const count=document.createElement('span');count.setAttribute('aria-label','3 unread messages');count.textContent='3';row.append(count);}
- row.onclick=e=>{if(e.isTrusted)select(name)};pane.append(row);}}
+ row.onclick=e=>{if(e.isTrusted)setTimeout(()=>select(name),window.openDelay||0)};pane.append(row);}}
 search.oninput=rows;select('Test Supplier A');
 const sendButton=document.querySelector('footer [title="Send"]');
 box.oninput=()=>{sendButton.disabled=true;clearTimeout(window.enableSend);window.enableSend=setTimeout(()=>{sendButton.disabled=false},350)};
@@ -252,26 +252,44 @@ for (const [width, colorScheme] of [
       await expect(board.getByRole('button', { name: 'SHOW HIDDEN' })).toHaveCount(0);
     }
     await board.locator('#edit-opening').click();
-    const transfer = board.locator('#transfer');
-    await expect(transfer).toBeVisible();
-    assert.ok(await transfer.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await expect(board.locator('#opening')).toBeVisible();
+    await expect(board.locator('.template button')).toHaveCount(1);
     if (process.env.ECO_SPEED_BOARD_UI_OUTPUT) await dock.screenshot({
-      path: join(process.env.ECO_SPEED_BOARD_UI_OUTPUT, 'transfer-' + width + '-' + colorScheme + '.png'),
+      path: join(process.env.ECO_SPEED_BOARD_UI_OUTPUT, 'template-' + width + '-' + colorScheme + '.png'),
     });
-    const downloading = wa.waitForEvent('download', { timeout: 8000 });
-    await board.locator('#backup').click();
-    const backup = await readFile(await (await downloading).path());
-    const saved = JSON.parse(backup.toString());
-    assert.equal(saved.chats[0].label, 'Morning Desk');
-    assert.equal(saved.chats[0].name, 'Test Supplier A');
-    assert.deepEqual(Object.keys(saved).sort(), ['account','chats','format','opening','useTemplate']);
-    const upload = () => board.locator('#backup-file').setInputFiles({
-      name:'shortcuts.json', mimeType:'application/json', buffer:backup,
-    });
-    await upload();
-    await expect(board.getByRole('alert')).toContainText('ALREADY HAS SAVED SETTINGS');
     await board.locator('#edit-opening').click();
+    const composer = wa.locator('footer [contenteditable=true]');
+    async function typeAfterQuote(text) {
+      await expect(composer).toBeFocused();
+      await expect(composer).toContainText(text.split('\n')[0]);
+      await wa.keyboard.type('here');
+      // Chromium renders empty lines as <div><br></div>. innerText counts the placeholder twice.
+      const lines = await composer.evaluate(el => [...el.childNodes].map(node => node.textContent));
+      assert.deepEqual(lines, [...text.split('\n'), '', 'here']);
+    }
     if (width === 1440) {
+      const target = board.locator('#supplier .target');
+      await wa.evaluate(() => { select('Buyer Desk'); window.openDelay = 2800; });
+      const search = wa.locator('#side input');
+      await search.fill('Manual search');
+      await target.click();
+      await expect(board.getByRole('alert')).toContainText('CLEAR THE WHATSAPP SEARCH');
+      await expect(search).toHaveValue('Manual search');
+      await expect(wa.locator('#main header')).toHaveText('Buyer Desk');
+      await search.fill('');
+      await target.click();
+      await expect(wa.locator('#main header')).toHaveText('Test Supplier A');
+      await expect(composer).toBeFocused();
+      await wa.evaluate(() => { window.openDelay = 0; });
+      await wa.keyboard.type('Draft');
+      await composer.press('Home');
+      await target.click();
+      await expect(composer).toBeFocused();
+      await wa.keyboard.type(' remains');
+      await expect(composer).toHaveText('Draft remains');
+      await expect(wa.locator('#side input')).toHaveValue('');
+      assert.equal(await wa.evaluate(() => window.sent.length), 0);
+      await composer.fill('');
       await board.getByRole('button', { name: 'Manage Morning Desk' }).dragTo(board.locator('#buyer'));
       await expect(board.locator('#buyer .chat')).toContainText('Morning Desk');
       await board.getByRole('button', { name: 'Manage Morning Desk' }).press('Alt+ArrowLeft');
@@ -280,6 +298,7 @@ for (const [width, colorScheme] of [
       await row(1).locator('.pick').click();
       await row(2).locator('.pick').click();
       await expect(board.locator('#send')).toHaveText('SEND TEMP & 2 ENQS');
+      await expect(board.locator('#send')).toHaveCSS('background-color', 'rgb(22, 93, 194)');
       await row(1).dragTo(board.locator('#supplier .chat'));
       await expect.poll(() => wa.evaluate(() => window.sent.length)).toBe(1);
       const [sent] = await wa.evaluate(() => window.sent);
@@ -297,13 +316,8 @@ for (const [width, colorScheme] of [
       await expect(row(4)).toHaveAttribute('data-amended', 'false');
       await row(2).locator('.arrow').click();
       await expect(wa.locator('#main header')).toHaveText('Buyer Desk');
-      await expect(wa.locator('footer [contenteditable=true]')).toContainText('*TEST NEXT');
+      await typeAfterQuote(records[1].text);
       assert.equal(await wa.evaluate(() => window.sent.length), 2);
-      assert.ok(
-        await wa
-          .locator('footer [contenteditable=true]')
-          .evaluate((el) => el.innerText.startsWith('*TEST NEXT') && el.innerText.endsWith('\n')),
-      );
       await row(1).locator('.arrow').click();
       await expect(board.getByRole('alert')).toContainText('EXISTING WHATSAPP DRAFT');
       assert.equal(await wa.evaluate(() => window.sent.length), 2);
@@ -324,7 +338,6 @@ for (const [width, colorScheme] of [
       await expect(row(1).locator('.pick')).toBeDisabled();
       assert.ok(reads.delta > 0 && reads.details > 0);
       const supplier = board.locator('#supplier .chat');
-      const composer = wa.locator('footer [contenteditable=true]');
       await wa.evaluate(() => select('Test Supplier A'));
       const prepared = 'Good day, please quote for the following enquiries.\n\n' + records[2].text;
       await composer.fill(prepared + ' PERSONAL NOTE');
@@ -483,9 +496,7 @@ for (const [width, colorScheme] of [
       routeName = 'Buyer Desk';
       await wa.evaluate(() => { select('Buyer Desk'); document.querySelector('footer [contenteditable]').innerText = ''; });
       await batchRow.locator('.arrow').click();
-      const quote = members.map(i => '*' + i.text + '*\n').join('');
-      await expect.poll(async () => (await wa.locator('footer [contenteditable]').innerText())
-        .replace(/\n+$/, '\n')).toBe(quote);
+      await typeAfterQuote(members.map(i => i.text).join('\n'));
       await expect(board.locator('#send')).toContainText('4 ENQS');
       assert.equal(await wa.evaluate(() => window.sent.length), count);
       await batchRow.dragTo(board.locator('.chat').filter({hasText:'Morning Desk'}));
@@ -553,20 +564,11 @@ for (const [width, colorScheme] of [
     await expect(feed.locator('[data-closed="true"]')).toHaveCount(records.filter(i => i.status !== 'open').length);
     await expect(row(2)).toHaveCount(0);
     assert.equal(await wa.evaluate(() => Boolean(window.scheduled)), false);
-    await board.locator('#edit-opening').click();
-    await upload();
-    await expect(board.getByRole('alert')).toContainText('FOR THIS ECO ACCOUNT');
-    await expect(board.locator('#supplier .chat')).toHaveCount(0);
-    // Emulate a new Store installation with empty storage in this disposable profile.
-    await worker.evaluate(owner => chrome.storage.local.remove('eco-spc-speed-board:' + owner), actor);
     account = actor;
     await wa.reload();
-    await expect(feed).toBeVisible();
-    await board.locator('#edit-opening').click();
-    await upload();
-    await expect(board.getByRole('alert')).toContainText('TEMPLATE RESTORED');
-    await wa.reload();
-    await expect(board.locator('#supplier .chat')).toContainText('Morning Desk');
+    await expect(board.locator('#supplier .target')).toHaveText(
+      width === 1440 ? ['Morning Desk', 'Test Supplier B'] : ['Morning Desk'],
+    );
     console.log('PASS', width, colorScheme, reads);
   } finally {
     await browser.close();

@@ -167,7 +167,7 @@ async function trade(tabId, input) {
       // Wait for WhatsApp search results, including duplicates and virtual rows.
       let previous = '',
         stable = 0;
-      for (let i = 0; i < 25; i++) {
+      for (let i = 0; i < 50; i++) {
         await delay(140);
         const result = await page('search-result', values);
         stable = result === previous ? stable + 1 : 0;
@@ -182,13 +182,18 @@ async function trade(tabId, input) {
       if (!(await click('row-point', { ...values, searched: Boolean(ownSearch) })))
         fail('EXACT WHATSAPP CHAT UNAVAILABLE');
     } else if (match !== 'open') fail('EXACT WHATSAPP CHAT UNAVAILABLE');
-    for (let i = 0; i < 20 && !(await page('is-open', values)); i++) await delay(120);
+    // Wait for a slow conversation mount without ever clicking a chat or Send twice.
+    for (let i = 0; i < 50 && !(await page('is-open', values)); i++) await delay(120);
     if (!(await page('is-open', values))) fail('EXACT WHATSAPP CHAT UNAVAILABLE');
     if (ownSearch) {
       await page('clear-search', { name: ownSearch });
       ownSearch = '';
     }
-    if (input.kind === 'open') return { ok: true };
+    if (input.kind === 'open') {
+      await active(id);
+      if (!(await page('focus-composer', values))) fail('CHECK THE WHATSAPP CHAT');
+      return { ok: true };
+    }
     const reply = input.kind === 'reply';
     const ownerRows = await currentRows(input.account, input.refs);
     if (ownerRows.some((item) => !open(item))) fail('ENQUIRY IS CLOSED');

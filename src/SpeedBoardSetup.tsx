@@ -48,8 +48,8 @@ export default function SpeedBoardSetup() {
   const store = release?.storeId;
   const latest = release?.latest;
   const current = installed && latest && supportsBoard(installed, latest);
-  const warning = copies.size > 1 ? 'Multiple copies detected. Keep one enabled after transferring shortcuts.'
-    : store && installed && !copies.has(store) ? 'Manual copy. Back up shortcuts and template before switching to the Store.'
+  const warning = copies.size > 1 ? 'Multiple copies detected. Keep one enabled.'
+    : store && installed && !copies.has(store) ? 'Manual copy.'
     : installed && latest && !current ? (store ? 'Update available. Chrome updates automatically when idle.'
       : 'Update available. Replace the files in the same folder and reload the extension.')
     : null;

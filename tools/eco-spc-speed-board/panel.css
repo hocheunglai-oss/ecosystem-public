@@ -168,15 +168,17 @@ main > section {
 }
 #send:disabled {
   background: var(--ui-surface);
-  color: #366358;
+  color: var(--ui-muted);
   opacity: 1;
 }
 [data-add],
 #send {
   color: #fff;
 }
-[data-add='supplier'],
 #send {
+  background: var(--ui-link);
+}
+[data-add='supplier'] {
   background: var(--supplier);
 }
 [data-add='buyer'] {
@@ -351,26 +353,6 @@ li {
   grid-column: 1/-1;
   resize: vertical;
 }
-#transfer {
-  grid-column: 1/-1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-#transfer span {
-  flex-basis: 100%;
-  font-size: var(--ui-text-meta);
-  color: var(--ui-muted);
-}
-#transfer button {
-  flex: 1;
-  min-height: 36px;
-  font-size: var(--ui-text-action-compact);
-  font-weight: var(--ui-weight-label);
-}
-@media (pointer: coarse) {
-  #transfer button { min-height: 44px; }
-}
 #action-error {
   position: fixed;
   z-index: 4;
@@ -388,11 +370,6 @@ li {
 }
 #action-error:empty {
   display: none;
-}
-#action-error.success {
-  color: var(--ui-ink);
-  background: var(--supplier-bg);
-  border-color: var(--supplier);
 }
 #feed {
   padding: 1px 8px 4px 4px;

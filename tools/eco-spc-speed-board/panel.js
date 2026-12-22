@@ -1,5 +1,4 @@
 import { amendment } from './enquiry.js';
-import { portableSettings, restoreSettings } from './transfer.js';
 import {
   batch,
   batchTitle,
@@ -66,9 +65,8 @@ function button(label, fn, cls, name) {
   b.onclick = fn;
   return b;
 }
-function actionError(message = '', success = false) {
+function actionError(message = '') {
   clearTimeout(errorTimer);
-  $('action-error').classList.toggle('success', success);
   $('action-error').textContent = message;
   if (message) errorTimer = setTimeout(() => actionError(), 6500);
 }
@@ -788,48 +786,9 @@ for (const control of document.querySelectorAll('[data-add]'))
   };
 function toggleOpening(edit) {
   $('opening').hidden = !edit;
-  $('transfer').hidden = !edit;
   $('edit-opening').textContent = edit ? 'DONE' : 'EDIT';
   $('edit-opening').setAttribute('aria-expanded', String(edit));
 }
-$('backup').onclick = async () => {
-  const owner = account;
-  try {
-    if (!owner || (await feed({ token })).account !== owner || account !== owner) throw Error('CHECK YOUR LIVE ECO SESSION');
-    const data = portableSettings(owner, prefs);
-    const link = document.createElement('a');
-    link.download = 'ECO-Speed-Board-shortcuts.json';
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-  } catch (error) { actionError(error.message); }
-};
-$('restore').onclick = () => $('backup-file').click();
-$('backup-file').onchange = async event => {
-  const owner = account, file = event.target.files[0];
-  event.target.value = '';
-  if (!owner || !file) return;
-  try {
-    if (file.size > 512 * 1024) throw Error('INVALID SPEED BOARD BACKUP');
-    const data = JSON.parse(await file.text());
-    if ((await feed({ token })).account !== owner || account !== owner) throw Error('CHECK YOUR LIVE ECO SESSION');
-    const restored = restoreSettings(owner, prefs, data);
-    const previous = prefs;
-    const next = { ...prefs, ...restored };
-    prefs = next;
-    try { await save(); }
-    catch {
-      if (prefs === next) prefs = previous;
-      throw Error('COULD NOT SAVE SETTINGS');
-    }
-    if (prefs !== next) return;
-    $('use-template').checked = prefs.useTemplate;
-    $('opening').value = prefs.opening;
-    renderChats();
-    setSendLabel();
-    actionError('SHORTCUTS AND TEMPLATE RESTORED', true);
-  } catch (error) { actionError(error instanceof SyntaxError ? 'INVALID SPEED BOARD BACKUP' : error.message); }
-};
 $('edit-opening').onclick = () => {
   toggleOpening($('opening').hidden);
   if (!$('opening').hidden) $('opening').focus();

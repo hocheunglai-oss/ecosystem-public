@@ -278,6 +278,26 @@
     const box = composer(name, expectedKind);
     if (!box) return false;
     if (step === 'is-open') return true;
+    if (step === 'focus-composer') {
+      box.focus();
+      if (document.activeElement !== box || composer(name, expectedKind) !== box) return false;
+      // Keep a restored draft intact. An empty paragraph ends in a placeholder break.
+      let end = box;
+      while (end.lastChild && end.lastChild.nodeName !== 'BR' && end.lastChild.contentEditable !== 'false')
+        end = end.lastChild;
+      const range = document.createRange();
+      if (end.lastChild?.nodeName === 'BR') {
+        range.setStartBefore(end.lastChild);
+        range.collapse(true);
+      } else {
+        range.selectNodeContents(end);
+        range.collapse(false);
+      }
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return box.contains(selection.anchorNode);
+    }
     if (step === 'empty') return plainComposer(box) && !inputText(box);
     if (step === 'focus-empty') {
       if (!plainComposer(box) || inputText(box)) return false;

@@ -39,7 +39,7 @@ export function canQuote(rows) {
 export function replyDraft(rows) {
   if (!canQuote(rows)) return '';
   return [...rows].sort((a, b) => a.batchPosition - b.batchPosition)
-    .map(row => '*' + row.text.replaceAll('*', '') + '*\n').join('');
+    .map(row => row.text.replaceAll('*', '').trim()).join('\n') + '\n\n';
 }
 
 export function duplicates(items) {

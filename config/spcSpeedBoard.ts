@@ -1,6 +1,6 @@
 export const spcSpeedBoardPackageFiles = [
   ...['README.md', 'manifest.json', 'background.js', 'eco.js', 'chat.js', 'dock.css',
-    'panel.html', 'panel.js', 'panel.css', 'model.js', 'enquiry.js', 'version.js', 'transfer.js',
+    'panel.html', 'panel.js', 'panel.css', 'model.js', 'enquiry.js', 'version.js',
     'icon-16.png', 'icon-48.png', 'icon-128.png',
     'spc-sidebar-logo.png']
     .map(name => ['tools/eco-spc-speed-board/' + name, name] as const),

@@ -33,7 +33,8 @@ test('bulk reply is scoped to one routable batch in original order, even for rep
   const rows = [3, 2, 1].map(n => ({ ...normal, id: 'r' + n, canReply: true,
     batchId: '10000000-0000-4000-8000-000000000001', batchPosition: n,
     text: n === 1 ? 'FIRST' : '*REPEATED*' }));
-  assert.equal(replyDraft(rows), '*FIRST*\n*REPEATED*\n*REPEATED*\n');
+  assert.equal(replyDraft([{ ...normal, canReply: true }]), 'EXAMPLE (9876543) / SG 9 DEC / VLSFO 90 MT / COQ REQUIRED\n\n');
+  assert.equal(replyDraft(rows), 'FIRST\nREPEATED\nREPEATED\n\n');
   for (const change of [{ canReply: false }, { status: 'postponed' }, { batchPosition: 3 },
     { batchId: '10000000-0000-4000-8000-000000000002' }]) {
     assert.equal(replyDraft([rows[0], { ...rows[1], ...change }]), '');

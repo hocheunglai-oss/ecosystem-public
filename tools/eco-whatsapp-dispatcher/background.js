@@ -84,12 +84,6 @@ async function click(command, point, beforePress) {
   await command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
 }
 
-async function clearSelectedText(command) {
-  for (const type of ['rawKeyDown','keyUp']) {
-    await command('Input.dispatchKeyEvent', { type, key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
-  }
-}
-
 async function waitFor(delays, check) {
   for (const delay of delays) {
     await wait(delay);
@@ -104,9 +98,23 @@ async function checkConnection(token) {
   if (latest.paused || latest.token !== token) throw new DispatcherError('Dispatcher paused or changed.');
 }
 
+async function checkTab(tabId) {
+  const tabs = await chrome.tabs.query({ url: whatsAppOrigin + '/*' });
+  if (tabs.length !== 1 || tabs[0].id !== tabId || tabs[0].discarded || tabs[0].incognito) {
+    throw new DispatcherError('Keep one dedicated WhatsApp Web tab open.');
+  }
+}
+
 async function send(tabId, token, job, beforeUncertainDelivery) {
   const { groupName, message } = job;
   return withTab(tabId, async (command, evaluate) => {
+    async function checkSession(type = 'check-active') {
+      await checkTab(tabId);
+      await checkConnection(token);
+      const result = await chrome.tabs.sendMessage(tabId, { type }, { frameId: 0 });
+      if (result?.ready !== true) throw new DispatcherError('WhatsApp session changed.');
+    }
+    await checkSession('prepare');
     if (!await evaluate('focusSearch')) throw new DispatcherError('Check WhatsApp search.');
     let staged = false, pressed = false;
     try {
@@ -125,7 +133,7 @@ async function send(tabId, token, job, beforeUncertainDelivery) {
       });
       if (!row) throw new DispatcherError('Group not found. Check WhatsApp.');
       await click(command, row, async () => {
-        await checkConnection(token);
+        await checkSession();
         const current = await findGroup();
         if (!current || current.x !== row.x || current.y !== row.y) throw new DispatcherError('Search result moved.');
       });
@@ -135,10 +143,14 @@ async function send(tabId, token, job, beforeUncertainDelivery) {
       }
       // Allow an existing draft or outgoing message to render with the conversation.
       await wait(300);
-      await checkConnection(token);
+      await checkSession();
       if (await evaluate('matchingOutgoing', groupName, message)) {
         beforeUncertainDelivery();
         throw new DispatcherError('Matching message found. Check the group.');
+      }
+      if (await evaluate('matchingDraft', groupName, message)) {
+        beforeUncertainDelivery();
+        throw new DispatcherError('Matching draft found. Check the group.');
       }
       if (!await evaluate('focusEmptyComposer', groupName)) throw new DispatcherError('Check the group and any existing draft.');
       // An interrupted paste can leave a sendable draft, even if the command throws.
@@ -158,7 +170,7 @@ async function send(tabId, token, job, beforeUncertainDelivery) {
       const point = await submission();
       if (!point) throw new DispatcherError('WhatsApp changed before sending.');
       await click(command, point, async () => {
-        await checkConnection(token);
+        await checkSession();
         const current = await submission();
         if (!current || current.x !== point.x || current.y !== point.y ||
             performance.now() - started >= permit.sendWindowMs || Date.now() - wallTime >= permit.sendWindowMs) {
@@ -174,12 +186,8 @@ async function send(tabId, token, job, beforeUncertainDelivery) {
       if (!tick) throw new DispatcherError('No tick. Check the group before retrying.');
     } finally {
       // Any draft after the press may belong to the operator.
-      if (staged && !pressed && await evaluate('clearOwnDraft', groupName, message).catch(() => false)) {
-        await clearSelectedText(command).catch(() => {});
-      }
-      if (await evaluate('clearSearch', groupName).catch(() => false)) {
-        await clearSelectedText(command).catch(() => {});
-      }
+      if (staged && !pressed) await evaluate('clearOwnDraft', groupName, message).catch(() => {});
+      await evaluate('clearSearch', groupName).catch(() => {});
     }
   });
 }
@@ -214,12 +222,14 @@ async function report(token, receipt) {
   return { sent: false };
 }
 
-async function processQueue(tabId) {
+async function processQueue(tabId, reportOnly) {
   const { token, paused } = await credential();
   if (!token || paused) return;
   const { receipt, lastIssue: previousIssue } = await session.get(['receipt', 'lastIssue']);
   if (receipt) return report(token, receipt);
+  if (reportOnly) return;
 
+  await checkTab(tabId);
   const { job } = await request('claim', token);
   let action = 'failed-before-send', lastIssue = '';
   try {
@@ -302,12 +312,12 @@ chrome.runtime.onMessage.addListener((input, sender, respond) => {
   async function handle() {
     if (sender.url === chrome.runtime.getURL('connect.html')) return popup(input);
     const id = sender.tab?.id;
-    if (input.type !== 'poll' || !Number.isInteger(id) || !sender.url || new URL(sender.url).origin !== whatsAppOrigin ||
+    if (!['poll', 'report-only'].includes(input.type) || !Number.isInteger(id) || !sender.url || new URL(sender.url).origin !== whatsAppOrigin ||
         sender.frameId !== 0) throw new Error('Invalid dispatcher request.');
     if (active) return {};
     active = true;
     try {
-      return await processQueue(id);
+      return await processQueue(id, input.type === 'report-only');
     } catch (error) {
       const connectionIssue = error instanceof DispatcherError ? error.message : 'ECO unavailable. Check the connection.';
       setWarning(true);

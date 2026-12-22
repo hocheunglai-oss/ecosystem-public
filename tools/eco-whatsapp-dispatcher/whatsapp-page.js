@@ -22,6 +22,55 @@ function whatsappPage() {
       .filter(element => visible(element) && /^(?:search\b|$)/i.test(element.getAttribute('aria-label') || ''));
     return candidates.length === 1 ? candidates[0] : null;
   };
+  const fieldText = element => element.value ?? element.innerText;
+  const shown = selector => [...document.querySelectorAll(selector)].filter(visible);
+  function blocked() {
+    if (!navigator.onLine || shown('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"],[data-testid="media-editor"],[data-testid="media-preview"],[data-testid="attachment-preview"],[aria-label="Cancel reply"],[aria-label="Cancel edit"]').length) return true;
+    return shown('#side [role="alert"],#side [role="status"],#side [data-testid*="alert"]').some(element =>
+      /^(?:computer not connected|phone not connected|connecting\b|waiting for network|no internet connection|whatsapp is open in another window)/i.test(clean(element.innerText)));
+  }
+  // Only the isolated content script keeps these references. No query or chat
+  // text is sent to the worker or stored on disk.
+  function screen() {
+    const element = search();
+    if (!element || blocked()) return null;
+    const menus = shown('[role="menu"]');
+    let toggle;
+    if (menus.length) {
+      // Close only the exact open WhatsApp menu through its own toggle.
+      const [menu] = menus;
+      if (menus.length !== 1 || !menu.id || menu.querySelector('input,textarea,[contenteditable="true"]')) return null;
+      const buttons = shown('#side header [aria-label="Menu"][aria-expanded="true"],#main header [aria-label="Menu"][aria-expanded="true"]')
+        .filter(button => button.getAttribute('aria-controls') === menu.id && button.matches('button,[role="button"]'));
+      if (buttons.length !== 1) return null;
+      toggle = buttons[0];
+    }
+    const value = fieldText(element);
+    // Never treat an unknown editable, in-chat search or contact field as disposable.
+    if (clean(value) && !/^search(?: or start a new chat| chats)?$/i.test(clean(element.getAttribute('aria-label')))) return null;
+    return { element, value, toggle, menu: menus[0] };
+  }
+  function sameScreen(first, next) {
+    return Boolean(first && next && first.element === next.element && first.value === next.value &&
+      first.toggle === next.toggle && first.menu === next.menu);
+  }
+  function prepareScreen(expected) {
+    if (!sameScreen(expected, screen())) return false;
+    if (expected.toggle) {
+      expected.toggle.click();
+      if (!sameScreen({ ...expected, toggle: undefined, menu: undefined }, screen())) return false;
+    }
+    const { element, value } = expected;
+    if (!clean(value)) return true;
+    return Boolean(point(element) && clearField(element, value, search));
+  }
+  // Recheck ownership and delete synchronously. A later Backspace could land
+  // in a different field if focus moves between browser commands.
+  function clearField(element, value, locate) {
+    if (blocked() || shown('[role="menu"]').length || !selectText(element) || locate() !== element ||
+        fieldText(element) !== value || document.activeElement !== element) return false;
+    return document.execCommand('delete') && !clean(fieldText(element));
+  }
   function composer(group) {
     const expected = groupKey('Type a message to group ' + group);
     const candidates = [...main()?.querySelectorAll('[contenteditable="true"][aria-label]') ?? []]
@@ -81,19 +130,24 @@ function whatsappPage() {
     return true;
   }
   return {
-    ready: () => { const element = search(); return Boolean(element && !clean(element.innerText || element.value)); },
+    screen, sameScreen, prepareScreen,
+    matchingDraft: (name, message) => {
+      const element = composer(name);
+      return Boolean(element && messageKey(element.innerText || element.textContent) === messageKey(message));
+    },
     matchingOutgoing: (group, message) => outgoing(group, message).length > 0,
     groupOpen: name => Boolean(composer(name)),
     acknowledged: (group, message) => outgoing(group, message, true).length > 0,
     focusSearch: () => {
-      const element = search();
-      return Boolean(element && !clean(element.innerText || element.value) && selectText(element));
+      const current = screen();
+      return Boolean(current && !current.menu && !clean(current.value) && selectText(current.element));
     },
     clearSearch: group => {
       const element = search();
-      return Boolean(element && groupKey(element.innerText || element.value) === groupKey(group) && selectText(element));
+      return Boolean(element && fieldText(element) === group && clearField(element, group, search));
     },
     openGroup: name => {
+      if (blocked() || shown('[role="menu"]').length) return null;
       const element = search();
       if (!element) return null;
       if (groupKey(element.innerText || element.value) !== groupKey(name)) return 'changed';
@@ -105,15 +159,17 @@ function whatsappPage() {
     },
     focusEmptyComposer: name => {
       const element = composer(name);
-      return Boolean(element && plainComposer(element) && !clean(element.innerText || element.textContent) && selectText(element));
+      return Boolean(element && !blocked() && !shown('[role="menu"]').length && plainComposer(element) &&
+        !clean(element.innerText || element.textContent) && selectText(element));
     },
     clearOwnDraft: (name, message) => {
       const element = composer(name);
-      return Boolean(element && clean(element.innerText || element.textContent) === clean(message) && selectText(element));
+      const locate = () => composer(name) === element && plainComposer(element) ? element : null;
+      return Boolean(element && locate() && fieldText(element) === message && clearField(element, message, locate));
     },
     submission: (name, message) => {
       const element = composer(name);
-      if (!element || !plainComposer(element) || messageKey(element.innerText || element.textContent) !== messageKey(message) || outgoing(name, message).length) return null;
+      if (!element || blocked() || shown('[role="menu"]').length || !plainComposer(element) || messageKey(element.innerText || element.textContent) !== messageKey(message) || outgoing(name, message).length) return null;
       const rect = element.getBoundingClientRect();
       const controls = element.closest('footer') || main();
       const buttons = [...controls.querySelectorAll('button[aria-label="Send"],[role="button"][aria-label="Send"],[data-testid="compose-btn-send"],[data-icon="wds-ic-send-filled"],[data-icon="send"]')]

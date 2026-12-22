@@ -14,7 +14,7 @@ const job = { id: 'example-job', claimToken: 'example-claim', groupName: group, 
 const bundle = Array.from({length:7},(_,i) => 'TEST VESSEL ' + i + ' (9876543) / SG ' + (10+i) + ' JAN / VLSFO 100 MT').join('\n\n');
 
 const shorter = '*AMENDED*\nTEST MERIDIAN (9876543) / SG 20 - 27 NOV / VLSFO 490 MT';
-function fakeWhatsApp({ duplicate, draft, pending, prior, plain }) {
+function fakeWhatsApp({ duplicate, draft, pending, prior, plain, priorPending, slow, changeSearch, retyped, reply, delayedDuplicate, latePending }) {
   return `<!doctype html><meta charset="utf-8"><style>
     #side { float:left; width:300px } #main { margin-left:310px } [role=row] { margin:6px; padding:12px }
     [role=textbox] { min-height:26px; padding:4px; border:1px solid; white-space:pre-wrap }
@@ -26,6 +26,7 @@ function fakeWhatsApp({ duplicate, draft, pending, prior, plain }) {
     <div role="row" hidden><span title="${group} 2">${group} 2</span></div></div></div>
   <div id="main"><header></header><div id="messages"></div><div id="toolbar">
     <div aria-label="Unrelated chat" id="composer" contenteditable="true" role="textbox"></div>
+    ${reply ? '<button aria-label="Cancel reply">Cancel</button>' : ''}
     <button id="send" aria-label="Send">Send</button></div></div>
   <script>
     const box=document.querySelector('#composer');
@@ -33,15 +34,34 @@ function fakeWhatsApp({ duplicate, draft, pending, prior, plain }) {
     if(prior){
       const row=document.createElement('div');row.className='message-out';
       const body=document.createElement('span');body.className=${JSON.stringify(plain ? '' : 'selectable-text')};body.innerText=prior.replaceAll('*','');
-      const stamp=document.createElement('span');stamp.textContent=' 12:26 PM';stamp.setAttribute('aria-label','Sent');
+      const stamp=document.createElement('span');stamp.textContent=' 12:26 PM';stamp.setAttribute('aria-label','${priorPending ? 'Pending' : 'Sent'}');
       row.append(body,stamp);document.querySelector('#messages').append(row);
     }
-    search.addEventListener('input',()=>{for(const row of document.querySelectorAll('[role=row]'))row.hidden=!search.innerText;});
-    exact.addEventListener('click',()=>{box.setAttribute('aria-label','Type a message to group Test Group');box.textContent=${JSON.stringify(draft || '')};});
+    const slow=${JSON.stringify(slow || '')};
+    search.addEventListener('input',()=>{
+      if(search.innerText.trim() && ${Boolean(changeSearch)}) search.innerText='Another search';
+      const show=()=>{for(const row of document.querySelectorAll('[role=row]'))row.hidden=!search.innerText.trim();};
+      if(slow==='search') setTimeout(show,490);else show();
+      if(search.innerText.trim() && ${Boolean(delayedDuplicate)})setTimeout(()=>exact.after(exact.cloneNode(true)),55);
+    });
+    exact.addEventListener('click',()=>{
+      const open=()=>{box.setAttribute('aria-label','Type a message to group Test Group');box.textContent=${JSON.stringify(draft || '')};};
+      if(slow==='open') setTimeout(open,445);else open();
+      if(${Boolean(latePending)})setTimeout(()=>{
+        const row=document.createElement('div');row.className='message-out';row.innerText=${JSON.stringify(text)};
+        document.querySelector('#messages').append(row);
+      },15);
+    });
+    if(slow==='button'){
+      send.disabled=true;box.addEventListener('input',()=>setTimeout(()=>{send.disabled=false},180));
+    }
     window.sends=0;
     send.addEventListener('click',()=>{window.sends++;const row=document.createElement('div');row.className='message-out';row.textContent=box.innerText;
       const receipt=document.createElement('span');receipt.setAttribute('aria-label','${pending ? 'Pending' : 'Sent'}');row.append(receipt);
-      document.querySelector('#messages').append(row);box.replaceChildren();});
+      if(slow==='tick'){receipt.setAttribute('aria-label','Pending');setTimeout(()=>receipt.setAttribute('aria-label','Sent'),1100);}
+      document.querySelector('#messages').append(row);box.replaceChildren();
+      if(${Boolean(retyped)})box.innerText=${JSON.stringify(text)};
+    });
   </script>`;
 }
 
@@ -49,15 +69,19 @@ function fakeWhatsApp({ duplicate, draft, pending, prior, plain }) {
 {
   const content = await readFile(new URL('content.js', directory), 'utf8');
   const timers = [], replies = [{ ok: true, sent: true }, { ok: true }, { ok: false, sent: true }, null];
-  let ready = true, polls = 0;
+  let ready = true, polls = 0, nudge;
+  const events = {};
   const scope = {
     whatsappPage: () => ({ ready: () => ready }),
-    chrome: { runtime: { sendMessage: async () => {
+    window: { addEventListener: (name, fn) => { events[name] = fn; } },
+    navigator: { onLine: true },
+    chrome: { runtime: { id: 'synthetic', onMessage: { addListener: fn => { nudge = fn; } }, sendMessage: async () => {
       polls++;
       const reply = replies.shift();
       if (!reply) throw new Error('Connection lost');
       return reply;
     } } },
+    clearTimeout: () => { timers.length = 0; },
     setTimeout: (fn, delay) => timers.push({ fn, delay }),
   };
   runInNewContext(content, scope);
@@ -71,6 +95,20 @@ function fakeWhatsApp({ duplicate, draft, pending, prior, plain }) {
   }
   assert.equal(polls, 4);
   assert.equal(timers.shift().delay, 5000);
+  ready = true;
+  scope.navigator.onLine = false;
+  await events.online();
+  assert.equal(polls, 4);
+  scope.navigator.onLine = true;
+  nudge({ type: 'check-poll' }, { id: 'other' }, () => {});
+  assert.equal(polls, 4);
+  nudge({ type: 'check-poll' }, { id: 'synthetic' }, () => {});
+  await events.online();
+  assert.equal(polls, 5);
+  await events.online();
+  assert.equal(polls, 6);
+  assert.equal(timers.length, 1);
+  console.log('PASS dispatcher · recovery on reconnect and watchdog, one poll at a time');
 }
 
 const browser = await chromium.launch({ headless: true });
@@ -84,21 +122,55 @@ try {
     ['same-name duplicate', { duplicate: true }, ['heartbeat','claim','failed-before-send'], { sends: 0 }],
     ['existing draft', { draft: 'Existing draft' }, ['heartbeat','claim','failed-before-send'], { sends: 0, draft: 'Existing draft' }],
     ['pending receipt stays uncertain', { pending: true }, ['heartbeat','claim','reserve','review'], { sends: 1 }],
+    ...['search','open','button','tick'].map(slow => ['slow ' + slow, { slow }, ['heartbeat','claim','reserve','sent'], { sends: 1 }]),
+    ['exact prior message still pending', { prior: shorter, priorPending: true }, ['heartbeat','claim','review'], { sends: 0 }],
+    ['operator took over search', { changeSearch: true }, ['heartbeat','claim','failed-before-send'], { sends: 0, search: 'Another search' }],
+    ['identical draft typed after click', { retyped: true }, ['heartbeat','claim','reserve','sent'], { sends: 1, draft: text }],
+    ['two lost sent responses', { losses: 2 }, ['heartbeat','claim','reserve','sent','sent','sent'], { sends: 1 }],
+    ['lost review response', { pending: true, losses: 1 }, ['heartbeat','claim','reserve','review','review'], { sends: 1 }],
+    ['lost pre-send response', { duplicate: true, losses: 1 }, ['heartbeat','claim','failed-before-send','failed-before-send'], { sends: 0 }],
+    ['reservation denied', { deny: 'reserve' }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
+    ['lost reservation response', { loseReserve: true }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
+    ['sent report refused', { deny: 'sent' }, ['heartbeat','claim','reserve','sent'], { sends: 1, unconfirmed: true }],
+    ['group changes after reserve', { changed: true }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
+    ['two WhatsApp tabs', { concurrent: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['pending message rendered with history', { latePending: true }, ['heartbeat','claim','review'], { sends: 0 }],
+    ['reply in progress', { reply: true }, ['heartbeat','claim','failed-before-send'], { sends: 0 }],
+    ['second result arrives late', { delayedDuplicate: true }, ['heartbeat','claim','failed-before-send'], { sends: 0 }],
+    ['expired send permit', { expires: true }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
+    ['paused while reserving', { pause: true }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
+    ['restarted worker reports only the receipt', { losses: 3, restart: true }, ['heartbeat','claim','reserve','sent','sent','sent','sent'], { sends: 1 }],
+    ['expired report stops safely', { losses: 3, restart: true, stale: true }, ['heartbeat','claim','reserve','sent','sent','sent'], { sends: 1, unconfirmed: true }],
+    ['expired connection', { revoked: true }, ['heartbeat','claim'], { sends: 0 }],
   ]) {
     const context = await browser.newContext();
     try {
       await context.route(waUrl + '**', route => route.fulfill({ contentType: 'text/html', body: fakeWhatsApp(options) }));
       const page = await context.newPage(); await page.goto(waUrl);
       const cdp = await context.newCDPSession(page);
-      const state = {}, actions = [];
-      let listener, removeTab, loadTab, expireWake, awake = false;
+      const state = {}, actions = [], memory = {};
+      let alarm, nudges = 0, badge, elapsed = 0;
+      let listener, removeTab, loadTab, expireWake, awake = false, losses = options.losses || 0;
       const scope = {
         importScripts: () => {},
-        chrome: { storage: { local: { setAccessLevel: async ({accessLevel}) => assert.equal(accessLevel, 'TRUSTED_CONTEXTS'),
+        chrome: {
+          action: { setBadgeText: async input => { badge = input.text; } },
+          alarms: {
+            get: async () => null, create: async (name, options) => { memory.alarm = { name, ...options }; },
+            onAlarm: { addListener(fn) { alarm = fn; } },
+          },
+          storage: { session: {
+            get: async () => memory, set: async values => Object.assign(memory, values),
+            clear: async () => { for (const key in memory) delete memory[key]; },
+            remove: async key => { delete memory[key]; },
+          }, local: { setAccessLevel: async ({accessLevel}) => assert.equal(accessLevel, 'TRUSTED_CONTEXTS'),
           get: async () => state, set: async values => Object.assign(state, values) } },
           debugger: { attach: async () => {}, detach: async () => {}, sendCommand: (_, method, input) => cdp.send(method, input) },
           power: { requestKeepAwake(level) { assert.equal(level, 'system'); awake = true; }, releaseKeepAwake() { awake = false; } },
           tabs: { get: async () => ({ url: page.url() }),
+            query: async () => [{ id: 10 }], sendMessage: async (id, input, opts) => {
+              assert.equal(id, 10); assert.equal(input.type, 'check-poll'); assert.equal(opts.frameId, 0); nudges++;
+            },
             onRemoved: { addListener(fn) { removeTab = fn; } },
             onUpdated: { addListener(fn) { loadTab = fn; } } },
           runtime: { getURL: () => chromeUrl, onMessage: { addListener(callback) { listener = callback; } } } },
@@ -108,29 +180,78 @@ try {
           assert.equal(request.headers.Authorization, 'Bearer '+code);
           const input = JSON.parse(request.body);
           actions.push(input.action);
+          if (options.revoked && input.action === 'claim') return { ok: false, status: 401 };
+          if (input.action === 'reserve' && options.expires) elapsed = 10000;
+          if (input.action === 'reserve' && options.pause) state.paused = true;
+          if (options.deny === input.action) return { ok: true, json: async () => ({ accepted: false }) };
+          if (input.action === 'reserve' && options.loseReserve) throw new Error('Lost reservation');
+          if (input.action === 'reserve' && options.changed) await page.locator('#composer').evaluate(box => box.setAttribute('aria-label','Other group'));
+          if (['sent','review','failed-before-send'].includes(input.action) && losses-- > 0) throw new Error('Lost response');
           return { ok: true, json: async () => input.action === 'claim' ? { job: { ...job, message: options.bundle || (options.prior ? shorter : text) } } :
             input.action === 'reserve' ? { accepted: true, sendWindowMs: 10000 } : { accepted: true } };
         },
         setTimeout: (fn, ms) => { if (ms === 25000) { expireWake = fn; return; } return setTimeout(fn, Math.max(35,ms/12)); },
-        clearTimeout, AbortSignal, JSON, URL, performance,
+        clearTimeout, AbortSignal, JSON, URL, performance: { now: () => performance.now() + elapsed },
       };
       runInNewContext(whatsappPage + '\n' + background, scope);
       const invoke = (input, sender) => new Promise(resolve => listener(input, sender, resolve));
       const popup = { url: chromeUrl }, whatsapp = { url: waUrl, tab: { id: 10 }, frameId: 0 };
       assert.equal((await invoke({ type: 'state' }, whatsapp)).ok, false);
       assert.equal((await invoke({ type: 'poll' }, { ...whatsapp, url: 'https://example.test/' })).ok, false);
+      const checkAlarm = async () => { alarm({ name: 'check-dispatcher' }); await new Promise(resolve => setImmediate(resolve)); };
+      assert.equal(memory.alarm.periodInMinutes, 0.5);
       assert.equal((await invoke({ type: 'configure', code }, popup)).ok, true);
+      assert.match((await invoke({ type: 'state' }, popup)).status, /Waiting/);
+      await checkAlarm();
+      assert.equal(nudges, 1);
       assert.equal((await invoke({ type: 'pause', paused: true }, popup)).ok, true);
       await invoke({ type: 'poll' }, whatsapp);
+      await checkAlarm();
+      assert.equal(nudges, 1);
       assert.deepEqual(actions, ['heartbeat']);
       assert.equal(awake, false);
       await invoke({ type: 'pause', paused: false }, popup);
-      const result = await invoke({ type: 'poll' }, whatsapp);
+      const first = invoke({ type: 'poll' }, whatsapp);
+      if (options.concurrent) await invoke({ type: 'poll' }, { ...whatsapp, tab: { id: 12 } });
+      let result = await first;
+      if (options.restart) {
+        assert.equal(result.ok, false);
+        assert.equal(memory.receipt.action, 'sent');
+        assert.deepEqual(Object.keys(memory.receipt).sort(), ['action','claimToken','expires','id']);
+        assert.match((await invoke({ type: 'state' }, popup)).status, /Updating ECO/);
+        if (options.stale) memory.receipt.expires = Date.now() - 1;
+        // A fresh worker shares only extension storage with the interrupted worker.
+        runInNewContext(whatsappPage + '\n' + background, { ...scope });
+        result = await invoke({ type: 'poll' }, whatsapp);
+      }
       assert.deepEqual(actions, expected, JSON.stringify(result));
-      assert.equal(result.sent === true, expected.at(-1) === 'sent');
-      assert.equal(awake, true);
+      if (options.revoked) {
+        assert.equal(result.ok, false);
+        assert.equal(badge, '!');
+        assert.equal(awake, false);
+        assert.match((await invoke({ type: 'state' }, popup)).status, /Reconnect/);
+        assert.equal(await page.evaluate(() => window.sends), 0);
+        console.log('PASS dispatcher · ' + label);
+        continue;
+      }
+      assert.equal(badge, result.sent ? '' : '!');
+      await checkAlarm();
+      assert.equal(nudges, 1);
+      const health = await invoke({ type: 'state' }, popup);
+      assert.equal(memory.receipt, undefined);
+      assert.doesNotMatch(JSON.stringify([health, memory]), /example-claim|example-job|Test Group|Synthetic report|a{43}/);
+      if (result.sent) assert.equal(health.status, 'Polling ECO');
+      if (options.pending) assert.match(health.lastIssue, /No tick/);
+      if (extra.unconfirmed) assert.match(health.lastIssue, /unconfirmed/);
+      memory.lastPoll -= 25000;
+      await checkAlarm();
+      assert.equal(nudges, options.pause ? 1 : 2);
+      assert.equal(badge, '!');
+      assert.equal(result.sent === true, !extra.unconfirmed && expected.at(-1) === 'sent');
+      if (options.restart) expireWake();
+      assert.equal(awake, !options.restart);
       removeTab(11); loadTab(10, { status: 'complete' });
-      assert.equal(awake, true);
+      assert.equal(awake, !options.restart);
       if (options.duplicate) removeTab(10);
       else if (options.draft) loadTab(10, { status: 'loading' });
       else if (options.pending) expireWake();
@@ -138,7 +259,7 @@ try {
       assert.equal(awake, false);
       assert.equal(await page.evaluate(() => window.sends), extra.sends);
       if (options.bundle) assert.deepEqual((await page.locator('#messages .message-out').textContent()).split(/\n+/), bundle.split(/\n+/));
-      assert.equal((await page.locator('#search').innerText()).trim(), '');
+      assert.equal((await page.locator('#search').innerText()).trim(), extra.search || '');
       if (extra.draft) assert.equal(await page.locator('#composer').innerText(), extra.draft);
       console.log('PASS dispatcher · ' + label);
     } finally {

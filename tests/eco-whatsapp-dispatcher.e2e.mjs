@@ -65,17 +65,20 @@ function fakeWhatsApp({ duplicate, draft, pending, prior, plain, priorPending, s
   </script>`;
 }
 
+const content = await readFile(new URL('content.js', directory), 'utf8');
 // Content polling accelerates only an unequivocal send acknowledged by ECO.
 {
-  const content = await readFile(new URL('content.js', directory), 'utf8');
   const timers = [], replies = [{ ok: true, sent: true }, { ok: true }, { ok: false, sent: true }, null];
-  let ready = true, polls = 0, nudge;
+  let ready = true, polls = 0, reports = 0, nudge;
+  const current = { value: '' };
   const events = {};
   const scope = {
-    whatsappPage: () => ({ ready: () => ready }),
+    whatsappPage: () => ({ screen: () => ready ? current : null, sameScreen: (a, b) => a === b }),
+    performance: { now: () => 0 },
     window: { addEventListener: (name, fn) => { events[name] = fn; } },
     navigator: { onLine: true },
-    chrome: { runtime: { id: 'synthetic', onMessage: { addListener: fn => { nudge = fn; } }, sendMessage: async () => {
+    chrome: { runtime: { id: 'synthetic', onMessage: { addListener: fn => { nudge = fn; } }, sendMessage: async ({ type }) => {
+      if (type === 'report-only') { reports++; return {}; }
       polls++;
       const reply = replies.shift();
       if (!reply) throw new Error('Connection lost');
@@ -95,6 +98,7 @@ function fakeWhatsApp({ duplicate, draft, pending, prior, plain, priorPending, s
   }
   assert.equal(polls, 4);
   assert.equal(timers.shift().delay, 5000);
+  assert.equal(reports, 1);
   ready = true;
   scope.navigator.onLine = false;
   await events.online();
@@ -111,8 +115,111 @@ function fakeWhatsApp({ duplicate, draft, pending, prior, plain, priorPending, s
   console.log('PASS dispatcher · recovery on reconnect and watchdog, one poll at a time');
 }
 
+// A claim is needed to touch a stale screen. Real activity resets the idle
+// window and a late keystroke invalidates any offer made before the claim.
+{
+  const events = {}, requests = [], ready = [];
+  const current = { value: 'abandoned query' };
+  let clock = 0, listener, claimed = false, interrupted = false, prepared = 0;
+  const check = type => listener({ type }, { id: 'synthetic' }, result => ready.push(result.ready));
+  runInNewContext(content, {
+    performance: { now: () => clock },
+    whatsappPage: () => ({
+      screen: () => current, sameScreen: (a, b) => a === b,
+      prepareScreen: expected => { prepared++; return expected === current; },
+    }),
+    window: { addEventListener: (name, fn) => { events[name] = fn; } },
+    navigator: { onLine: true }, clearTimeout() {}, setTimeout() {},
+    chrome: { runtime: { id: 'synthetic', onMessage: { addListener(fn) { listener = fn; } },
+      sendMessage: async request => {
+        requests.push(request);
+        if (claimed && request.type === 'poll') {
+          if (interrupted) events.keydown({ type: 'keydown', isTrusted: true });
+          check('prepare');
+          check('check-active');
+          events.keydown({ type: 'keydown', isTrusted: true });
+          check('check-active');
+        }
+        return {};
+      },
+    } },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  clock = 14000;
+  events.input({ type: 'input', isTrusted: true });
+  await events.online();
+  clock = 28999;
+  await events.online();
+  clock = 29000;
+  await events.online();
+  assert.equal(prepared, 0);
+  claimed = interrupted = true;
+  await events.online();
+  assert.equal(prepared, 0);
+  interrupted = false;
+  await events.online();
+  clock += 15000;
+  await events.online();
+  assert.deepEqual(requests.map(r => r.type), ['report-only','report-only','report-only','poll','poll','report-only','poll']);
+  assert.doesNotMatch(JSON.stringify(requests), /abandoned query/);
+  assert.deepEqual(ready, [false,false,false,true,true,false]);
+  assert.equal(prepared, 1);
+  console.log('PASS dispatcher · stale search waits for idle and a job, typing invalidates the claim');
+}
+
 const browser = await chromium.launch({ headless: true });
 try {
+  const view = await browser.newPage();
+  try {
+    await view.setContent(fakeWhatsApp({}));
+    await view.addScriptTag({ content: whatsappPage });
+    const checks = await view.evaluate(() => {
+      const wa = whatsappPage();
+      const search = document.querySelector('#search');
+      const box = document.querySelector('#composer');
+      box.innerText = 'Other chat draft';
+      search.innerText = 'Abandoned';
+      const before = wa.screen();
+      search.innerText = 'New query';
+      const changed = !wa.prepareScreen(before) && search.innerText === 'New query';
+      search.setAttribute('aria-label', 'Search messages');
+      const unknown = !wa.screen();
+      search.setAttribute('aria-label', 'Search or start a new chat');
+      const banner = document.createElement('div');
+      banner.setAttribute('role', 'alert');
+      document.querySelector('#side').append(banner);
+      banner.innerText = 'Computer not connected';
+      const offline = !wa.screen();
+      banner.innerText = 'Not receiving notifications?';
+      const tip = wa.screen();
+      const overlay = document.createElement('div');
+      overlay.innerText = 'Open';
+      document.body.append(overlay);
+      overlay.setAttribute('role', 'dialog');
+      const dialog = !wa.prepareScreen(tip) && search.innerText === 'New query';
+      overlay.setAttribute('role', 'menu');
+      overlay.id = 'options';
+      const menu = !wa.screen();
+      const toggle = document.createElement('button');
+      toggle.textContent = 'Menu';
+      toggle.setAttribute('aria-label', 'Menu');
+      toggle.setAttribute('aria-controls', 'options');
+      toggle.setAttribute('aria-expanded', 'true');
+      document.querySelector('#main header').append(toggle);
+      toggle.onclick = () => overlay.remove();
+      const field = document.createElement('input');
+      overlay.append(field);
+      const form = !wa.screen();
+      field.remove();
+      const recovered = wa.prepareScreen(wa.screen()) && !overlay.isConnected && !search.innerText.trim();
+      const preserved = banner.isConnected && box.innerText === 'Other chat draft';
+      return { changed, unknown, offline, dialog, menu, form, recovered, preserved };
+    });
+    for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+    console.log('PASS dispatcher · clear verified search and menu only, preserve drafts, alerts and dialogs');
+  } finally {
+    await view.close();
+  }
   for (const [label, options, expected, extra] of [
     ['exact group and fresh acknowledgement', {}, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['seven enquiries, one group message', { bundle }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
@@ -121,6 +228,10 @@ try {
     ['exact prior message with only a time footer', { prior: shorter, plain: true }, ['heartbeat','claim','review'], { sends: 0 }],
     ['same-name duplicate', { duplicate: true }, ['heartbeat','claim','failed-before-send'], { sends: 0 }],
     ['existing draft', { draft: 'Existing draft' }, ['heartbeat','claim','failed-before-send'], { sends: 0, draft: 'Existing draft' }],
+    ['matching saved draft', { draft: text }, ['heartbeat','claim','review'], { sends: 0, draft: text }],
+    ['screen changed during claim', { interrupted: true }, ['heartbeat','claim','failed-before-send'], { sends: 0 }],
+    ['typing after reserve', { typing: true }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
+    ['second tab after reserve', { secondTab: true }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
     ['pending receipt stays uncertain', { pending: true }, ['heartbeat','claim','reserve','review'], { sends: 1 }],
     ...['search','open','button','tick'].map(slow => ['slow ' + slow, { slow }, ['heartbeat','claim','reserve','sent'], { sends: 1 }]),
     ['exact prior message still pending', { prior: shorter, priorPending: true }, ['heartbeat','claim','review'], { sends: 0 }],
@@ -133,7 +244,7 @@ try {
     ['lost reservation response', { loseReserve: true }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
     ['sent report refused', { deny: 'sent' }, ['heartbeat','claim','reserve','sent'], { sends: 1, unconfirmed: true }],
     ['group changes after reserve', { changed: true }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
-    ['two WhatsApp tabs', { concurrent: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['concurrent polls and duplicate tabs', { concurrent: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['pending message rendered with history', { latePending: true }, ['heartbeat','claim','review'], { sends: 0 }],
     ['reply in progress', { reply: true }, ['heartbeat','claim','failed-before-send'], { sends: 0 }],
     ['second result arrives late', { delayedDuplicate: true }, ['heartbeat','claim','failed-before-send'], { sends: 0 }],
@@ -149,7 +260,7 @@ try {
       const page = await context.newPage(); await page.goto(waUrl);
       const cdp = await context.newCDPSession(page);
       const state = {}, actions = [], memory = {};
-      let alarm, nudges = 0, badge, elapsed = 0;
+      let alarm, nudges = 0, badge, elapsed = 0, secondTab = false;
       let listener, removeTab, loadTab, expireWake, awake = false, losses = options.losses || 0;
       const scope = {
         importScripts: () => {},
@@ -168,8 +279,12 @@ try {
           debugger: { attach: async () => {}, detach: async () => {}, sendCommand: (_, method, input) => cdp.send(method, input) },
           power: { requestKeepAwake(level) { assert.equal(level, 'system'); awake = true; }, releaseKeepAwake() { awake = false; } },
           tabs: { get: async () => ({ url: page.url() }),
-            query: async () => [{ id: 10 }], sendMessage: async (id, input, opts) => {
-              assert.equal(id, 10); assert.equal(input.type, 'check-poll'); assert.equal(opts.frameId, 0); nudges++;
+            query: async () => secondTab ? [{ id: 10 }, { id: 12 }] : [{ id: 10 }],
+            sendMessage: async (id, input, opts) => {
+              assert.equal(id, 10); assert.equal(opts.frameId, 0);
+              if (input.type === 'prepare') return { ready: !options.interrupted };
+              if (input.type === 'check-active') return { ready: !options.typing || !actions.includes('reserve') };
+              assert.equal(input.type, 'check-poll'); nudges++;
             },
             onRemoved: { addListener(fn) { removeTab = fn; } },
             onUpdated: { addListener(fn) { loadTab = fn; } } },
@@ -182,6 +297,7 @@ try {
           actions.push(input.action);
           if (options.revoked && input.action === 'claim') return { ok: false, status: 401 };
           if (input.action === 'reserve' && options.expires) elapsed = 10000;
+          if (input.action === 'reserve' && options.secondTab) secondTab = true;
           if (input.action === 'reserve' && options.pause) state.paused = true;
           if (options.deny === input.action) return { ok: true, json: async () => ({ accepted: false }) };
           if (input.action === 'reserve' && options.loseReserve) throw new Error('Lost reservation');
@@ -211,9 +327,19 @@ try {
       assert.deepEqual(actions, ['heartbeat']);
       assert.equal(awake, false);
       await invoke({ type: 'pause', paused: false }, popup);
+      if (options.concurrent) {
+        secondTab = true;
+        await invoke({ type: 'poll' }, whatsapp);
+        assert.equal(badge, '!');
+        assert.match((await invoke({ type: 'state' }, popup)).status, /one dedicated/);
+        secondTab = false;
+      }
+      await invoke({ type: 'report-only' }, whatsapp);
+      assert.deepEqual(actions, ['heartbeat']);
       const first = invoke({ type: 'poll' }, whatsapp);
       if (options.concurrent) await invoke({ type: 'poll' }, { ...whatsapp, tab: { id: 12 } });
       let result = await first;
+      secondTab = false;
       if (options.restart) {
         assert.equal(result.ok, false);
         assert.equal(memory.receipt.action, 'sent');
@@ -222,7 +348,7 @@ try {
         if (options.stale) memory.receipt.expires = Date.now() - 1;
         // A fresh worker shares only extension storage with the interrupted worker.
         runInNewContext(whatsappPage + '\n' + background, { ...scope });
-        result = await invoke({ type: 'poll' }, whatsapp);
+        result = await invoke({ type: 'report-only' }, whatsapp);
       }
       assert.deepEqual(actions, expected, JSON.stringify(result));
       if (options.revoked) {

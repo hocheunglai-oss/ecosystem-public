@@ -1,13 +1,20 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ECO WhatsApp Dispatcher</title>
 <style>
 :root { color-scheme: light dark; font: 14px system-ui, sans-serif }
-body { box-sizing: border-box; width: 300px; padding: 12px }
-h1 { font-size: 16px; margin-top: 0 }
-label { display: grid; gap: 6px }
-input, button { box-sizing: border-box; width: 100%; font: inherit; min-height: 36px; margin-bottom: 8px }
+body { box-sizing: border-box; width: 300px; max-width: 100%; margin: 0; padding: 16px; color: CanvasText; background: Canvas }
+h1 { font-size: 15px; margin: 0 0 16px }
+label { display: grid; gap: 6px; font-size: 13px; font-weight: 600 }
+input, button { box-sizing: border-box; min-width: 0; width: 100%; font: 14px system-ui, sans-serif; min-height: 36px;
+  border: 1px solid GrayText; border-radius: 8px; padding: 6px 10px; margin-bottom: 8px }
+button { font-weight: 600; border-radius: 20px; cursor: pointer }
+form button { background: CanvasText; color: Canvas }
+button:disabled { opacity: .55; cursor: wait }
+[role=status] { white-space: pre-line; font-size: 13px; line-height: 1.5; margin: 6px 0 0 }
+[role=status]:empty { display: none }
 </style>
 <h1>ECO WHATSAPP DISPATCHER</h1>
 <form>

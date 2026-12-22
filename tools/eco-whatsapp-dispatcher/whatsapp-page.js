@@ -28,6 +28,12 @@ function whatsappPage() {
       .filter(element => groupKey(element.getAttribute('aria-label')) === expected && visible(element));
     return candidates.length === 1 ? candidates[0] : null;
   }
+  function plainComposer(element) {
+    const controls = element.closest('footer') || element.parentElement;
+    return controls && ![...controls.querySelectorAll(
+      '[data-testid="quoted-message"],[data-testid="quoted-message-preview"],[data-testid="compose-quoted-message"],[data-testid="edit-message-preview"],[aria-label="Cancel reply"],[aria-label="Cancel edit"]'
+    )].some(visible);
+  }
   function groupRows(name) {
     const pane = document.querySelector('#pane-side') || document.querySelector('#side');
     if (!pane) return [];
@@ -39,15 +45,16 @@ function whatsappPage() {
       .filter(row => row && pane.contains(row) && visible(row));
     return [...new Set(rows)].filter(row => !rows.some(other => other !== row && other.contains(row)));
   }
-  function outgoing(group, message) {
+  function outgoing(group, message, requireTick = false) {
     if (!composer(group)) return [];
     const rows = [...main().querySelectorAll('[data-testid="msg-container"], .message-out, [data-id^="true_"]')];
     return rows.filter(row => {
       const labels = [...row.querySelectorAll('[aria-label]')].map(element => clean(element.getAttribute('aria-label')).toLowerCase());
       const owns = row.closest('.message-out,[data-id^="true_"]') || labels.some(label => /^(you|你|您):?$/.test(label));
+      if (!visible(row) || !owns) return false;
       const acknowledged = labels.some(label => /^(?:\d{1,2}:\d{2}\s*(?:[ap]m)?\s*)?(sent|delivered|read|已发送|已傳送|已送达|已送達|已读|已讀)$/.test(label)) ||
         row.querySelector('[data-icon="msg-check"],[data-icon="msg-dblcheck"],[data-icon="msg-dblcheck-ack"],[data-icon="wds-ic-read"],[data-testid="msg-check"],[aria-label="wds-ic-read"]');
-      if (!visible(row) || !owns || !acknowledged) return false;
+      if (requireTick && !acknowledged) return false;
       // A later amendment can remove the final grade. Never accept a prefix of the earlier message.
       const bodies = row.querySelectorAll('[data-testid="msg-text"], .selectable-text, [data-pre-plain-text]');
       const expected = messageKey(message);
@@ -75,9 +82,9 @@ function whatsappPage() {
   }
   return {
     ready: () => { const element = search(); return Boolean(element && !clean(element.innerText || element.value)); },
-    groupMatchCount: name => groupRows(name).length,
+    matchingOutgoing: (group, message) => outgoing(group, message).length > 0,
     groupOpen: name => Boolean(composer(name)),
-    acknowledged: (group, message) => outgoing(group, message).length > 0,
+    acknowledged: (group, message) => outgoing(group, message, true).length > 0,
     focusSearch: () => {
       const element = search();
       return Boolean(element && !clean(element.innerText || element.value) && selectText(element));
@@ -87,14 +94,18 @@ function whatsappPage() {
       return Boolean(element && groupKey(element.innerText || element.value) === groupKey(group) && selectText(element));
     },
     openGroup: name => {
+      const element = search();
+      if (!element) return null;
+      if (groupKey(element.innerText || element.value) !== groupKey(name)) return 'changed';
       const rows = groupRows(name);
-      if (rows.length !== 1) return null;
+      if (rows.length > 1) return 'duplicate';
+      if (!rows.length) return null;
       rows[0].scrollIntoView({ block: 'nearest' });
       return point(rows[0]);
     },
     focusEmptyComposer: name => {
       const element = composer(name);
-      return Boolean(element && !clean(element.innerText || element.textContent) && selectText(element));
+      return Boolean(element && plainComposer(element) && !clean(element.innerText || element.textContent) && selectText(element));
     },
     clearOwnDraft: (name, message) => {
       const element = composer(name);
@@ -102,11 +113,12 @@ function whatsappPage() {
     },
     submission: (name, message) => {
       const element = composer(name);
-      if (!element || messageKey(element.innerText || element.textContent) !== messageKey(message) || outgoing(name, message).length) return null;
+      if (!element || !plainComposer(element) || messageKey(element.innerText || element.textContent) !== messageKey(message) || outgoing(name, message).length) return null;
       const rect = element.getBoundingClientRect();
-      const buttons = [...main().querySelectorAll('button[aria-label="Send"],[role="button"][aria-label="Send"],[data-icon="wds-ic-send-filled"],[data-icon="send"]')]
-        .map(icon => icon.closest('button,[role="button"]')).filter(button => button && !button.disabled &&
-          button.getAttribute('aria-disabled') !== 'true' && visible(button));
+      const controls = element.closest('footer') || main();
+      const buttons = [...controls.querySelectorAll('button[aria-label="Send"],[role="button"][aria-label="Send"],[data-testid="compose-btn-send"],[data-icon="wds-ic-send-filled"],[data-icon="send"]')]
+        .map(icon => icon.closest('button,[role="button"]') || icon.closest('[data-testid="compose-btn-send"]'))
+        .filter(button => button && !button.closest('button:disabled,[aria-disabled="true"]') && visible(button));
       const targets = [...new Set(buttons)].filter(button => {
         const bounds = button.getBoundingClientRect();
         return bounds.bottom >= rect.top - 20 && bounds.top <= rect.bottom + 40 && bounds.left >= rect.right - 180;

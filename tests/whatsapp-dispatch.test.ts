@@ -113,7 +113,7 @@ test('device claims project verified fields only and stop incomplete jobs before
   }
 });
 
-test('cancelled enquiries use a distinct but stable message for a new confirmation', async () => {
+test('only explicit reoffers get a heading, even when new singles or batches match a cancellation', async () => {
   async function message(data: object) {
     const response = await handleWhatsAppDispatch(post({action:'claim'}, { authorization: 'Bearer ' + code }),
       config, gateway(), async () => ({job: data}));
@@ -121,7 +121,9 @@ test('cancelled enquiries use a distinct but stable message for a new confirmati
   }
   const reissued = {...job, event:'created', reissue:job.reference};
   const original = await message(job);
-  assert.equal(await message(reissued), '*REOFFER*\n' + original);
-  assert.equal(await message(reissued), await message(reissued));
+  assert.equal(await message(reissued), original);
+  const items = [job, { ...job, vessel: 'SECOND SHIP' }];
+  assert.equal(await message({ ...reissued, items }), original + '\n\n' + original.replace('SYNTHETIC TRADER', 'SECOND SHIP'));
+  assert.equal(await message({ ...job, event: 'reoffer' }), '*REOFFER*\n' + original);
   assert.equal(await message({...reissued,reissue:'other'}),undefined);
 });

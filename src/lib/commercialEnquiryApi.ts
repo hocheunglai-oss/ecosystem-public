@@ -14,7 +14,8 @@ import { fixtureHistoryPageSize, type FixtureHistoryPage, type FixtureCancellati
 const unavailable = () => new Error('Enquiries are unavailable. Try again.');
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
-const strings = (value: unknown, keys: string[]) => record(value) && keys.every(key => typeof value[key] === 'string');
+const strings = <K extends string>(value: unknown, keys: K[]): value is Record<string, unknown> & Record<K, string> =>
+  record(value) && keys.every(key => typeof value[key] === 'string');
 function summary(value: unknown, owner: string): CommercialEnquirySummary {
   if (!record(value) || !uuid(value.id) || !uuid(value.ownerId) || value.ownerId !== owner
     || !Number.isSafeInteger(value.revision) || Number(value.revision) < 1
@@ -56,10 +57,10 @@ export function commercialDetail(value: unknown, owner: string): CommercialEnqui
 }
 export function commercialPage(value: unknown, owner: string, scope: CommercialEnquiryScope = 'mine'): CommercialEnquiryPage {
   if (!record(value) || !Array.isArray(value.items) || value.items.length > 100 || value.nextCursor !== null && typeof value.nextCursor !== 'string') throw unavailable();
-  const groups = value.spcGroups;
-  if (groups !== undefined && (scope !== 'workbench' || !record(groups) || typeof groups.private !== 'string'
-    || typeof groups.msc !== 'string' || !groups.private.trim() || !groups.msc.trim() || groups.private === groups.msc)) throw unavailable();
-  return { ...(groups ? { spcGroups: { private: String(groups.private), msc: String(groups.msc) } } : {}), items: value.items.map(item => {
+  const { spcGroups } = value;
+  if (spcGroups !== undefined && (scope !== 'workbench' || !strings(spcGroups, ['private','msc'])
+    || spcGroups.private === spcGroups.msc)) throw unavailable();
+  return { ...(spcGroups && { spcGroups }), items: value.items.map(item => {
     if (scope !== 'lost-records') return summary(item, owner);
     if (!isLostRecordSummary(item)) throw unavailable();
     return summary(item, item.ownerId);

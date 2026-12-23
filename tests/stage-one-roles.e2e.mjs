@@ -36,6 +36,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
       const problems = [];
       page.on('pageerror', error => problems.push(error.message));
       let actor = null, privateReads = 0, queueReads = 0;
+      let device = { connected:false, paused:false, paired:false }, pairings = 0;
       let storeId = null, latest = '1.10.0';
       const member = {...owner, id:'10000000-0000-4000-8000-000000000019', displayName:'SYNTHETIC MEMBER',
         email:'member@example.test', officeId:'CREDIT', officeName:'CREDIT', isAdmin:false};
@@ -65,11 +66,13 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           if (req.method()==='POST') {
             assert.ok(actor.isAdmin && actor.isSpcTrader);
             assert.deepEqual(req.postDataJSON(), {action:'connect'});
+            pairings++;
             return respond({token:'a'.repeat(43)});
           }
           assert.equal(req.method(),'GET');
           privateReads++;
-          return respond({routes:[{centre:'singapore',groupName:actor.isAdmin?group:'Synthetic Member Group',canConnect:actor.isAdmin,connected:false}]});
+          return respond({routes:[{centre:'singapore',groupName:actor.isAdmin?group:'Synthetic Member Group',
+            mscGroupName:actor.displayName==='SYNTHETIC TRADER'?'Synthetic Fleet Group':undefined,canConnect:actor.isAdmin,...device}]});
         }
         if (path === '/api/enquiries/test-policy') return respond({enabled:false,generation:''});
         if (path === '/api/enquiries/records') {
@@ -198,6 +201,28 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await connect.click();
         await expect(speedBoard(operator).getByRole('button',{name:'Copy connection code'})).toBeVisible();
         await close();
+        await details();
+        device = { connected:true, paired:true, paused:false };
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await expect(operator).toContainText('SPC dispatcher online');
+        await speedBoard(operator).getByRole('button',{name:'Replace dispatcher'}).scrollIntoViewIfNeeded();
+        await shot('dispatcher-online');
+        device = { connected:false, paired:true, paused:true };
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await expect(operator).toContainText('Dispatcher paused');
+        await expect(operator).not.toContainText('SPC dispatcher online');
+        const replace = speedBoard(operator).getByRole('button',{name:'Replace dispatcher'});
+        await replace.click();
+        await speedBoard(operator).getByRole('button',{name:'Cancel'}).scrollIntoViewIfNeeded();
+        await shot('dispatcher-replace');
+        await speedBoard(operator).getByRole('button',{name:'Cancel'}).click();
+        assert.equal(pairings,1);
+        await replace.click();
+        await speedBoard(operator).getByRole('button',{name:'Replace code'}).click();
+        await expect(speedBoard(operator).getByRole('button',{name:'Copy connection code'})).toBeVisible();
+        assert.equal(pairings,2);
+        device = { connected:false, paired:false, paused:false };
+        await close();
         for (const [index,[role,label,officeId]] of roles.entries()) {
           actor={...owner,id:'10000000-0000-4000-8000-00000000000'+(index+2),
             displayName:'SYNTHETIC '+role.toUpperCase(),isAdmin:false,isSpcTrader:role==='spc-trader',isManager:role==='manager',
@@ -214,7 +239,9 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           await close();
           const privateDetails=await details();
           await expect(privateDetails.getByRole('button',{name:'User Management',exact:true})).toHaveCount(0);
-          await expect(privateDetails.getByText('Synthetic Member Group',{exact:true})).toBeVisible();
+          const groups = role==='trader' ? 'Synthetic Member Group · Synthetic Fleet Group' : 'Synthetic Member Group';
+          await expect(privateDetails.getByText(groups,{exact:true})).toBeVisible();
+          if (role==='trader') await shot('spc-two-groups');
           if (role==='spc-trader') {
             const setup = speedBoard(privateDetails);
             const link = setup.getByRole('link');

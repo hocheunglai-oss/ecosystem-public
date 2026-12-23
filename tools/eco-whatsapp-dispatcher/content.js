@@ -31,20 +31,22 @@
     if (busy) return;
     busy = true;
     clearTimeout(timer);
-    let sent = false;
+    let delay = 5000;
     try {
       if (navigator.onLine) {
         offered = inspect();
         // A pending receipt can be reported even when a screen blocks new work.
         const result = await chrome.runtime.sendMessage({ type: offered ? 'poll' : 'report-only' });
-        sent = result?.ok === true && result.sent === true;
+        // Accelerate only a confirmed send or a healthy, idle queue.
+        if (result?.ok && result.sent) delay = 0;
+        else if (result?.ok && result.idle) delay = 2000;
       }
     } catch {
       // The server lease determines whether an interrupted job can retry.
     } finally {
       offered = undefined;
       busy = dispatching = false;
-      timer = setTimeout(poll, sent ? 0 : 5000);
+      timer = setTimeout(poll, delay);
     }
   }
   window.addEventListener('online', poll);

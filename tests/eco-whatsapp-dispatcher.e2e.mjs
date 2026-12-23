@@ -68,7 +68,7 @@ function fakeWhatsApp({ duplicate, draft, pending, prior, plain, priorPending, s
 const content = await readFile(new URL('content.js', directory), 'utf8');
 // Content polling accelerates only an unequivocal send acknowledged by ECO.
 {
-  const timers = [], replies = [{ ok: true, sent: true }, { ok: true }, { ok: false, sent: true }, null];
+  const timers = [], replies = [{ ok: true, sent: true }, { ok: true, idle: true }, { ok: false, sent: true }, null];
   let ready = true, polls = 0, reports = 0, nudge;
   const current = { value: '' };
   const events = {};
@@ -89,7 +89,7 @@ const content = await readFile(new URL('content.js', directory), 'utf8');
   };
   runInNewContext(content, scope);
   await new Promise(resolve => setImmediate(resolve));
-  for (const expected of [0, 5000, 5000, 5000]) {
+  for (const expected of [0, 2000, 5000, 5000]) {
     assert.equal(timers.length, 1);
     const { fn, delay } = timers.shift();
     assert.equal(delay, expected);
@@ -169,6 +169,26 @@ const content = await readFile(new URL('content.js', directory), 'utf8');
 
 const browser = await chromium.launch({ headless: true });
 try {
+  const popupPage = await browser.newPage({ viewport: { width: 300, height: 360 } });
+  try {
+    const html = await readFile(new URL('connect.html',directory),'utf8');
+    await popupPage.setContent(html.replace('<script src="connect.js"></script>',''));
+    await popupPage.evaluate(() => {
+      window.chrome ??= {}; window.chrome.runtime = { sendMessage: async command => {
+        if (command.type === 'pause') {
+          window.rejected = true;
+          return { ok:false, message:'Code expired or replaced. Reconnect to ECO.' };
+        }
+        return { ok:true, connected:!window.rejected, paused:!window.rejected };
+      }};
+    });
+    await popupPage.addScriptTag({content:await readFile(new URL('connect.js',directory),'utf8')});
+    await popupPage.getByRole('button',{name:'RESUME'}).click({timeout:3000});
+    await popupPage.getByText(/Reconnect to ECO/i).waitFor({timeout:3000});
+    assert.equal(await popupPage.locator('#pause').isVisible(),false);
+    assert.equal(await popupPage.getByRole('button',{name:'CONNECT',exact:true}).isVisible(),true);
+    console.log('PASS dispatcher · rejected resume hides the stale pause control');
+  } finally { await popupPage.close(); }
   const view = await browser.newPage();
   try {
     await view.setContent(fakeWhatsApp({}));
@@ -252,6 +272,8 @@ try {
     ['paused while reserving', { pause: true }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
     ['restarted worker reports only the receipt', { losses: 3, restart: true }, ['heartbeat','claim','reserve','sent','sent','sent','sent'], { sends: 1 }],
     ['expired report stops safely', { losses: 3, restart: true, stale: true }, ['heartbeat','claim','reserve','sent','sent','sent'], { sends: 1, unconfirmed: true }],
+    ['server paused', { serverPaused: true }, ['heartbeat','claim'], { sends: 0 }],
+    ['healthy empty queue', { idle: true }, ['heartbeat','claim'], { sends: 0 }],
     ['expired connection', { revoked: true }, ['heartbeat','claim'], { sends: 0 }],
   ]) {
     const context = await browser.newContext();
@@ -295,6 +317,8 @@ try {
           assert.equal(request.headers.Authorization, 'Bearer '+code);
           const input = JSON.parse(request.body);
           actions.push(input.action);
+          if (input.action === 'claim' && (options.serverPaused || options.idle))
+            return { ok: true, json: async () => ({job:null, paused: Boolean(options.serverPaused)}) };
           if (options.revoked && input.action === 'claim') return { ok: false, status: 401 };
           if (input.action === 'reserve' && options.expires) elapsed = 10000;
           if (input.action === 'reserve' && options.secondTab) secondTab = true;
@@ -353,11 +377,29 @@ try {
         result = await invoke({ type: 'report-only' }, whatsapp);
       }
       assert.deepEqual(actions, expected, JSON.stringify(result));
+      if (options.idle || options.serverPaused) {
+        const info = await invoke({ type: 'state' }, popup);
+        if (options.idle) {
+          assert.equal(result.idle,true);
+          assert.equal(info.status,'Polling ECO');
+        } else {
+          assert.equal(info.paused,true);
+          await invoke({type:'poll'},whatsapp);
+          assert.deepEqual(actions,expected);
+        }
+        assert.equal(await page.evaluate(() => window.sends),0);
+        console.log('PASS dispatcher · ' + label);
+        continue;
+      }
       if (options.revoked) {
         assert.equal(result.ok, false);
         assert.equal(badge, '!');
         assert.equal(awake, false);
-        assert.match((await invoke({ type: 'state' }, popup)).status, /Reconnect/);
+        const rejected = await invoke({ type:'state' }, popup);
+        assert.equal(rejected.connected,false);
+        assert.match(rejected.status,/Reconnect/);
+        await invoke({ type:'poll' }, whatsapp);
+        assert.deepEqual(actions,expected);
         assert.equal(await page.evaluate(() => window.sends), 0);
         console.log('PASS dispatcher · ' + label);
         continue;

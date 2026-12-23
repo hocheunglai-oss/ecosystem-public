@@ -445,12 +445,13 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const canRetry = canDecide && open && item.queue?.delivery === 'failed_before_send'
       && hasEnquiryImo(item.imo) && Boolean(item.vessel.trim() && reviewEnquiryEta(item.eta).eta && item.products.length)
       && item.products.every(product => Boolean(parseProductQuantity(product.quantityText)));
-    const label = item.outcome || (singapore && item.queue?.delivery === 'sent' ? '(SENT TO SPC)' : item.queue ? deliveryLabel(item.queue) : item.status);
+    const label = item.queue ? deliveryLabel(item.queue, item.outcome || (singapore && item.queue.delivery === 'sent' ? '(SENT TO SPC)' : undefined))
+      : item.outcome || item.status;
     const currentDraft = drafts.current.get(key);
     const name = (isDraft && currentDraft?.savedId === item.id ? currentDraft.fields.vessel : '') || item.vessel || 'Enquiry';
     const text = isDraft ? name : sentEnquiryText({ vessel: name, imo: item.imo, portName: item.port?.portName ?? '', eta: item.eta, products: item.products });
     const summary = <QueueSummary queueDate={queueDate} vessel={text} context={isDraft ? item.port?.portName : undefined}
-      status={item.queue?.spcDestination ? item.queue.spcDestination.toUpperCase() + ' · ' + label : !isDraft || item.outcome ? label : ''} stamp={isDraft ? item.updatedAt : item.createdAt} />;
+      status={!isDraft || item.outcome ? label : ''} stamp={isDraft ? item.updatedAt : item.createdAt} />;
     return <article key={item.id} className={'center-incoming-row' + (selection.id === item.id || currentDraft?.savedId === item.id ? ' is-selected' : '')}
       data-commercial-id={item.id} data-delivery={item.queue?.delivery}>
       <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{summary}</button>
@@ -1022,7 +1023,7 @@ function Composer({
     return write({ version: input.editVersion ?? 0, input: {
       action, dataMode: 'live', requestId: crypto.randomUUID(), id: shared?.id ?? newId,
       expectedRevision: shared?.revision ?? 0, source, workingText: raw,
-      ...(action === 'confirm' && spc.destination ? { spcDestination: spc.destination } : {}),
+      ...(action === 'confirm' && spc.confirm),
       reviewed: { vessel: fields.vessel.trim(), imo: fields.imo.trim(), eta: fields.eta.trim(),
         portId: (place && supplierPortForLocation(place)?.id) || null, buyerText: fields.buyerText.trim() || null,
         buyerId: null, products: productsFromFields(fields), remarks: fields.remarks, rmk: input.rmk,
@@ -1237,7 +1238,6 @@ function Composer({
               </p>
             )}
             {spc.picker(!editable || saveBusy || pending)}
-            {queue?.spcDestination && <small className="button-row spc-destination"><strong>SPC group</strong>{queue.spcDestination.toUpperCase()}</small>}
             <div className="center-command-bar">
               <ParserFixPanel rawText={raw} current={currentSnapshot} sourceRevision={sourceRevision}
                 disabled={!editable || pending} onApply={applySuggestions} onBusyChange={setAiBusy}
@@ -1255,12 +1255,12 @@ function Composer({
                 onClick={confirm}
               >
                 <Check size={15} />
-                {operation === 'amend' ? 'SEND AMENDMENT' : operation === 'reoffer' ? 'SEND REOFFER' : singapore ? 'Send to ' + (spc.destination?.toUpperCase() ?? 'SPC') : 'Confirm'}
+                {operation === 'amend' ? 'SEND AMENDMENT' : operation === 'reoffer' ? 'SEND REOFFER' : singapore ? 'Send to ' + spc.label : 'Confirm'}
               </button>
             </div>
             {(shared || saveBusy) && <div className="enquiry-terms">
               {saveBusy && <span role="status">Saving…</span>}
-              {shared && <span>{shared.outcome || (queue ? deliveryLabel(queue) : shared.status)}</span>}
+              {shared && <span>{queue ? deliveryLabel(queue, shared.outcome) : shared.outcome || shared.status}</span>}
             </div>}
             {saveError && <div className="enquiry-format-error" role="alert">
               <p>{saveError}</p>

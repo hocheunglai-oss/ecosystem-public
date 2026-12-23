@@ -60,6 +60,8 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
   });
   const awaitingConfirmation = rows.some(row => row.pasted);
   const message = incomplete ? '' : combinedSingaporeMessage(rows.map(outbound));
+  const cannotSave = locked || !!progress || awaitingConfirmation;
+  const cannotSend = cannotSave || !message || spc.required;
   const names = [...new Set(rows.filter(row => !row.reviewed.imo.trim() && !row.suggestion && !row.pasted)
     .map(row => vesselKey(row.reviewed.vessel)).filter(Boolean))];
 
@@ -119,10 +121,10 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
     pasteImo(event, id);
   }
   async function submit(send: boolean, editId?: string) {
-    if (locked || progress || awaitingConfirmation || (send && (!message || spc.required))) return;
+    if (send ? cannotSend : cannotSave) return;
     const items: CommercialEnquiryMutation[] = rows.map(({id, requestId, source, workingText, expectedRevision, reviewed}) => ({
       dataMode: 'live', id, requestId, source, workingText, expectedRevision, reviewed, action: send ? 'confirm' : 'save',
-      ...(send && spc.destination ? { spcDestination: spc.destination } : {}),
+      ...(send && spc.confirm),
     }));
     const body = { batchId, dataMode: 'live' as const, action: send ? 'confirm-batch' as const : 'save-batch' as const, items };
     const write = { ...body, requestId: submission(body) };
@@ -162,7 +164,7 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
                   onPaste={event => paste(event, row.id)}
                   onChange={event => edit(row.id, { vessel: event.target.value })} />
                 <span>{details}</span>
-                {rows.length >= 2 && <button type="button" className="icon-button" disabled={busy || !!progress || awaitingConfirmation}
+                {rows.length >= 2 && <button type="button" className="icon-button" disabled={cannotSave}
                   aria-label={'Save drafts and edit ' + r.vessel}
                   onClick={() => void submit(false, row.id)}><Pencil size={16} /></button>}
               </div>
@@ -203,9 +205,9 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
             ? 'COMPLETE EVERY ENQUIRY FOR BULK SENDING.' : !message ? 'Message too long. Send individually.' : 'All enquiries complete.'}
             </span>}
           {rows.length > 1 && <>
-            <button className="button secondary" disabled={busy || !!progress || awaitingConfirmation} onClick={() => void submit(false)}>SAVE DRAFTS</button>
-            <button className="button primary" disabled={!message || spc.required || busy || !!progress || awaitingConfirmation} onClick={() => void submit(true)}>
-              <Send size={15} />SEND TO {spc.destination?.toUpperCase() ?? 'SPC'} ({rows.length})</button>
+            <button className="button secondary" disabled={cannotSave} onClick={() => void submit(false)}>SAVE DRAFTS</button>
+            <button className="button primary" disabled={cannotSend} onClick={() => void submit(true)}>
+              <Send size={15} />SEND TO {spc.label} ({rows.length})</button>
           </>}
         </div>
       </>}

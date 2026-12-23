@@ -31,8 +31,8 @@ declare patch record; definition text;
 begin
   for patch in select * from (values
     ('public.eco_whatsapp_route()',
-      $a$false)) order by r.centre$a$,
-      $b$false)) || jsonb_strip_nulls(jsonb_build_object('mscGroupName',r.msc_group_name)) order by r.centre$b$,1),
+      $a$) order by r.centre)$a$,
+      $b$) || jsonb_strip_nulls(jsonb_build_object('mscGroupName',r.msc_group_name)) order by r.centre)$b$,1),
     ('public.eco_get_commercial_enquiries(jsonb)',
       $a$return jsonb_build_object('items',items,'nextCursor',next_cursor);$a$,
       $b$return jsonb_build_object('items',items,'nextCursor',next_cursor)

@@ -58,7 +58,10 @@ export interface CommercialQueue {
   spcDestination?: SpcDestination;
   outage?: 'paused' | 'offline'; alert?: DispatchAlertStatus;
   status: 'awaiting_connection'; queuedAt: string; delivery?: typeof deliveryStates[number]; retry?: 1 | 2; attempts?: number; userRetries?: number }
-export function deliveryLabel(queue: CommercialQueue): string {
+export function deliveryLabel(queue: CommercialQueue, label = deliveryStatus(queue)): string {
+  return queue.spcDestination ? queue.spcDestination.toUpperCase() + ' · ' + label : label;
+}
+function deliveryStatus(queue: CommercialQueue): string {
   if (!queue.delivery) return 'Awaiting connection';
   if (queue.delivery === 'sent') return 'Sent to WhatsApp';
   const attempts = queue.attempts ? ' · ' + queue.attempts + (queue.attempts === 1 ? ' attempt' : ' attempts') : '';

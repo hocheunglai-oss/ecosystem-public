@@ -88,25 +88,26 @@ function whatsappPage() {
     if (!pane) return [];
     const expected = groupKey(name);
     const rows = [...pane.querySelectorAll('span[title], div[title], [dir="auto"]')]
-      .filter(element => visible(element) && !element.closest('[role="textbox"],[role="search"],[contenteditable="true"]') &&
-        groupKey(element.getAttribute('title') || element.textContent) === expected)
+      .filter(element => groupKey(element.getAttribute('title') || element.textContent) === expected &&
+        !element.closest('[role="textbox"],[role="search"],[contenteditable="true"]') && visible(element))
       .map(element => element.closest('[role="row"],[role="listitem"],[data-testid="cell-frame-container"],[role="gridcell"][tabindex]'))
       .filter(row => row && pane.contains(row) && visible(row));
     return [...new Set(rows)].filter(row => !rows.some(other => other !== row && other.contains(row)));
   }
   function outgoing(group, message, requireTick = false) {
-    if (!composer(group)) return [];
+    if (!composer(group)) return false;
+    const expected = messageKey(message);
     const rows = [...main().querySelectorAll('[data-testid="msg-container"], .message-out, [data-id^="true_"]')];
-    return rows.filter(row => {
+    // Check the newest message first and stop at the first complete match.
+    return rows.reverse().some(row => {
       const labels = [...row.querySelectorAll('[aria-label]')].map(element => clean(element.getAttribute('aria-label')).toLowerCase());
       const owns = row.closest('.message-out,[data-id^="true_"]') || labels.some(label => /^(you|你|您):?$/.test(label));
-      if (!visible(row) || !owns) return false;
-      const acknowledged = labels.some(label => /^(?:\d{1,2}:\d{2}\s*(?:[ap]m)?\s*)?(sent|delivered|read|已发送|已傳送|已送达|已送達|已读|已讀)$/.test(label)) ||
+      if (!owns || !visible(row)) return false;
+      const acknowledged = !requireTick || labels.some(label => /^(?:\d{1,2}:\d{2}\s*(?:[ap]m)?\s*)?(sent|delivered|read|已发送|已傳送|已送达|已送達|已读|已讀)$/.test(label)) ||
         row.querySelector('[data-icon="msg-check"],[data-icon="msg-dblcheck"],[data-icon="msg-dblcheck-ack"],[data-icon="wds-ic-read"],[data-testid="msg-check"],[aria-label="wds-ic-read"]');
-      if (requireTick && !acknowledged) return false;
+      if (!acknowledged) return false;
       // A later amendment can remove the final grade. Never accept a prefix of the earlier message.
       const bodies = row.querySelectorAll('[data-testid="msg-text"], .selectable-text, [data-pre-plain-text]');
-      const expected = messageKey(message);
       if (!bodies.length) {
         const line = messageKey(row.innerText);
         return line === expected || line.replace(/\s+\d{1,2}:\d{2}(?:\s*[ap]m)?$/i, '') === expected;
@@ -135,9 +136,9 @@ function whatsappPage() {
       const element = composer(name);
       return Boolean(element && messageKey(element.innerText || element.textContent) === messageKey(message));
     },
-    matchingOutgoing: (group, message) => outgoing(group, message).length > 0,
+    matchingOutgoing: (group, message) => outgoing(group, message),
     groupOpen: name => Boolean(composer(name)),
-    acknowledged: (group, message) => outgoing(group, message, true).length > 0,
+    acknowledged: (group, message) => outgoing(group, message, true),
     focusSearch: () => {
       const current = screen();
       return Boolean(current && !current.menu && !clean(current.value) && selectText(current.element));
@@ -169,7 +170,7 @@ function whatsappPage() {
     },
     submission: (name, message) => {
       const element = composer(name);
-      if (!element || blocked() || shown('[role="menu"]').length || !plainComposer(element) || messageKey(element.innerText || element.textContent) !== messageKey(message) || outgoing(name, message).length) return null;
+      if (!element || blocked() || shown('[role="menu"]').length || !plainComposer(element) || messageKey(element.innerText || element.textContent) !== messageKey(message) || outgoing(name, message)) return null;
       const rect = element.getBoundingClientRect();
       const controls = element.closest('footer') || main();
       const buttons = [...controls.querySelectorAll('button[aria-label="Send"],[role="button"][aria-label="Send"],[data-testid="compose-btn-send"],[data-icon="wds-ic-send-filled"],[data-icon="send"]')]

@@ -6,13 +6,13 @@ export function useSpcDestination(groups?: SpcGroups) {
   const [selection, setSelection] = useState<{ key: SpcDestination; name: string }>();
   const destination = selection && groups?.[selection.key] === selection.name ? selection.key : undefined;
   return {
-    destination,
+    label: destination?.toUpperCase() ?? 'SPC',
+    confirm: destination && { spcDestination: destination },
     required: !!groups && !destination,
     clear: () => setSelection(undefined),
     picker: (disabled: boolean) => groups && <small className="button-row spc-destination" role="group" aria-label="SPC WhatsApp group">
-      <strong>Send to</strong>
       {(['private', 'msc'] as const).map(key => <button key={key} type="button" disabled={disabled}
-        title={groups[key]} aria-pressed={destination === key}
+        aria-pressed={destination === key}
         className={destination === key ? 'button primary' : 'button secondary'}
         onClick={() => setSelection({ key, name: groups[key] })}>{key.toUpperCase()}</button>)}
       <span aria-live="polite" data-preserve-case>{destination ? groups[destination] : 'Choose a group'}</span>

@@ -102,13 +102,12 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
       }
     }
     const timer = setInterval(refreshDelivery, 4000);
-    window.addEventListener('online', refreshDelivery);
-    document.addEventListener('visibilitychange', refreshDelivery);
+    const options = { signal: abort.signal };
+    window.addEventListener('online', refreshDelivery, options);
+    document.addEventListener('visibilitychange', refreshDelivery, options);
     return () => {
       abort.abort();
       clearInterval(timer);
-      window.removeEventListener('online', refreshDelivery);
-      document.removeEventListener('visibilitychange', refreshDelivery);
     };
   }, [enabled, owner, scope, pendingIds]);
   function accept(item: CommercialEnquiry) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CommercialEnquiry, CommercialEnquiryScope, CommercialEnquirySummary } from '../shared/commercialEnquiries';
+import type { SpcGroups, CommercialEnquiry, CommercialEnquiryScope, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { isLostRecordSummary } from '../shared/commercialEnquiries';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 
@@ -9,6 +9,7 @@ const pendingDelivery = (item: CommercialEnquirySummary) =>
 
 export function useCommercialEnquiries(owner: string, enabled: boolean, scope: CommercialEnquiryScope = 'workbench', search = '') {
   const [rows, setRows] = useState<CommercialEnquirySummary[]>([]);
+  const [spcGroups, setSpcGroups] = useState<SpcGroups>();
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -33,6 +34,7 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
       do {
         const result = await commercialEnquiryApi.page(owner, scope, after, abort.signal, { search });
         if (request !== epoch.current || !active.current.enabled || active.current.owner !== owner || active.current.scope !== scope) return;
+        if (!after) setSpcGroups(result.spcGroups);
         for (const item of result.items) fresh.set(item.id, item);
         after = result.nextCursor ?? undefined;
         pages++;
@@ -50,6 +52,7 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
   }, [enabled, owner, scope, search]);
   useEffect(() => {
     loadedPages.current = 1;
+    setSpcGroups(undefined);
     setRows([]); setCursor(null); setError('');
     setBusy(enabled);
     let timer: number | undefined;
@@ -99,13 +102,12 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
       }
     }
     const timer = setInterval(refreshDelivery, 4000);
-    window.addEventListener('online', refreshDelivery);
-    document.addEventListener('visibilitychange', refreshDelivery);
+    const options = { signal: abort.signal };
+    window.addEventListener('online', refreshDelivery, options);
+    document.addEventListener('visibilitychange', refreshDelivery, options);
     return () => {
       abort.abort();
       clearInterval(timer);
-      window.removeEventListener('online', refreshDelivery);
-      document.removeEventListener('visibilitychange', refreshDelivery);
     };
   }, [enabled, owner, scope, pendingIds]);
   function accept(item: CommercialEnquiry) {
@@ -118,7 +120,7 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
       return (scope === 'lost' ? item.outcome === 'lost' : active) ? [item, ...rows] : rows;
     });
   }
-  return { rows: enabled ? rows.filter(item => scope === 'lost-records' ? isLostRecordSummary(item) : item.ownerId === owner) : [], cursor: enabled ? cursor : null, busy, error,
+  return { spcGroups: enabled ? spcGroups : undefined, rows: enabled ? rows.filter(item => scope === 'lost-records' ? isLostRecordSummary(item) : item.ownerId === owner) : [], cursor: enabled ? cursor : null, busy, error,
     remove: (id: string) => setRows(current => current.filter(row => row.id !== id)),
     reload: () => load(), more: () => cursor ? load(cursor) : Promise.resolve(), accept };
 }

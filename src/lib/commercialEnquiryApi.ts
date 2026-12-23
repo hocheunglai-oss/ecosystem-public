@@ -14,7 +14,8 @@ import { fixtureHistoryPageSize, type FixtureHistoryPage, type FixtureCancellati
 const unavailable = () => new Error('Enquiries are unavailable. Try again.');
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
-const strings = (value: unknown, keys: string[]) => record(value) && keys.every(key => typeof value[key] === 'string');
+const strings = <K extends string>(value: unknown, keys: K[]): value is Record<string, unknown> & Record<K, string> =>
+  record(value) && keys.every(key => typeof value[key] === 'string');
 function summary(value: unknown, owner: string): CommercialEnquirySummary {
   if (!record(value) || !uuid(value.id) || !uuid(value.ownerId) || value.ownerId !== owner
     || !Number.isSafeInteger(value.revision) || Number(value.revision) < 1
@@ -25,6 +26,7 @@ function summary(value: unknown, owner: string): CommercialEnquirySummary {
     || !Array.isArray(value.products) || value.products.some(item => !record(item) || !['HSFO', 'VLSFO', 'LSMGO'].includes(String(item.grade)) || typeof item.quantityText !== 'string')
     || value.port !== null && !strings(value.port, ['id', 'countryCode', 'countryName', 'portName'])
     || value.queue !== null && (!record(value.queue) || value.queue.status !== 'awaiting_connection' || typeof value.queue.queuedAt !== 'string'
+      || value.queue.spcDestination !== undefined && value.queue.spcDestination !== 'private' && value.queue.spcDestination !== 'msc'
       || [value.queue.attempts, value.queue.userRetries].some(n => n !== undefined && (!Number.isSafeInteger(n) || Number(n) < 0))
       || value.queue.retry !== undefined && (value.queue.delivery !== 'queued' || value.queue.retry !== 1 && value.queue.retry !== 2)
       || value.queue.delivery !== undefined && !(deliveryStates as readonly unknown[]).includes(value.queue.delivery))) throw unavailable();
@@ -55,7 +57,10 @@ export function commercialDetail(value: unknown, owner: string): CommercialEnqui
 }
 export function commercialPage(value: unknown, owner: string, scope: CommercialEnquiryScope = 'mine'): CommercialEnquiryPage {
   if (!record(value) || !Array.isArray(value.items) || value.items.length > 100 || value.nextCursor !== null && typeof value.nextCursor !== 'string') throw unavailable();
-  return { items: value.items.map(item => {
+  const { spcGroups } = value;
+  if (spcGroups !== undefined && (scope !== 'workbench' || !strings(spcGroups, ['private','msc'])
+    || spcGroups.private === spcGroups.msc)) throw unavailable();
+  return { ...(spcGroups && { spcGroups }), items: value.items.map(item => {
     if (scope !== 'lost-records') return summary(item, owner);
     if (!isLostRecordSummary(item)) throw unavailable();
     return summary(item, item.ownerId);

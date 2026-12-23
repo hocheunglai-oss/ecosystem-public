@@ -71,7 +71,8 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           }
           assert.equal(req.method(),'GET');
           privateReads++;
-          return respond({routes:[{centre:'singapore',groupName:actor.isAdmin?group:'Synthetic Member Group',canConnect:actor.isAdmin,...device}]});
+          return respond({routes:[{centre:'singapore',groupName:actor.isAdmin?group:'Synthetic Member Group',
+            mscGroupName:actor.displayName==='SYNTHETIC TRADER'?'Synthetic Fleet Group':undefined,canConnect:actor.isAdmin,...device}]});
         }
         if (path === '/api/enquiries/test-policy') return respond({enabled:false,generation:''});
         if (path === '/api/enquiries/records') {
@@ -238,7 +239,9 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           await close();
           const privateDetails=await details();
           await expect(privateDetails.getByRole('button',{name:'User Management',exact:true})).toHaveCount(0);
-          await expect(privateDetails.getByText('Synthetic Member Group',{exact:true})).toBeVisible();
+          const groups = role==='trader' ? 'Synthetic Member Group · Synthetic Fleet Group' : 'Synthetic Member Group';
+          await expect(privateDetails.getByText(groups,{exact:true})).toBeVisible();
+          if (role==='trader') await shot('spc-two-groups');
           if (role==='spc-trader') {
             const setup = speedBoard(privateDetails);
             const link = setup.getByRole('link');

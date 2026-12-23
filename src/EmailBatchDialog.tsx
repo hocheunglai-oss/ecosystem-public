@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Pencil, Send, Sparkles, X } from 'lucide-react';
-import { type CommercialEnquiryMutation, type EmailBatchWrite } from '../shared/commercialEnquiries';
+import { useSpcDestination } from './SpcDestinationPicker';
+import { type CommercialEnquiryMutation, type EmailBatchWrite, type SpcGroups } from '../shared/commercialEnquiries';
 import { combinedSingaporeMessage, formatSingaporeMessage } from '../shared/singaporeMessage';
 import { directoryImos, batchDraft, batchFields, batchProblem, outbound, suggestImo, vesselKey, type BatchDraft, type BatchLookups } from './lib/emailBatch';
 import { vesselAndImo } from './lib/vesselSnippet';
@@ -15,13 +16,15 @@ export default function EmailBatchDialog(props: React.ComponentProps<typeof Sent
   return 'owner' in props ? <SentBatchDialog {...props} /> : <DraftBatchDialog {...props} />;
 }
 
-function DraftBatchDialog({ batchId, lookups, onClose, onComplete }: {
+function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: {
+  spcGroups?: SpcGroups;
   batchId: string;
   lookups: BatchLookups;
   onClose: () => void;
   onComplete: (write: EmailBatchWrite, editId?: string) => void;
 }) {
   const { actor, state } = useDemo();
+  const spc = useSpcDestination(spcGroups);
   const [rows, setRows] = useState<BatchDraft[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,6 +60,8 @@ function DraftBatchDialog({ batchId, lookups, onClose, onComplete }: {
   });
   const awaitingConfirmation = rows.some(row => row.pasted);
   const message = incomplete ? '' : combinedSingaporeMessage(rows.map(outbound));
+  const cannotSave = locked || !!progress || awaitingConfirmation;
+  const cannotSend = cannotSave || !message || spc.required;
   const names = [...new Set(rows.filter(row => !row.reviewed.imo.trim() && !row.suggestion && !row.pasted)
     .map(row => vesselKey(row.reviewed.vessel)).filter(Boolean))];
 
@@ -116,9 +121,10 @@ function DraftBatchDialog({ batchId, lookups, onClose, onComplete }: {
     pasteImo(event, id);
   }
   async function submit(send: boolean, editId?: string) {
-    if (locked || progress || awaitingConfirmation || (send && !message)) return;
+    if (send ? cannotSend : cannotSave) return;
     const items: CommercialEnquiryMutation[] = rows.map(({id, requestId, source, workingText, expectedRevision, reviewed}) => ({
       dataMode: 'live', id, requestId, source, workingText, expectedRevision, reviewed, action: send ? 'confirm' : 'save',
+      ...(send && spc.confirm),
     }));
     const body = { batchId, dataMode: 'live' as const, action: send ? 'confirm-batch' as const : 'save-batch' as const, items };
     const write = { ...body, requestId: submission(body) };
@@ -158,7 +164,7 @@ function DraftBatchDialog({ batchId, lookups, onClose, onComplete }: {
                   onPaste={event => paste(event, row.id)}
                   onChange={event => edit(row.id, { vessel: event.target.value })} />
                 <span>{details}</span>
-                {rows.length >= 2 && <button type="button" className="icon-button" disabled={busy || !!progress || awaitingConfirmation}
+                {rows.length >= 2 && <button type="button" className="icon-button" disabled={cannotSave}
                   aria-label={'Save drafts and edit ' + r.vessel}
                   onClick={() => void submit(false, row.id)}><Pencil size={16} /></button>}
               </div>
@@ -193,14 +199,15 @@ function DraftBatchDialog({ batchId, lookups, onClose, onComplete }: {
             </div>;
           })}
         </div>
+        {rows.length > 1 && spc.picker(busy)}
         <div className="email-batch-foot">
           {error ? <span role="alert">{error}</span> : <span role="status">{rows.length === 1 ? 'One enquiry remains. Send it individually.' : incomplete
             ? 'COMPLETE EVERY ENQUIRY FOR BULK SENDING.' : !message ? 'Message too long. Send individually.' : 'All enquiries complete.'}
             </span>}
           {rows.length > 1 && <>
-            <button className="button secondary" disabled={busy || !!progress || awaitingConfirmation} onClick={() => void submit(false)}>SAVE DRAFTS</button>
-            <button className="button primary" disabled={!message || busy || !!progress || awaitingConfirmation} onClick={() => void submit(true)}>
-              <Send size={15} />SEND TO SPC ({rows.length})</button>
+            <button className="button secondary" disabled={cannotSave} onClick={() => void submit(false)}>SAVE DRAFTS</button>
+            <button className="button primary" disabled={cannotSend} onClick={() => void submit(true)}>
+              <Send size={15} />SEND TO {spc.label} ({rows.length})</button>
           </>}
         </div>
       </>}

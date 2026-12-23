@@ -7,7 +7,7 @@ import type {AccessUser} from '../shared/access.ts';
 import type {AdministrationGateway} from '../server/admin/handler.ts';
 import type {AuthConfig} from '../server/auth/config.ts';
 import {handleCommercialEnquiries} from '../server/commercial-enquiries/handler.ts';
-import {commercialMutation,commercialQuery} from '../server/commercial-enquiries/validation.ts';
+import {commercialMutation,commercialQuery,emailBatchWrite} from '../server/commercial-enquiries/validation.ts';
 import {commercialNodeRequest} from '../server/commercial-enquiries/node.ts';
 import {ApiError} from '../server/auth/validation.ts';
 const origin='https://eco.example.test',url=origin+'/api/enquiries/records',config={origin,deploymentOrigin:'https://staged.example.test'} as AuthConfig;
@@ -22,6 +22,22 @@ function fixture(actor:AccessUser|null=user){const calls:unknown[]=[];const gate
  return {items:[],nextCursor:null} as T;}};return {calls,gateway};}
 const get=(suffix='',headers:Record<string,string>={})=>new Request(url+suffix,{headers:{'X-Eco-Data-Mode':'live',...headers}});
 const post=(body:unknown,headers:Record<string,string>={})=>new Request(url,{method:'POST',headers:{origin,'Content-Type':'application/json','X-Eco-Request':'1','X-Eco-Data-Mode':'live',...headers},body:JSON.stringify(body)});
+test('only new Singapore confirmations accept a single known destination per send',async()=>{
+  const f=fixture();
+  const input={...payload(),spcDestination:'msc'};
+  assert.equal((await handleCommercialEnquiries(post(input),config,f.gateway)).status,200);
+  assert.deepEqual(f.calls,[{name:'eco_mutate_commercial_enquiry',args:{p_input:input}}]);
+  for(const change of [{action:'save'},{action:'amend'},{action:'reoffer'},{spcDestination:'arbitrary'},
+    {spcDestination:null},{reviewed:{...input.reviewed,portId:null}},{groupName:'arbitrary'}]){
+    assert.throws(()=>commercialMutation({...input,...change}),ApiError);
+  }
+  const batchId=randomUUID();
+  const items=[input,{...payload(),spcDestination:'private'}].map(v=>({...v,source:{...v.source,inboxId:randomUUID()}}));
+  const batch={batchId,items,dataMode:'live',action:'confirm-batch',requestId:randomUUID()};
+  assert.throws(()=>emailBatchWrite(batch,batchId),ApiError);
+  items[0].spcDestination='private';
+  assert.deepEqual(emailBatchWrite(batch,batchId).items,items);
+});
 test('vessel lookup uses a scoped read and rejects extra identity, invalid data and unauthenticated requestss',async()=>{
  const f=fixture();
  const input={dataMode:'live',action:'vessel-history',imo:'9876543',vessel:'TEST',products:[{grade:'VLSFO',quantityText:'100 – 200'}]};

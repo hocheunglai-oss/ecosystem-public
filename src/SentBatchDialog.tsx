@@ -28,11 +28,13 @@ export default function SentBatchDialog({ owner, batchId, onClose, onComplete }:
   const resending = action === 'retry-batch';
   const visible = !action ? rows : resending ? retry : cancel;
   const selected = visible.filter(row => !excluded.includes(row.id));
+  const mixedGroups = resending && selected.some(row => row.queue?.spcDestination !== selected[0].queue?.spcDestination);
+  const disabled = busy || !selected.length || mixedGroups;
   function reset() {
     clearError(); setExcluded([]); setAction(undefined); reload();
   }
   function confirm() {
-    if (!action || !selected.length) return;
+    if (!action || disabled) return;
     const input = { action, batchId, dataMode: 'live' as const,
       items: selected.map(({ id, revision }) => ({ id, expectedRevision: revision })) };
     return save(input, write => commercialEnquiryApi.writeBatch(write), () => onComplete(input));
@@ -56,10 +58,11 @@ export default function SentBatchDialog({ owner, batchId, onClose, onComplete }:
           })}
         </div>
         <div className="email-batch-foot">
+          {mixedGroups && <span role="alert">Select one SPC group at a time.</span>}
           {action ? <>
             <button type="button" className="button secondary" disabled={busy} onClick={reset}>BACK</button>
             <button type="button" className={resending ? 'button primary' : 'button danger'}
-              disabled={busy || !selected.length} onClick={() => void confirm()}>
+              disabled={disabled} onClick={() => void confirm()}>
               {resending ? 'CONFIRM RESEND' : 'CONFIRM CANCEL'} ({selected.length})
             </button>
           </> : <>

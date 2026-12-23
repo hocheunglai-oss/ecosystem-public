@@ -13,12 +13,13 @@ import { useAccess } from './auth';
 import { useTestWorkspace } from './TestWorkspace';
 import { EnquiryVesselHistory } from './EnquiryVesselHistory';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
+import { useSpcDestination } from './SpcDestinationPicker';
 import { useCommercialEnquiries } from './useCommercialEnquiries';
 import { FixtureHandoff } from './FixtureDialogs';
 import { EnquiryDecisionDialog } from './EnquiryDecisionDialog';
 import type { BatchLookups } from './lib/emailBatch';
 import './email-batch.css';
-import type { EmailBatchWrite, SentBatchWrite } from '../shared/commercialEnquiries';
+import type { SpcGroups, EmailBatchWrite, SentBatchWrite } from '../shared/commercialEnquiries';
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -444,7 +445,8 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const canRetry = canDecide && open && item.queue?.delivery === 'failed_before_send'
       && hasEnquiryImo(item.imo) && Boolean(item.vessel.trim() && reviewEnquiryEta(item.eta).eta && item.products.length)
       && item.products.every(product => Boolean(parseProductQuantity(product.quantityText)));
-    const label = item.outcome || (singapore && item.queue?.delivery === 'sent' ? '(SENT TO SPC)' : item.queue ? deliveryLabel(item.queue) : item.status);
+    const label = item.queue ? deliveryLabel(item.queue, item.outcome || (singapore && item.queue.delivery === 'sent' ? '(SENT TO SPC)' : undefined))
+      : item.outcome || item.status;
     const currentDraft = drafts.current.get(key);
     const name = (isDraft && currentDraft?.savedId === item.id ? currentDraft.fields.vessel : '') || item.vessel || 'Enquiry';
     const text = isDraft ? name : sentEnquiryText({ vessel: name, imo: item.imo, portName: item.port?.portName ?? '', eta: item.eta, products: item.products });
@@ -608,7 +610,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     <div className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
       {batch && liveEnabled && <Suspense fallback={<p role="status">Loading batch...</p>}>
         <EmailBatchDialog key={batch.id} batchId={batch.id} onClose={() => setBatch(null)}
-          {...batch.sent ? {owner: actor.id, onComplete: sentBatchComplete} : {lookups: batchLookups, onComplete: batchComplete}} />
+          {...batch.sent ? {owner: actor.id, onComplete: sentBatchComplete} : {lookups: batchLookups, spcGroups: commercial.spcGroups, onComplete: batchComplete}} />
       </Suspense>}
       {decision && <EnquiryDecisionDialog enquiry={decision.enquiry} action={decision.action}
         onClose={() => setDecision(undefined)} onSaved={finishDecision} />}
@@ -637,6 +639,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
         {detailLoading ? <p role="status">Loading enquiry…</p> : detailError ? <div role="alert"><p>{detailError}</p><button className="button secondary" onClick={() => reloadRecord()}>Retry</button></div> : <Composer
           key={[key, epoch, selection.edit ?? 'view'].join(':')}
           initial={initial()}
+          spcGroups={commercial.spcGroups}
           liveRows={commercial.rows}
           incoming={incoming}
           tab={tab}
@@ -737,6 +740,7 @@ function Lifecycle({
 }
 
 function Composer({
+  spcGroups,
   liveRows,
   initial,
   incoming,
@@ -751,6 +755,7 @@ function Composer({
   onSaved,
   onReload,
 }: {
+  spcGroups?: SpcGroups;
   liveRows: CommercialEnquirySummary[];
   initial: Draft;
   incoming: IncomingEnquiry | null;
@@ -858,6 +863,7 @@ function Composer({
   const availablePorts = buyerCreditAvailable ? state.ports : state.ports.filter(place => supplierPortForLocation(place)?.countryCode === 'SG');
   const canonicalPort = port ? supplierPortForLocation(port) : undefined;
   const singapore = dataMode === 'live' && canonicalPort?.countryCode === 'SG';
+  const spc = useSpcDestination(singapore && acceptsDraft ? spcGroups : undefined);
   const currentSnapshot = parserFields(fields, buyer?.name || fields.buyerText, port?.name || (buyerCreditAvailable ? unmatchedPort : ''));
   const reviewing = !pending && hasContent(draft);
   const etaReview = reviewEnquiryEta(fields.eta, referenceDay);
@@ -923,7 +929,7 @@ function Composer({
       state.ports,
     ).matches;
   const complete = Boolean(
-    editable && !proposed &&
+    editable && !spc.required && !proposed &&
       !pending &&
       !saveBusy &&
       !saveError &&
@@ -1017,6 +1023,7 @@ function Composer({
     return write({ version: input.editVersion ?? 0, input: {
       action, dataMode: 'live', requestId: crypto.randomUUID(), id: shared?.id ?? newId,
       expectedRevision: shared?.revision ?? 0, source, workingText: raw,
+      ...(action === 'confirm' && spc.confirm),
       reviewed: { vessel: fields.vessel.trim(), imo: fields.imo.trim(), eta: fields.eta.trim(),
         portId: (place && supplierPortForLocation(place)?.id) || null, buyerText: fields.buyerText.trim() || null,
         buyerId: null, products: productsFromFields(fields), remarks: fields.remarks, rmk: input.rmk,
@@ -1078,6 +1085,7 @@ function Composer({
   });
 
   function clear() {
+    spc.clear();
     editDraft(current => ({ ...current, ...empty(), savedId: current.savedId,
       aiRequest: undefined, imoSuggestion: undefined, original: undefined, originalRevision: undefined, manualFields: [], reportedEvidence: undefined }));
   }
@@ -1229,6 +1237,7 @@ function Composer({
                 FIX.
               </p>
             )}
+            {spc.picker(!editable || saveBusy || pending)}
             <div className="center-command-bar">
               <ParserFixPanel rawText={raw} current={currentSnapshot} sourceRevision={sourceRevision}
                 disabled={!editable || pending} onApply={applySuggestions} onBusyChange={setAiBusy}
@@ -1246,12 +1255,12 @@ function Composer({
                 onClick={confirm}
               >
                 <Check size={15} />
-                {operation === 'amend' ? 'SEND AMENDMENT' : operation === 'reoffer' ? 'SEND REOFFER' : singapore ? 'Send to SPC' : 'Confirm'}
+                {operation === 'amend' ? 'SEND AMENDMENT' : operation === 'reoffer' ? 'SEND REOFFER' : singapore ? 'Send to ' + spc.label : 'Confirm'}
               </button>
             </div>
             {(shared || saveBusy) && <div className="enquiry-terms">
               {saveBusy && <span role="status">Saving…</span>}
-              {shared && <span>{shared.outcome || (queue ? deliveryLabel(queue) : shared.status)}</span>}
+              {shared && <span>{queue ? deliveryLabel(queue, shared.outcome) : shared.outcome || shared.status}</span>}
             </div>}
             {saveError && <div className="enquiry-format-error" role="alert">
               <p>{saveError}</p>

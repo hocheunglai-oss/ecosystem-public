@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTestWorkspace } from './TestWorkspace';
 import { assertSessionAvailable } from './lib/sessionGuard';
 
-type Route = { centre: string; groupName: string; canConnect: boolean; connected: boolean; paused?: boolean; paired?: boolean };
+type Route = { centre: string; groupName: string; mscGroupName?: string; canConnect: boolean; connected: boolean; paused?: boolean; paired?: boolean };
 
 export function WhatsAppRouteDetails({ target }: { target: HTMLDivElement | null }) {
   const { dataMode } = useTestWorkspace();
@@ -26,13 +26,12 @@ export function WhatsAppRouteDetails({ target }: { target: HTMLDivElement | null
       const timeout = setTimeout(() => controller.abort(), 8000);
       try {
         const response = await fetch('/api/enquiries/dispatcher', { cache: 'no-store', signal: controller.signal });
-        if (!response.ok) throw new Error();
-        const value = await response.json();
-        if (!Array.isArray(value.routes)) throw new Error();
+        const { routes } = await response.json();
+        if (!response.ok || !Array.isArray(routes)) throw new Error();
         if (pending === controller) {
-          setRoutes(value.routes);
+          setRoutes(routes);
           setUnavailable(false);
-          if (value.routes.some((r: Route) => r.canConnect && r.connected)) {
+          if (routes.some((r: Route) => r.canConnect && r.connected)) {
             setCopyStatus('');
             setCode('');
           }
@@ -58,7 +57,7 @@ export function WhatsAppRouteDetails({ target }: { target: HTMLDivElement | null
   }, [monitor, busy]);
 
   async function connect() {
-    if (!target || busy || code || dataMode !== 'live') return;
+    if (!monitor || busy || code || unavailable) return;
     setBusy(true); setReplace(false); setError(''); setCopyStatus('');
     try {
       assertSessionAvailable();
@@ -68,7 +67,7 @@ export function WhatsAppRouteDetails({ target }: { target: HTMLDivElement | null
         body: JSON.stringify({ action: 'connect' }),
       });
       const result = await response.json();
-      if (!response.ok || !/^[A-Za-z0-9_-]{43}$/.test(result.token ?? '')) throw new Error('Could not connect the dispatcher.');
+      if (!response.ok || !/^[A-Za-z0-9_-]{43}$/.test(result.token ?? '')) throw new Error();
       setRoutes(rows => rows.map(row => row.centre === 'singapore' ? { ...row, connected: false, paused: false, paired: true } : row));
       setCode(result.token);
     } catch {
@@ -86,29 +85,30 @@ export function WhatsAppRouteDetails({ target }: { target: HTMLDivElement | null
       setError('Could not copy the code.');
     }
   }
+  const paired = route && (route.paired || route.connected || route.paused);
+  const warning = unavailable && !monitor ? 'WhatsApp groups are unavailable.' : error;
   return <>
     {routes.map(route => <div key={route.centre}>
       <dt>{route.centre.toLowerCase() === 'singapore' ? 'SPC' : route.centre} WhatsApp group</dt>
       <dd className="personal-phone-value">
-        <span data-preserve-case>{route.groupName}</span>
+        <span data-preserve-case>{[route.groupName, route.mscGroupName].filter(Boolean).join(' · ')}</span>
       </dd>
     </div>)}
     {target && monitor && route && createPortal(
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+      <div className="button-row">
         <span role="status">{unavailable ? 'Dispatcher status unavailable' : code ? 'Waiting for dispatcher' :
           route.paused ? 'Dispatcher paused' : route.connected ? 'SPC dispatcher online' : 'Dispatcher offline'}</span>
-        {code ? <button type="button" className="ui-button" onClick={() => void copy()}>Copy connection code</button>
+        {code ? <button type="button" className="ui-button" onClick={copy}>Copy connection code</button>
           : replace ? <>
             <span>Replacing the code disconnects the previous dispatcher.</span>
-            <button type="button" className="ui-button" disabled={busy || unavailable} onClick={() => void connect()}>Replace code</button>
+            <button type="button" className="ui-button" disabled={busy || unavailable} onClick={connect}>Replace code</button>
             <button type="button" className="ui-button" onClick={() => setReplace(false)}>Cancel</button>
           </> : <button type="button" className="ui-button" disabled={busy || unavailable}
-            onClick={() => route.paired || route.connected || route.paused ? setReplace(true) : void connect()}>
-            {route.paired || route.connected || route.paused ? 'Replace dispatcher' : 'Connect dispatcher'}
+            onClick={() => paired ? setReplace(true) : void connect()}>
+            {paired ? 'Replace dispatcher' : 'Connect dispatcher'}
           </button>}
         {copyStatus && <span>{copyStatus}</span>}
       </div>, target)}
-    {unavailable && !monitor && <div><dt>SPC WhatsApp group</dt><dd role="alert">WhatsApp groups are unavailable.</dd></div>}
-    {error && <div><dt>SPC WhatsApp group</dt><dd role="alert">{error}</dd></div>}
+    {warning && <div><dt>SPC WhatsApp group</dt><dd role="alert">{warning}</dd></div>}
   </>;
 }

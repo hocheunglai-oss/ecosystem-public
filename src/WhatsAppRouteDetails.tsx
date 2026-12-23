@@ -1,10 +1,11 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useState } from 'react';
 import { useTestWorkspace } from './TestWorkspace';
 import { assertSessionAvailable } from './lib/sessionGuard';
 
 type Route = { centre: string; groupName: string; canConnect: boolean; connected: boolean };
 
-export function WhatsAppRouteDetails() {
+export function WhatsAppRouteDetails({ target }: { target: HTMLDivElement | null }) {
   const { dataMode } = useTestWorkspace();
   const [routes, setRoutes] = useState<Route[]>([]);
   const [code, setCode] = useState('');
@@ -22,7 +23,7 @@ export function WhatsAppRouteDetails() {
   }, []);
 
   async function connect() {
-    if (busy || code || dataMode !== 'live') return;
+    if (!target || busy || code || dataMode !== 'live') return;
     setBusy(true); setError(''); setCopyStatus('');
     try {
       assertSessionAvailable();
@@ -54,12 +55,14 @@ export function WhatsAppRouteDetails() {
       <dt>{route.centre.toLowerCase() === 'singapore' ? 'SPC' : route.centre} WhatsApp group</dt>
       <dd className="personal-phone-value">
         <span data-preserve-case>{route.groupName}</span>
-        {route.canConnect && !route.connected && dataMode === 'live' && !code && !copyStatus &&
-          <button type="button" className="ui-button" disabled={busy} onClick={() => void connect()}>Connect dispatcher</button>}
       </dd>
-      {route.canConnect && code && <dd className="personal-phone-actions"><button type="button" className="ui-button" onClick={() => void copy()}>Copy connection code</button></dd>}
-      {route.canConnect && copyStatus && <dd role="status">{copyStatus}</dd>}
     </div>)}
+    {target && dataMode === 'live' && routes.some(route => route.centre === 'singapore' && route.canConnect) &&
+      createPortal(copyStatus ? <span role="status">{copyStatus}</span>
+        : code ? <button type="button" className="ui-button" onClick={() => void copy()}>Copy connection code</button>
+        : routes.some(route => route.centre === 'singapore' && route.connected)
+          ? <span>Dispatcher connected</span>
+          : <button type="button" className="ui-button" disabled={busy} onClick={() => void connect()}>Connect dispatcher</button>, target)}
     {error && <div><dt>SPC WhatsApp group</dt><dd role="alert">{error}</dd></div>}
   </>;
 }

@@ -112,3 +112,16 @@ test('device claims project verified fields only and stop incomplete jobs before
     assert.deepEqual(await held.json(), { job: null });
   }
 });
+
+test('cancelled enquiries use a distinct but stable message for a new confirmation', async () => {
+  async function message(data: object) {
+    const response = await handleWhatsAppDispatch(post({action:'claim'}, { authorization: 'Bearer ' + code }),
+      config, gateway(), async () => ({job: data}));
+    return (await response.json()).job?.message;
+  }
+  const reissued = {...job, event:'created', reissue:job.reference};
+  const original = await message(job);
+  assert.equal(await message(reissued), '*REOFFER ' + job.reference + '*\n' + original);
+  assert.equal(await message(reissued), await message(reissued));
+  assert.equal(await message({...reissued,reissue:'other'}),undefined);
+});

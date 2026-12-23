@@ -1,4 +1,4 @@
-import { isBuyerReason, hasEnquiryImo, type CommercialDeliveryRetry, type CommercialEnquiryDecision, type CommercialEnquiryMutation, type CommercialEnquiryQuery, type EnquiryVesselQuery, type CommercialProduct } from '../../shared/commercialEnquiries.ts';
+import { isBuyerReason, hasEnquiryImo, type DispatchAlert, type CommercialDeliveryRetry, type CommercialEnquiryDecision, type CommercialEnquiryMutation, type CommercialEnquiryQuery, type EnquiryVesselQuery, type CommercialProduct } from '../../shared/commercialEnquiries.ts';
 import { enquiryViscosities, reviewEnquiryEta } from '../../src/lib/parser.ts';
 import { parseProductQuantity } from '../../shared/productQuantity.ts';
 import { supplierPortById } from '../../shared/supplierPorts.ts';
@@ -101,11 +101,11 @@ export function commercialMutation(value: unknown): CommercialEnquiryMutation {
     source:{rawText:text(source.rawText,20000),parsed:source.parsed === null ? null : snapshot(source.parsed),
       parserVersion:source.parserVersion === null ? null : text(source.parserVersion,128,1),inboxId:source.inboxId === null ? null : uuid(source.inboxId)},reviewed};
 }
-export function commercialWrite(value: unknown): CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry {
+export function commercialWrite(value: unknown): DispatchAlert | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry {
   if (!value || typeof value !== 'object' || !('action' in value)
-    || !['lost', 'postpone', 'cancel', 'retry-delivery', 'confirm-not-sent'].includes(String(value.action))) return commercialMutation(value);
+    || !['lost', 'postpone', 'cancel', 'retry-delivery', 'confirm-not-sent', 'alert-dispatch'].includes(String(value.action))) return commercialMutation(value);
 
-  const action = value.action as CommercialEnquiryDecision['action'] | CommercialDeliveryRetry['action'];
+  const action = value.action as 'alert-dispatch' | CommercialEnquiryDecision['action'] | CommercialDeliveryRetry['action'];
   const v = object(value, ['dataMode','requestId','id','expectedRevision','action', ...(action === 'lost' ? ['lostReason'] : [])]);
   if (v.dataMode !== 'live') throw new ApiError(403, 'Switch to LIVE to update shared enquiries.');
   if (!Number.isSafeInteger(v.expectedRevision) || Number(v.expectedRevision) < 1 || Number(v.expectedRevision) > 2147483646) return fail();

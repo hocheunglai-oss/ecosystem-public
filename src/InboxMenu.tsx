@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUpRight, Bell, Mail, MessageCircle, X } from "lucide-react";
+import { TriangleAlert, ArrowUpRight, Bell, Mail, MessageCircle, X } from "lucide-react";
 import { useInbox, type IncomingEnquiry, type InboxChannel } from "./inbox";
 import { useDemo } from "./store";
 import { canTrade } from "./lib/model";
@@ -21,6 +21,12 @@ function preview(item: IncomingEnquiry) {
 const source = (item: IncomingEnquiry, test: boolean) =>
   `${item.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}${test ? ' (demo)' : ''}`;
 
+function DeliveryWarning({ count, open }: { count: number; open: () => void }) {
+  return count > 0 ? <button type="button" className="backup-alert" onClick={open}>
+    <TriangleAlert size={16} /> WhatsApp delivery · Check enquiries ({count}) <ArrowUpRight size={16} />
+  </button> : null;
+}
+
 const dispatcherWarning = (
   <strong className="backup-alert" role="alert">SPC WHATSAPP DISPATCHER STALLED · CHECK WHATSAPP WEB.</strong>
 );
@@ -32,7 +38,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
   target: HTMLElement | null;
 }) {
   const { actor } = useDemo();
-  const { notifications, select, receiveDemo, dismiss, clearNotifications, testAvailable, dispatcherStalled, unreadCount, loading, busy, error, retry, hasMore, loadMore } =
+  const { notifications, select, receiveDemo, dismiss, clearNotifications, testAvailable, deliveryFailures, dispatcherStalled, unreadCount, loading, busy, error, retry, hasMore, loadMore } =
     useInbox();
   const { timeZone } = useTimeZone();
   const { pendingCount } = usePhoneChangeRequests();
@@ -40,7 +46,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
   const panelId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (!expanded) setScenarioChannel(null); }, [expanded]);
-  const unread = unreadCount + pendingCount + Number(dispatcherStalled);
+  const unread = unreadCount + pendingCount + Number(dispatcherStalled) + deliveryFailures;
   useEffect(() => {
     if (!expanded) return;
     const escape = (event: KeyboardEvent) => {
@@ -68,6 +74,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
         </div>
       </div>
       <div className="inbox-scroll">
+        <DeliveryWarning count={deliveryFailures} open={() => { setExpanded(false); onOpen(); }} />
         {dispatcherStalled && dispatcherWarning}
         <PhoneChangeRequestQueue compact />
         <BackupAlert enabled={!testAvailable} />
@@ -163,10 +170,11 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
 }
 
 export function InboxBanner({ onOpen }: { onOpen: (batchId?: string) => void }) {
-  const { notifications, select, dismiss, testAvailable, dispatcherStalled } = useInbox();
+  const { notifications, select, dismiss, testAvailable, deliveryFailures, dispatcherStalled } = useInbox();
   const unread = notifications.filter((item) => !item.read);
   return <>
     {dispatcherStalled && dispatcherWarning}
+    <DeliveryWarning count={deliveryFailures} open={() => onOpen()} />
     {unread.length > 0 && <aside className="inbox-banner" aria-label="New enquiry" aria-live="polite">
       {unread.map(item => (
         <div key={item.batchId ?? item.id} className="inbox-banner-row">

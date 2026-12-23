@@ -66,6 +66,9 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
     const query = request.method === 'GET' && !board && !batchId ? fixtures ? fixtureQuery(url) : commercialQuery(url) : null;
     const actor = await gateway.currentUser();
     if (!actor?.isActive || !actor.activated) throw new ApiError(401,'Sign in required.');
+    if (input?.action === 'alert-dispatch') {
+      return respond(await gateway.authenticatedRpc('eco_report_dispatch', { p_id: input.id, p_revision: input.expectedRevision }));
+    }
     if (input?.action === 'vessel-history') {
       const { dataMode, imo, vessel, products } = input;
       const result = await gateway.authenticatedRpc<EnquiryVesselHistory>('eco_enquiry_vessel_history', { p_query: { dataMode, imo, vessel, products } });

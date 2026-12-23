@@ -1,7 +1,7 @@
 import { isBuyerReason, isLostRecordSummary, deliveryStates } from '../../shared/commercialEnquiries';
 import type {
   EmailBatchRow, EmailBatchWrite, SentBatchRow, SentBatchWrite,
-  CommercialDeliveryRetry, CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquiryMutationResult,
+  DispatchAlert, CommercialDeliveryRetry, CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquiryMutationResult,
   CommercialEnquiryPage, CommercialEnquiryScope, CommercialEnquirySummary, VesselHistoryRow, EnquiryVesselQuery,
 } from '../../shared/commercialEnquiries';
 import { assertSessionAvailable } from './sessionGuard';
@@ -25,6 +25,7 @@ function summary(value: unknown, owner: string): CommercialEnquirySummary {
     || !Array.isArray(value.products) || value.products.some(item => !record(item) || !['HSFO', 'VLSFO', 'LSMGO'].includes(String(item.grade)) || typeof item.quantityText !== 'string')
     || value.port !== null && !strings(value.port, ['id', 'countryCode', 'countryName', 'portName'])
     || value.queue !== null && (!record(value.queue) || value.queue.status !== 'awaiting_connection' || typeof value.queue.queuedAt !== 'string'
+      || [value.queue.attempts, value.queue.userRetries].some(n => n !== undefined && (!Number.isSafeInteger(n) || Number(n) < 0))
       || value.queue.retry !== undefined && (value.queue.delivery !== 'queued' || value.queue.retry !== 1 && value.queue.retry !== 2)
       || value.queue.delivery !== undefined && !(deliveryStates as readonly unknown[]).includes(value.queue.delivery))) throw unavailable();
   // List rows intentionally omit all source text, buyer data and private notes.
@@ -60,7 +61,7 @@ export function commercialPage(value: unknown, owner: string, scope: CommercialE
     return summary(item, item.ownerId);
   }), nextCursor: value.nextCursor };
 }
-async function request(query: URLSearchParams, input?: EnquiryVesselQuery | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | EmailBatchWrite | SentBatchWrite | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
+async function request(query: URLSearchParams, input?: DispatchAlert | EnquiryVesselQuery | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | EmailBatchWrite | SentBatchWrite | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
   // Keep LIVE records out of TEST.
   assertSessionAvailable(); assertLiveDataWritable();
   const path = resource === 'fixture-history' ? '/api/access/fixture-history' : `/api/enquiries/${resource}`;
@@ -85,6 +86,12 @@ async function batchRows(owner: string, id: string, signal: AbortSignal, key: 'b
   return data.items;
 }
 export const commercialEnquiryApi = {
+  alertDispatch: async ({ id, revision }: CommercialEnquirySummary) => {
+    const data = await request(new URLSearchParams(), { action: 'alert-dispatch', dataMode: 'live',
+      requestId: crypto.randomUUID(), id, expectedRevision: revision });
+    if (!record(data) || typeof data.state !== 'string') throw unavailable();
+    return { state: data.state, phone: typeof data.phone === 'string' && /^\+[1-9]\d{7,14}$/.test(data.phone) ? data.phone.slice(1) : '' };
+  },
   vesselHistory: async (query: Pick<EnquiryVesselQuery, 'imo' | 'vessel' | 'products'>, signal: AbortSignal): Promise<VesselHistoryRow[]> => {
     const data = await request(new URLSearchParams(), { ...query, action: 'vessel-history', dataMode: 'live' }, signal);
     if (!Array.isArray(data) || data.some(row => !strings(row, ['label','value'])

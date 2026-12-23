@@ -135,6 +135,7 @@ function SettingsWorkspace({ open, reviewId, onAdminOperationPending }: { review
   const accountTabs = [['personal', 'Personal details'], ['privacy', 'Privacy']] as const;
   const adminTabs = [['users', 'User Management'], ['feedback', 'Feedback'], ['parser-reports', 'Parser Reports'], ['lost-reasons', 'Lost reasons'], ['audit', 'Audit Log'], ['health', 'System Health'], ['system', 'System Information'], ['contribution', 'Contribution']] as const;
   const visibleAdminTabs = user.isAdmin ? adminTabs.filter(([id]) => id !== 'contribution' || developerMode) : [];
+  const [dispatcherTarget, setDispatcherTarget] = useState<HTMLDivElement | null>(null);
   const selectedTab = [...accountTabs, ...visibleAdminTabs].some(([id]) => id === tab) ? tab : 'personal';
   function tabButton([id, label]: (typeof accountTabs | typeof adminTabs)[number]) {
     return <button key={id} type="button" disabled={Boolean(pendingReference)} className={selectedTab === id ? 'active' : ''}
@@ -151,10 +152,10 @@ function SettingsWorkspace({ open, reviewId, onAdminOperationPending }: { review
         </nav>
       </div>
       {selectedTab === 'personal' && <div className="personal-settings">
-        <PersonalDetails />
+        <PersonalDetails dispatcherTarget={dispatcherTarget} />
         <section className="personal-password" aria-labelledby="password-heading"><h2 id="password-heading">Change password</h2><PasswordSettings /></section>
         <Preferences />
-        <SpcTools />
+        <SpcTools setDispatcherTarget={setDispatcherTarget} />
       </div>}
       {selectedTab === 'privacy' && <PrivacyDetails />}
       {selectedTab === 'users' && <Suspense fallback={null}><UsersAccess reviewId={reviewId} onPendingChange={onPendingChange} /></Suspense>}

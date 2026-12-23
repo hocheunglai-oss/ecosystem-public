@@ -80,7 +80,7 @@ test('shared LIVE inbox SQL on isolated native PostgreSQL17',async t=>{
   await t.test('owner-only items and unread totals, including administrators and CREDIT office',async()=>{
    await seed();const original=payload(),first=await ingest(original);await ingest(payload({senderIdentity:'verified-2'}));
    const page=await list(1);assert.equal(page.unreadCount,1);assert.equal(page.items.length,1);assert.equal(page.items[0].id,first.id);assert.equal(page.items[0].owner,owners[1]);assert.equal(page.items[0].rawText,original.rawText);assert.equal(page.items[0].sender,'Fixture Sender One');assert.equal(page.items[0].read,false);assert.equal(page.items[0].dismissed,false);
-   assert.deepEqual(await list(0),{items:[],nextCursor:null,unreadCount:0});assert.equal((await list(2)).items.length,1);
+   assert.deepEqual(await list(0),{items:[],nextCursor:null,unreadCount:0,deliveryFailures:0});assert.equal((await list(2)).items.length,1);
    for(const i of [0,2])await assert.rejects(mutate(i,{action:'read',id:first.id}),/not found/);
    await query(`update eco_private.users set office_id='CREDIT' where id=${lit(owners[1])}`);assert.equal((await list(1)).items.length,1);
   });
@@ -155,7 +155,7 @@ test('shared LIVE inbox SQL on isolated native PostgreSQL17',async t=>{
    await waSeed();const input=waPayload(),replies=await Promise.all(Array.from({length:8},()=>waIngest(input)));
    assert.equal(replies.filter(value=>!value.duplicate).length,1);assert.equal(new Set(replies.map(value=>value.id)).size,1);
    const first=replies[0];assert.equal(first.status,'accepted');assert.equal((await list(1)).items[0].rawText,input.rawText);
-   assert.deepEqual(await list(0),{items:[],nextCursor:null,unreadCount:0});assert.equal((await list(2)).items.length,0);
+   assert.deepEqual(await list(0),{items:[],nextCursor:null,unreadCount:0,deliveryFailures:0});assert.equal((await list(2)).items.length,0);
    const inOtherZone=JSON.parse(await query(`begin;set local role service_role;set local timezone='Asia/Hong_Kong';select public.eco_ingest_whatsapp_enquiry(${json({...input,receivedAt:'2026-10-20T10:00:00+08:00'})});commit;`));assert.equal(inOtherZone.duplicate,true);
    for(const change of [{rawText:input.rawText+' CHANGED'},{senderIdentity:'85290000002'},{receivedAt:'2026-10-20T02:00:01Z'},{rawText:'',quarantineReason:'unsupported_attachment'}])await assert.rejects(waIngest({...input,...change}),/delivery conflict/);
    await query(`update eco_private.inbox_sender_bindings set enabled=false,owner_id=${lit(owners[0])} where source_id=${lit(sourceId)} and sender_identity='85298472818'`);

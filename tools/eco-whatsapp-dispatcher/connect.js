@@ -15,9 +15,11 @@ async function apply(command) {
     paused = Boolean(result.paused);
     pause.textContent = paused ? 'RESUME' : 'PAUSE';
     status.textContent = result.connected ?
-      (paused ? 'PAUSED' : [result.status, result.lastIssue].filter(Boolean).join('\n').toUpperCase()) : '';
+      (paused ? 'PAUSED' : [result.status, result.lastIssue].filter(Boolean).join('\n').toUpperCase()) : (result.status || '').toUpperCase();
   } catch (error) {
-    if (current === revision) status.textContent = error.message.toUpperCase();
+    if (current !== revision) return;
+    if (command.type === 'pause') await apply({ type: 'state' });
+    if (current === revision || current + 1 === revision) status.textContent = error.message.toUpperCase();
   }
 }
 
@@ -28,8 +30,12 @@ form.addEventListener('submit', async event => {
   try { await apply({ type: 'configure', code: code.value.trim() }); }
   finally { button.disabled = false; }
 });
-pause.addEventListener('click', () => void apply({ type: 'pause', paused: !paused }));
+pause.addEventListener('click', async () => {
+  pause.disabled = true;
+  try { await apply({ type: 'pause', paused: !paused }); }
+  finally { pause.disabled = false; }
+});
 void apply({ type: 'state' });
 setInterval(() => {
-  if (!pause.hidden && !code.value && !paused && !form.querySelector('button').disabled) void apply({ type: 'state' });
+  if (!pause.disabled && !pause.hidden && !code.value && !paused && !form.querySelector('button').disabled) void apply({ type: 'state' });
 }, 3000);

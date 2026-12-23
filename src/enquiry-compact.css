@@ -65,19 +65,3 @@
   .workspace-window .center-lifecycle { --ui-control-padding: 8px 1px; padding-inline: 2px; }
 }
 .workspace-window .enquiry-fields input[aria-invalid="true"] { border-color: var(--ui-danger); }
-
-#root .workspace-window .center-lifecycle button.dispatch-alert[data-progress]:disabled {
-  opacity: 1;
-  color: var(--ui-muted);
-  border-color: currentColor;
-}
-#root .workspace-window .center-lifecycle button.dispatch-alert[data-progress="accepted"]:disabled { color: var(--ui-success); background: color-mix(in srgb, var(--ui-success) 9%, var(--ui-field)); }
-#root .workspace-window .center-lifecycle button.dispatch-alert[data-progress="problem"]:disabled { color: var(--ui-danger); background: var(--ui-danger-surface); }
-.workspace-window .center-lifecycle .dispatch-channels {
-  flex: 1 0 100%;
-  order: 1;
-  padding: 3px 6px;
-  color: var(--ui-muted);
-  font-size: 12px;
-  line-height: 1.4;
-}

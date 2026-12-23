@@ -164,12 +164,13 @@ function DispatchAlertButton({ item, refresh }: { item: CommercialEnquirySummary
   const problem = [email, whatsapp].some(state => state === 'failed' || state === 'unconfirmed');
   const text = encodeURIComponent('ECO WhatsApp delivery alert · ' + item.reference + '. Please check the dispatcher.');
   return <>
-    <button type="button" className="dispatch-alert" data-progress={problem ? 'problem' : complete ? 'accepted' : email ? 'pending' : undefined}
+    <button type="button" className={problem ? 'ui-button--danger' : undefined}
+      style={complete ? { opacity: 1, color: 'var(--ui-success)', borderColor: 'currentColor' } : email ? { opacity: 1 } : undefined}
       disabled={busy || Boolean(email)} onClick={() => void report()}>
       {complete && <Check size={14} />}
       {busy ? 'Requesting alert…' : complete ? 'Admin alerted' : problem ? 'Check admin alert' : email ? 'Alert requested' : 'Alert administrator'}
     </button>
-    {email && <span className="dispatch-channels" role="status">
+    {email && <span role="status" style={{ flexBasis: '100%', order: 1, color: 'var(--ui-muted)', fontSize: 'var(--ui-text-meta)' }}>
       {alert?.automatic && 'Automatic · '}Email {email === 'accepted' ? 'sent' : label(email)}
       {whatsapp && ' · WhatsApp ' + label(whatsapp)}
     </span>}

@@ -25,6 +25,7 @@ function summary(value: unknown, owner: string): CommercialEnquirySummary {
     || !Array.isArray(value.products) || value.products.some(item => !record(item) || !['HSFO', 'VLSFO', 'LSMGO'].includes(String(item.grade)) || typeof item.quantityText !== 'string')
     || value.port !== null && !strings(value.port, ['id', 'countryCode', 'countryName', 'portName'])
     || value.queue !== null && (!record(value.queue) || value.queue.status !== 'awaiting_connection' || typeof value.queue.queuedAt !== 'string'
+      || value.queue.spcDestination !== undefined && value.queue.spcDestination !== 'private' && value.queue.spcDestination !== 'msc'
       || [value.queue.attempts, value.queue.userRetries].some(n => n !== undefined && (!Number.isSafeInteger(n) || Number(n) < 0))
       || value.queue.retry !== undefined && (value.queue.delivery !== 'queued' || value.queue.retry !== 1 && value.queue.retry !== 2)
       || value.queue.delivery !== undefined && !(deliveryStates as readonly unknown[]).includes(value.queue.delivery))) throw unavailable();
@@ -55,7 +56,10 @@ export function commercialDetail(value: unknown, owner: string): CommercialEnqui
 }
 export function commercialPage(value: unknown, owner: string, scope: CommercialEnquiryScope = 'mine'): CommercialEnquiryPage {
   if (!record(value) || !Array.isArray(value.items) || value.items.length > 100 || value.nextCursor !== null && typeof value.nextCursor !== 'string') throw unavailable();
-  return { items: value.items.map(item => {
+  const groups = value.spcGroups;
+  if (groups !== undefined && (scope !== 'workbench' || !record(groups) || typeof groups.private !== 'string'
+    || typeof groups.msc !== 'string' || !groups.private.trim() || !groups.msc.trim() || groups.private === groups.msc)) throw unavailable();
+  return { ...(groups ? { spcGroups: { private: String(groups.private), msc: String(groups.msc) } } : {}), items: value.items.map(item => {
     if (scope !== 'lost-records') return summary(item, owner);
     if (!isLostRecordSummary(item)) throw unavailable();
     return summary(item, item.ownerId);

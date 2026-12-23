@@ -48,7 +48,61 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
    for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry','eco_enquiry_vessel_history','eco_write_email_batch','eco_sent_email_batch'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261223044540');
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261223094047');
+  });
+  await t.test('only the assigned owner can select an SPC group and replies and retries keep that choice',async()=>{
+    await seed();
+    await query(`insert into eco_private.whatsapp_routes(centre,owner_id,group_name,msc_group_name,may_connect,enabled_at) values
+      ('singapore',${lit(users[1])},'Synthetic direct','Synthetic fleet',false,now()),
+      ('singapore',${lit(users[2])},'Synthetic fleet',null,false,now())`);
+    const groups={private:'Synthetic direct',msc:'Synthetic fleet'};
+    assert.deepEqual((await get(1,{scope:'workbench'})).spcGroups,groups);
+    assert.equal((await get(2,{scope:'workbench'})).spcGroups,undefined);
+    assert.equal(JSON.parse(await as(1,'select public.eco_whatsapp_route()')).routes[0].mscGroupName,groups.msc);
+    const input=payload({action:'confirm'});
+    await assert.rejects(mutate(1,input),/Check the SPC destination/);
+    await assert.rejects(mutate(1,{...input,spcDestination:'Synthetic fleet'}),/Invalid SPC destination/);
+    await assert.rejects(mutate(2,{...input,spcDestination:'msc'}),/Check the SPC destination/);
+    assert.equal((await get(1)).items.length,0);
+    for(const [spcDestination,group] of Object.entries(groups)){
+      const p=payload({action:'confirm',spcDestination});
+      const saved=await mutate(1,p);
+      assert.equal(saved.item.queue.spcDestination,spcDestination);
+      assert.deepEqual(await mutate(1,p),saved);
+      const original=()=>query(`select group_name from eco_private.whatsapp_deliveries where enquiry_id=${lit(p.id)}`);
+      assert.equal(await original(),group);
+      const reply=async()=>JSON.parse(await as(2,`select public.eco_read_supplier_board(null,null,${lit(p.id)},1)`));
+      assert.deepEqual(await reply(),{group});
+      await assert.rejects(mutate(1,{...p,action:'amend',expectedRevision:1,requestId:randomUUID(),spcDestination:spcDestination==='msc'?'private':'msc'}),/Invalid SPC destination/);
+      await mutate(1,{action:'retry-delivery',id:p.id,dataMode:'live',requestId:randomUUID(),expectedRevision:1});
+      assert.equal(await original(),group);
+    }
+    // The same destination snapshot must survive a real claim, amendment and reoffer.
+    const token='7'.repeat(64);
+    await query(`update eco_private.users set is_spc_trader=true where id=${lit(users[0])};
+      insert into eco_private.whatsapp_routes(centre,owner_id,group_name,may_connect,enabled_at)
+        values('singapore',${lit(users[0])},'Synthetic device',true,now())`);
+    await as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(token)})`);
+    const op=(action,job)=>query(`set role service_role;select public.eco_whatsapp_dispatch(${lit(token)},${lit(action)},${job?lit(job.id):'null'},${job?lit(job.claimToken):'null'})`).then(JSON.parse);
+    await op('heartbeat');
+    const p=payload({action:'confirm',spcDestination:'msc'});
+    let item=(await mutate(1,p)).item;
+    const send=async()=>{
+      const {job}=await op('claim');
+      assert.equal(job.id,p.id);
+      assert.equal(job.groupName,groups.msc);
+      assert.equal((await op('reserve',job)).accepted,true);
+      assert.equal((await op('sent',job)).accepted,true);
+    };
+    await send();
+    const edit=async(action,eta)=>{item=(await mutate(1,{action,id:p.id,requestId:randomUUID(),expectedRevision:item.revision,
+      dataMode:'live',...(eta?{source:p.source,reviewed:{...p.reviewed,eta}}:{})})).item;};
+    await edit('amend','21 OCT');
+    await send();
+    await edit('postpone');
+    await edit('reoffer','22 OCT');
+    await send();
+    assert.equal(item.queue.spcDestination,'msc');
   });
   await t.test('own draft survives new sessions; admin cannot read private details; queue is a strict projection',async()=>{
    await seed();const input=payload();const saved=await mutate(1,input);assert.equal(saved.item.status,'draft');assert.equal(saved.item.revision,1);assert.equal(saved.item.source.rawText,input.source.rawText);assert.equal(saved.item.reference,'ECO-00000001');
@@ -762,6 +816,15 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     await as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(token)})`);
     for(const partial of [items.slice(0,2),[items[0],items[0],items[2]],[...items].reverse()])
       await assert.rejects(write({...input,items:partial}),/outstanding/);
+    await query(`update eco_private.whatsapp_routes set msc_group_name='Synthetic fleet' where owner_id=${lit(users[1])}`);
+    const dual={...input,items:items.map(item=>({...item,spcDestination:'msc'}))};
+    const mixed=structuredClone(dual);mixed.items[1].spcDestination='private';
+    await assert.rejects(write(mixed),/WhatsApp route changed/);
+    const choice=await as(1,`savepoint dual; select public.eco_write_email_batch(${json(dual)});
+      select public.eco_sent_email_batch(${json({action:'read-batch',dataMode:'live',batchId})});
+      rollback to savepoint dual`);
+    assert.ok(JSON.parse(choice.split('\n')[1]).items.every(r=>r.queue.spcDestination==='msc'));
+    await query(`update eco_private.whatsapp_routes set msc_group_name=null where owner_id=${lit(users[1])}`);
     const saved={...input,action:'save-batch',requestId:randomUUID(),items:items.map(item=>({...item,action:'save',requestId:randomUUID()}))};
     saved.items[2].reviewed={...saved.items[2].reviewed,imo:''};
     await write(saved);

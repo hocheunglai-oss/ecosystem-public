@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTestWorkspace } from './TestWorkspace';
 import { assertSessionAvailable } from './lib/sessionGuard';
 
-type Route = { centre: string; groupName: string; canConnect: boolean; connected: boolean };
+type Route = { centre: string; groupName: string; mscGroupName?: string; canConnect: boolean; connected: boolean };
 
 export function WhatsAppRouteDetails({ target }: { target: HTMLDivElement | null }) {
   const { dataMode } = useTestWorkspace();
@@ -54,7 +54,8 @@ export function WhatsAppRouteDetails({ target }: { target: HTMLDivElement | null
     {routes.map(route => <div key={route.centre}>
       <dt>{route.centre.toLowerCase() === 'singapore' ? 'SPC' : route.centre} WhatsApp group</dt>
       <dd className="personal-phone-value">
-        <span data-preserve-case>{route.groupName}</span>
+        {route.mscGroupName ? <span data-preserve-case>PRIVATE · {route.groupName}<br />MSC · {route.mscGroupName}</span>
+          : <span data-preserve-case>{route.groupName}</span>}
       </dd>
     </div>)}
     {target && dataMode === 'live' && routes.some(route => route.centre === 'singapore' && route.canConnect) &&

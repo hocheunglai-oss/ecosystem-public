@@ -43,6 +43,7 @@ export function emailBatchWrite(value: unknown, batchId: string): EmailBatchWrit
     new Set(items.map(row => row.source.inboxId)).size !== items.length ||
     new Set(items.map(row => row.id)).size !== items.length) return fail();
   if (sending) {
+    if (items.some(item => item.spcDestination !== items[0].spcDestination)) return fail();
     if (items.some(({reviewed}) => !reviewed.portId || supplierPortById(reviewed.portId)?.countryCode !== 'SG') ||
       !combinedSingaporeMessage(items.map(item => item.reviewed)))
       throw new ApiError(400, 'Check all Singapore enquiries before sending.');
@@ -72,13 +73,17 @@ export function vesselQuery(value: unknown): EnquiryVesselQuery {
 }
 
 export function commercialMutation(value: unknown): CommercialEnquiryMutation {
+  const hasDestination = Boolean(value && typeof value === 'object' && 'spcDestination' in value);
   const workingText = Boolean(value && typeof value === 'object' && 'workingText' in value);
-  const v = object(value, ['dataMode','requestId','id','expectedRevision','action','source','reviewed', ...(workingText ? ['workingText'] : [])]);
+  const v = object(value, ['dataMode','requestId','id','expectedRevision','action','source','reviewed', ...(hasDestination ? ['spcDestination'] : []), ...(workingText ? ['workingText'] : [])]);
   if (v.dataMode !== 'live') throw new ApiError(403, 'Switch to LIVE to save shared enquiries.');
   if (!Number.isSafeInteger(v.expectedRevision) || Number(v.expectedRevision) < 0 || Number(v.expectedRevision) > 2147483646 || typeof v.action !== 'string' || !['save','confirm','amend','reoffer'].includes(v.action)) return fail();
   const source = object(v.source, ['rawText','parsed','parserVersion','inboxId']);
   const r = object(v.reviewed, ['vessel','imo','eta','portId','buyerText','buyerId','products','remarks','rmk','viscosity','formattedText','warnings']);
   if (r.portId !== null && !supplierPortById(text(r.portId, 100, 1))) return fail();
+  const destination = v.spcDestination;
+  if (hasDestination && (v.action !== 'confirm' || (destination !== 'private' && destination !== 'msc')
+    || typeof r.portId !== 'string' || supplierPortById(r.portId)?.countryCode !== 'SG')) return fail();
   if (r.buyerId !== null || typeof r.rmk !== 'boolean' || !Array.isArray(r.viscosity) || r.viscosity.length > enquiryViscosities.length || new Set(r.viscosity).size !== r.viscosity.length || r.viscosity.some(item => !enquiryViscosities.includes(item))) return fail();
   const products = commercialProducts(r.products);
   const reviewed = {vessel:text(r.vessel,500),imo:text(r.imo,50),eta:text(r.eta,500),portId:r.portId as string|null,buyerId:null,
@@ -97,6 +102,7 @@ export function commercialMutation(value: unknown): CommercialEnquiryMutation {
     }
   }
   return {dataMode:'live',requestId:uuid(v.requestId),id:uuid(v.id),expectedRevision:Number(v.expectedRevision),action:v.action as CommercialEnquiryMutation['action'],
+    ...(destination === 'private' || destination === 'msc' ? { spcDestination: destination } : {}),
     ...(workingText ? { workingText: text(v.workingText, 20000) } : {}),
     source:{rawText:text(source.rawText,20000),parsed:source.parsed === null ? null : snapshot(source.parsed),
       parserVersion:source.parserVersion === null ? null : text(source.parserVersion,128,1),inboxId:source.inboxId === null ? null : uuid(source.inboxId)},reviewed};

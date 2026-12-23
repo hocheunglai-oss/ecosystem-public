@@ -16,6 +16,7 @@ const raw = `Sent: 23 October 2026 12:57\nNAME (IMO NO.): SHARED FIXTURE IMO: 93
 const receipt = { id:'20000000-0000-4000-8000-000000000001',providerMessageId:'synthetic-provider-id',channel:'whatsapp',owner:owner.id,sender:'Fixture Sender',rawText:raw,receivedAt:'2026-10-20T04:00:00Z',read:true,dismissed:false };
 const generation = '30000000-0000-4000-8000-000000000001';
 const sg = { id:'port-singapore',countryCode:'SG',countryName:'Singapore',portName:'Singapore' };
+const spcGroups={private:'Sample personal enquiries',msc:'Sample shipping group'};
 const results=[];
 await mkdir(out,{recursive:true});
 function summary(item) { const {source,reviewed,...row}=item; return row; }
@@ -87,7 +88,8 @@ async function fixture(context, records=new Map(), operations=new Map()) {
           const item={id:body.id,reference:prior?.reference??'ECO-0001',ownerId:state.user.id,ownerName:state.user.displayName,
             revision:body.expectedRevision+1,status:confirmed?'confirmed':'draft',source:body.source,workingText:body.workingText,reviewed:body.reviewed,
             vessel:body.reviewed.vessel,imo:body.reviewed.imo,eta:body.reviewed.eta,products:body.reviewed.products,port:body.reviewed.portId===sg.id?sg:null,
-            queue:confirmed&&body.reviewed.portId===sg.id?{status:'awaiting_connection',queuedAt:stamp}:null,
+            queue:confirmed&&body.reviewed.portId===sg.id?{status:'awaiting_connection',queuedAt:stamp,
+              spcDestination:body.spcDestination??prior?.queue?.spcDestination}:null,
             createdAt:prior?.createdAt??stamp,updatedAt:stamp,confirmedAt:confirmed?stamp:null};
           records.set(item.id,structuredClone(item));response={requestId:body.requestId,item:structuredClone(item)};operations.set(body.requestId,response);
         }
@@ -111,6 +113,7 @@ async function fixture(context, records=new Map(), operations=new Map()) {
           response={items,nextCursor:null};
         } else response={items:visible.filter(item=>scope==='lost'?item.outcome==='lost':!['lost','cancelled'].includes(item.outcome)).map(summary),nextCursor:null};
       }
+      if(state.spcGroups && url.searchParams.get('scope')==='workbench')response.spcGroups=state.spcGroups;
       if(state.hold){const hold=state.hold;state.hold=null;await hold();}
       return route.fulfill({json:response}).catch(()=>{});
     }
@@ -284,7 +287,35 @@ async function returnResult(page,ticket,text='Vessel MSC NICOLE X (IMO 9214898, 
     {cancelable:true,detail:JSON.stringify(detail)})),{ticket,text});
 }
 
-async function exerciseBatch(page, shot) {
+async function exerciseSpcChoice(page, state, shot) {
+  state.spcGroups=spcGroups;
+  await page.goto(base,{waitUntil:'domcontentloaded'});
+  const dialog=await openEnquiry(page);
+  await dialog.getByRole('button',{name:'Open SHARED FIXTURE',exact:true}).click();
+  await dialog.getByLabel('VLSFO',{exact:true}).fill('450');
+  const picker=dialog.getByRole('group',{name:'SPC WhatsApp group'});
+  const send=dialog.locator('.center-command-bar .button.primary');
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('[aria-pressed=true]')).toHaveCount(0);
+  await expect(send).toBeDisabled();
+  await picker.getByRole('button',{name:'PRIVATE',exact:true}).click();
+  await expect(send).toHaveText(/send to private/i);
+  await expect(send).toBeEnabled();
+  await expect(picker).toContainText(spcGroups.private);
+  await send.scrollIntoViewIfNeeded();
+  await shot('spc-private');
+  await picker.getByRole('button',{name:'MSC',exact:true}).click();
+  await expect(picker).toContainText(spcGroups.msc);
+  await expect(send).toHaveText(/send to msc/i);
+  await send.click();
+  await expect(picker).toHaveCount(0);
+  assert.deepEqual(state.writes.filter(w=>w.action==='confirm').map(w=>w.spcDestination),['msc']);
+  assert.ok(state.writes.every(w=>w.action==='confirm'||!w.spcDestination));
+  await dialog.getByRole('button',{name:'NEW ENQUIRY',exact:true}).click();
+  await dialog.getByLabel('Raw enquiry',{exact:true}).fill(raw);
+  await expect(picker.locator('[aria-pressed=false]')).toHaveCount(2);
+}
+async function exerciseBatch(page, shot, dual) {
   const batchId='70000000-0000-4000-8000-000000000003';
   const rows=['SAMPLE RIVER','SAMPLE LAKE','SAMPLE RIVER'].map((vessel,i)=>({
     ...receipt,channel:'email',id:'60000000-0000-4000-8000-00000000000'+i,providerMessageId:'example-'+i,
@@ -295,6 +326,7 @@ async function exerciseBatch(page, shot) {
   const checkRetry=viewport.width===320;
   let sent, firstAttempt, lookups=0;
   const mutations=[];
+  if(dual)await page.route('**/api/enquiries/records?scope=workbench*',r=>r.fulfill({json:{items:[],nextCursor:null,spcGroups}}));
   await page.route('**/api/enquiries/inbox*',route=>{
     const req=route.request();
     if(req.method()==='POST'){
@@ -391,7 +423,8 @@ async function exerciseBatch(page, shot) {
   const inputs=modal.locator('.email-batch-imo input');
   await expect(inputs).toHaveCount(3);
   await expect(modal.locator('details')).toHaveCount(0);
-  const send=modal.getByText('SEND TO SPC (3)');
+  const send=modal.locator('.email-batch-foot .button.primary');
+  await expect(send).toHaveText('SEND TO SPC (3)');
   await expect(modal.getByText('COMPLETE EVERY ENQUIRY FOR BULK SENDING.')).toBeVisible();
   await expect(send).toBeDisabled();
   await modal.getByText('BULK IMO LOOKUP').click();
@@ -456,6 +489,11 @@ async function exerciseBatch(page, shot) {
   await confirm.first().click();
   await expect(send).toBeDisabled();
   await confirm.first().click();
+  if(dual){
+    await expect(send).toBeDisabled();
+    await modal.getByRole('button',{name:'PRIVATE',exact:true}).click();
+    await expect(send).toHaveText('SEND TO PRIVATE (3)');
+  }
   await expect(send).toBeEnabled();
   await expect(modal.getByText('PREVIEW (3)')).toHaveCount(0);
   await expect(modal.locator('.email-batch-summary').last()).toContainText('SG 12 NOV');
@@ -474,6 +512,7 @@ async function exerciseBatch(page, shot) {
   await expect(modal).toHaveCount(0);
   if(checkRetry)assert.deepEqual(sent,firstAttempt,'Retry the original request without creating another send.');
   assert.equal(sent.action,'confirm-batch');
+  assert.ok(sent.items.every(row=>row.spcDestination===(dual?'private':undefined)));
   assert.match(sent.items[1].reviewed.formattedText,/SAMPLE BAY \(9876543\)/);
   assert.match(sent.items[2].reviewed.formattedText,/SAMPLE RIVER \(9310226\) \/ SG 12 NOV/);
   assert.equal(sent.items[1].source.rawText,rows[1].rawText);
@@ -534,7 +573,19 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
     const shot=async name=>{assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No horizontal page overflow');await page.screenshot({path:resolve(out,`${engine}-${width}-${theme}-${name}.png`),fullPage:true,animations:'disabled'});};
     try{
       if (width===1440 && theme==='light') await exercisePagedReports(page,shot);
-      if ([320,390,1440].includes(width)) await exerciseBatch(page,shot);
+      if ([320,390,1440].includes(width)) {
+        await exerciseBatch(page,shot,theme==='dark');
+        const choiceContext=await browser.newContext(settings);
+        try {
+          await installStagingCookies(choiceContext,base);
+          const choiceState=await fixture(choiceContext), choicePage=await choiceContext.newPage();
+          await choicePage.addInitScript(theme=>localStorage.setItem('ecosystem.theme.v1',theme),theme);
+          await exerciseSpcChoice(choicePage,choiceState,async name=>{
+            assert.ok(await choicePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+            await choicePage.screenshot({path:resolve(out,`${engine}-${width}-${theme}-${name}.png`),animations:'disabled'});
+          });
+        } finally {await choiceContext.close();}
+      }
       await page.goto(base,{waitUntil:'domcontentloaded'});let dialog=await openEnquiry(page);
       const newQueue=dialog.getByRole('region',{name:'New enquiries',exact:true});
       await newQueue.locator(`[data-incoming-id="${receipt.id}"]`).getByRole('button',{name:'Open SHARED FIXTURE',exact:true}).click();

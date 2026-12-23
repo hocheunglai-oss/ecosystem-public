@@ -52,7 +52,10 @@ export interface CommercialPort { id: string; countryCode: string; countryName: 
 export const deliveryStates = ['queued', 'claimed', 'sending', 'sent', 'manual_review', 'failed_before_send'] as const;
 export type AlertState = 'pending' | 'sending' | 'accepted' | 'failed' | 'unconfirmed';
 export interface DispatchAlertStatus { email: AlertState; whatsapp?: AlertState; automatic: boolean }
+export type SpcDestination = 'private' | 'msc';
+export type SpcGroups = Record<SpcDestination, string>;
 export interface CommercialQueue {
+  spcDestination?: SpcDestination;
   outage?: 'paused' | 'offline'; alert?: DispatchAlertStatus;
   status: 'awaiting_connection'; queuedAt: string; delivery?: typeof deliveryStates[number]; retry?: 1 | 2; attempts?: number; userRetries?: number }
 export function deliveryLabel(queue: CommercialQueue): string {
@@ -76,8 +79,9 @@ export interface CommercialEnquirySummary {
   lostReason?: BuyerLostReason;
 }
 export interface CommercialEnquiry extends CommercialEnquirySummary { source: CommercialSource; reviewed: CommercialReviewed; workingText?: string }
-export interface CommercialEnquiryPage { items: CommercialEnquirySummary[]; nextCursor: string | null }
+export interface CommercialEnquiryPage { spcGroups?: SpcGroups; items: CommercialEnquirySummary[]; nextCursor: string | null }
 export interface CommercialEnquiryMutation {
+  spcDestination?: SpcDestination;
   dataMode: 'live'; requestId: string; id: string; expectedRevision: number;
   action: 'save' | 'confirm' | 'amend' | 'reoffer'; source: CommercialSource; reviewed: CommercialReviewed;
   workingText?: string;

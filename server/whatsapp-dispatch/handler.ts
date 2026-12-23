@@ -27,13 +27,13 @@ function outgoingText(job: Delivery | DispatchCheck): string {
   }
   // Limit the device to the reviewed operational fields. The private source,
   // buyer and free-form notes stay private, including when the format is edited.
+  // A cancellation match stays internal. Only an explicit reoffer gets a heading.
   if (job.reissue != null && (job.event !== 'created' || !/^ECO-\d{8,20}$/.test(job.reissue)))
     throw new ApiError(422, 'Review the delivery details.');
-  const prefix = job.reissue ? '*REOFFER*\n' : '';
   if (job.items !== undefined) {
     const combined = job.event === 'created' && combinedSingaporeMessage(job.items);
     if (!combined) throw new ApiError(422, 'Review the delivery details.');
-    return prefix + combined;
+    return combined;
   }
   const message = formatSingaporeMessage(job);
   if (!message || !/^ECO-\d{8,}$/.test(job.reference)) throw new ApiError(422, 'Review the delivery details.');
@@ -42,7 +42,7 @@ function outgoingText(job: Delivery | DispatchCheck): string {
     return amendment({ text: message, previousText }).message;
   }
   if (job.event === 'reoffer') return '*REOFFER*\n' + message;
-  return prefix + message;
+  return message;
 }
 
 export async function handleWhatsAppDispatch(request: Request, config: AuthConfig, account: AccountGateway, run: DispatchRpc): Promise<Response> {

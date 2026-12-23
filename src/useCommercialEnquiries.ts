@@ -4,7 +4,8 @@ import { isLostRecordSummary } from '../shared/commercialEnquiries';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 
 const pendingDelivery = (item: CommercialEnquirySummary) =>
-  item.queue?.delivery && ['queued', 'claimed', 'sending'].includes(item.queue.delivery);
+  (item.queue?.delivery && ['queued', 'claimed', 'sending'].includes(item.queue.delivery)) ||
+  [item.queue?.alert?.email, item.queue?.alert?.whatsapp].some(state => state === 'pending' || state === 'sending');
 
 export function useCommercialEnquiries(owner: string, enabled: boolean, scope: CommercialEnquiryScope = 'workbench', search = '') {
   const [rows, setRows] = useState<CommercialEnquirySummary[]>([]);
@@ -97,7 +98,7 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
         polling = false;
       }
     }
-    const timer = setInterval(refreshDelivery, 8000);
+    const timer = setInterval(refreshDelivery, 4000);
     window.addEventListener('online', refreshDelivery);
     document.addEventListener('visibilitychange', refreshDelivery);
     return () => {

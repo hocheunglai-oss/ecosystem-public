@@ -293,11 +293,18 @@ async function popup(input) {
   }
   if (input.type === 'pause') {
     await securedStorage;
+    const { token } = await credential();
+    if (!token) throw new DispatcherError('Reconnect to ECO.');
+    // Stop locally even when the network is down. Resume only after ECO confirms.
+    if (!input.paused) await request('heartbeat', token);
     await local.set({ paused: input.paused === true });
     if (input.paused === true) {
       releaseWake();
       setWarning(false);
       await session.remove('lastPoll');
+      await request('pause', token, undefined, 4000).catch(() => {
+        throw new DispatcherError('Paused here. ECO will detect the missed polls.');
+      });
     }
   }
   const { token, paused } = await credential();

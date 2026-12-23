@@ -90,7 +90,7 @@ export const commercialEnquiryApi = {
     const data = await request(new URLSearchParams(), { action: 'alert-dispatch', dataMode: 'live',
       requestId: crypto.randomUUID(), id, expectedRevision: revision });
     if (!record(data) || typeof data.state !== 'string') throw unavailable();
-    return { state: data.state, phone: typeof data.phone === 'string' && /^\+[1-9]\d{7,14}$/.test(data.phone) ? data.phone.slice(1) : '' };
+    return { state: data.state, whatsapp: typeof data.whatsapp === 'string' ? data.whatsapp : undefined, phone: typeof data.phone === 'string' && /^\+[1-9]\d{7,14}$/.test(data.phone) ? data.phone.slice(1) : '' };
   },
   vesselHistory: async (query: Pick<EnquiryVesselQuery, 'imo' | 'vessel' | 'products'>, signal: AbortSignal): Promise<VesselHistoryRow[]> => {
     const data = await request(new URLSearchParams(), { ...query, action: 'vessel-history', dataMode: 'live' }, signal);

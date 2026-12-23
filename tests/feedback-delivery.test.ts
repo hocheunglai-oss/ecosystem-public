@@ -105,3 +105,13 @@ test('only an alert-capable notice worker claims and acknowledges dispatcher mai
   assert.deepEqual(calls,[['eco_claim_dispatch_mail',{}],
     ['eco_finish_dispatch_mail',{p_id:job.id,p_claim:job.claim,p_outcome:outcome}]]);
 });
+
+test('WhatsApp receipts require the alert channel and carry an independent outcome', async () => {
+  const { post, calls, job } = fixture();
+  const input = { action:'finish', id:job.id, claim:job.claim, outcome:'accepted', whatsapp:'failed' };
+  const headers = {'x-eco-dispatch-alerts':'1','x-eco-dispatch-whatsapp':'1'};
+  assert.equal((await post(input)).status,400);
+  assert.equal((await post({...input,whatsapp:'retry'}, {},headers)).status,400);
+  assert.equal((await post(input,{},headers)).status,200);
+  assert.deepEqual(calls,[['eco_finish_dispatch_alert',{p_id:job.id,p_claim:job.claim,p_outcome:'accepted',p_whatsapp:'failed'}]]);
+});

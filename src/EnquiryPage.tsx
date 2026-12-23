@@ -145,25 +145,37 @@ function QueueSummary({ vessel, context, status, stamp, unread, queueDate }: { q
   </span>;
 }
 
-function DispatchAlertButton({ item }: { item: CommercialEnquirySummary }) {
+function DispatchAlertButton({ item, refresh }: { item: CommercialEnquirySummary; refresh: () => void }) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof commercialEnquiryApi.alertDispatch>>>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   async function report() {
     setBusy(true); setError(false);
-    try { setResult(await commercialEnquiryApi.alertDispatch(item)); }
+    try { setResult(await commercialEnquiryApi.alertDispatch(item)); refresh(); }
     catch { setError(true); }
     finally { setBusy(false); }
   }
-  if (!result) return <>
-    <button type="button" disabled={busy} onClick={() => void report()}>Alert administrator</button>
-    {error && <span role="alert">Alert unavailable. Try again.</span>}
-  </>;
+  const alert = item.queue?.alert;
+  const email = alert?.email ?? result?.state;
+  const whatsapp = alert?.whatsapp ?? result?.whatsapp;
+  const label = (state?: string) => state === 'accepted' ? 'accepted' : state === 'failed' ? 'failed'
+    : state === 'unconfirmed' ? 'unconfirmed' : 'queued';
+  const complete = email === 'accepted' && (!whatsapp || whatsapp === 'accepted');
+  const problem = [email, whatsapp].some(state => state === 'failed' || state === 'unconfirmed');
   const text = encodeURIComponent('ECO WhatsApp delivery alert · ' + item.reference + '. Please check the dispatcher.');
   return <>
-    <span role="status">{result.state === 'accepted' ? 'Email sent' : ['pending','sending'].includes(result.state) ? 'Email queued' : 'Email not confirmed'}</span>
-    {result.phone && <a className="ui-button" href={'https://wa.me/' + result.phone + '?text=' + text}
+    <button type="button" className="dispatch-alert" data-progress={problem ? 'problem' : complete ? 'accepted' : email ? 'pending' : undefined}
+      disabled={busy || Boolean(email)} onClick={() => void report()}>
+      {complete && <Check size={14} />}
+      {busy ? 'Requesting alert…' : complete ? 'Admin alerted' : problem ? 'Check admin alert' : email ? 'Alert requested' : 'Alert administrator'}
+    </button>
+    {email && <span className="dispatch-channels" role="status">
+      {alert?.automatic && 'Automatic · '}Email {email === 'accepted' ? 'sent' : label(email)}
+      {whatsapp && ' · WhatsApp ' + label(whatsapp)}
+    </span>}
+    {result?.phone && (!whatsapp || whatsapp === 'failed') && <a className="ui-button" href={'https://wa.me/' + result.phone + '?text=' + text}
       target="_blank" rel="noopener noreferrer">Open WhatsApp</a>}
+    {error && <span role="alert">Alert unavailable. Try again.</span>}
   </>;
 }
 
@@ -443,8 +455,8 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       {canDecide && <div className="center-lifecycle" aria-label={name + ' actions'}>
         {canRetry && <button type="button" disabled={retrying} onClick={() => void retryDelivery(item)}>RETRY</button>}
         {open && (needsDeliveryReview || item.queue?.delivery === 'failed_before_send') &&
-          ((item.queue?.attempts ?? 0) >= 2 || (item.queue?.userRetries ?? 0) > 0) &&
-          <DispatchAlertButton key={item.revision} item={item} />}
+          (item.queue?.alert || (item.queue?.attempts ?? 0) >= 2 || (item.queue?.userRetries ?? 0) > 0) &&
+          <DispatchAlertButton key={item.revision} item={item} refresh={() => void commercial.reload()} />}
         {open && needsDeliveryReview && <button type="button" onClick={() => void openDecision(item, 'confirm-not-sent')}>REVIEW DELIVERY</button>}
         {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>AMEND</button>}
         {singapore && open && <>

@@ -29,7 +29,7 @@ function outgoingText(job: Delivery | DispatchCheck): string {
   // buyer and free-form notes stay private, including when the format is edited.
   if (job.reissue != null && (job.event !== 'created' || !/^ECO-\d{8,20}$/.test(job.reissue)))
     throw new ApiError(422, 'Review the delivery details.');
-  const prefix = job.reissue ? '*REOFFER ' + job.reissue + '*\n' : '';
+  const prefix = job.reissue ? '*REOFFER*\n' : '';
   if (job.items !== undefined) {
     const combined = job.event === 'created' && combinedSingaporeMessage(job.items);
     if (!combined) throw new ApiError(422, 'Review the delivery details.');
@@ -80,7 +80,7 @@ export async function handleWhatsAppDispatch(request: Request, config: AuthConfi
     const jobAction = ['reserve','sent','review','failed-before-send'].includes(action);
     if (jobAction ? Object.keys(input).length !== 3 || typeof input.id !== 'string' || !uuid.test(input.id)
       || typeof input.claimToken !== 'string' || !uuid.test(input.claimToken)
-      : !['heartbeat','claim'].includes(action) || Object.keys(input).length !== 1) throw new ApiError(400, 'Invalid dispatcher request.');
+      : !['heartbeat','claim','pause'].includes(action) || Object.keys(input).length !== 1) throw new ApiError(400, 'Invalid dispatcher request.');
     const args = { p_token_hash: hash(token), p_action: action, ...(jobAction ? { p_enquiry: input.id as string, p_claim: input.claimToken as string } : {}) };
     const result = await run(args);
     if (action !== 'claim') return respond(result);

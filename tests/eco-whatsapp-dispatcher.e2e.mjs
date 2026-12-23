@@ -324,9 +324,11 @@ try {
       await invoke({ type: 'poll' }, whatsapp);
       await checkAlarm();
       assert.equal(nudges, 1);
-      assert.deepEqual(actions, ['heartbeat']);
+      assert.deepEqual(actions, ['heartbeat','pause']);
       assert.equal(awake, false);
-      await invoke({ type: 'pause', paused: false }, popup);
+      assert.equal((await invoke({ type: 'pause', paused: false }, popup)).ok, true);
+      assert.deepEqual(actions.splice(0, 2), ['heartbeat','pause']);
+      assert.deepEqual(actions, ['heartbeat']);
       if (options.concurrent) {
         secondTab = true;
         await invoke({ type: 'poll' }, whatsapp);

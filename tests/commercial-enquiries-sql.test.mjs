@@ -23,7 +23,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    dataMode:'live',imo:'9876543',vessel:'SYNTHETIC VESSEL',products:payload().reviewed.products,...extra,
  });
  const seed=async()=>{
-  await query(`truncate eco_private.whatsapp_deliveries,eco_private.whatsapp_dispatchers,eco_private.whatsapp_routes,eco_private.fixture_supply_lines,eco_private.fixture_bookings,eco_private.commercial_enquiry_mutations,eco_private.commercial_enquiry_history,eco_private.commercial_enquiry_queue,eco_private.commercial_enquiries restart identity;truncate eco_private.administration_events,eco_private.administration_requests;truncate eco_private.inbox_mutations,eco_private.inbox_messages,eco_private.inbox_sender_bindings,eco_private.inbox_sources;truncate auth.users cascade;
+  await query(`truncate eco_private.dispatch_alerts,eco_private.whatsapp_deliveries,eco_private.whatsapp_dispatchers,eco_private.whatsapp_routes,eco_private.fixture_supply_lines,eco_private.fixture_bookings,eco_private.commercial_enquiry_mutations,eco_private.commercial_enquiry_history,eco_private.commercial_enquiry_queue,eco_private.commercial_enquiries restart identity;truncate eco_private.administration_events,eco_private.administration_requests;truncate eco_private.inbox_mutations,eco_private.inbox_messages,eco_private.inbox_sender_bindings,eco_private.inbox_sources;truncate auth.users cascade;
    insert into auth.users(id,email,email_confirmed_at,encrypted_password) values ${users.map((id,i)=>`(${lit(id)},${lit(`commercial-fixture-${i}@example.test`)},now(),'synthetic')`).join(',')};
    update eco_private.users set office_id='hk',display_name='Synthetic Trader',is_active=true,activated_at=now(),is_admin=id=${lit(users[0])},is_spc_trader=id=${lit(users[2])},is_manager=id=${lit(users[3])};
    insert into auth.sessions(id,user_id) values ${users.map((id,i)=>`(${lit(sessions[i])},${lit(id)})`).join(',')};
@@ -48,7 +48,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
    for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry','eco_enquiry_vessel_history','eco_write_email_batch','eco_sent_email_batch'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261223030525');
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261223044540');
   });
   await t.test('own draft survives new sessions; admin cannot read private details; queue is a strict projection',async()=>{
    await seed();const input=payload();const saved=await mutate(1,input);assert.equal(saved.item.status,'draft');assert.equal(saved.item.revision,1);assert.equal(saved.item.source.rawText,input.source.rawText);assert.equal(saved.item.reference,'ECO-00000001');
@@ -771,6 +771,15 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     await assert.rejects(write(bad),/seven-digit/);
     assert.equal((await read(1)).items[0].record.revision,1);
     assert.deepEqual(await op('claim'),{job:null});
+    // Run the same batch against a paused device in an isolated transaction.
+    assert.equal((await op('pause')).accepted,true);
+    const stopped=await as(1,`savepoint paused; select public.eco_write_email_batch(${json(input)});
+      select public.eco_sent_email_batch(${json({action:'read-batch',dataMode:'live',batchId})});
+      rollback to savepoint paused`);
+    const pausedRows=JSON.parse(stopped.split('\n')[1]).items;
+    assert.equal(pausedRows.length,3);
+    assert.ok(pausedRows.every(r=>r.canResend && r.queue.outage==='paused' && r.queue.alert.automatic));
+    await op('heartbeat');
     const [one,two]=await Promise.all([write(),write()]);
     assert.deepEqual(one,two);
     assert.deepEqual(one.ids,items.map(row=>row.id));
@@ -792,7 +801,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     await assert.rejects(sentBatch(cancel),/current batch/);
     await assert.rejects(sentBatch(resend),/current batch/);
     let attempt=job;
-    for(let n=1;n<=3;n++) {
+    for(let n=1;n<=2;n++) {
       assert.equal((await op('failed-before-send',attempt)).accepted,true);
       assert.equal((await op('failed-before-send',attempt)).accepted,true);
       assert.equal((await op('reserve',attempt)).accepted,false);
@@ -800,14 +809,10 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
       const review=await sentBatch();
       assert.deepEqual(review.items.map(v=>v.id),one.ids);
       assert.doesNotMatch(JSON.stringify(review),/PRIVATE|rawText|source|groupName|claimToken/);
-      assert.ok(review.items.every(v=>v.canResend===(n===3) && v.queue.delivery===(n===3?'failed_before_send':'queued')
-        && v.queue.retry===(n===3?undefined:n)));
-      if(n===3)break;
+      assert.ok(review.items.every(v=>v.canResend===(n===2) && v.queue.delivery===(n===2?'failed_before_send':'queued')
+        && v.queue.retry===(n===2?undefined:n)));
+      if(n===2)break;
       await query(`update eco_private.whatsapp_deliveries set updated_at=now()-interval '6 seconds'`);
-      if(n===2){
-        assert.equal((await op('claim')).job,null);
-        await query(`update eco_private.whatsapp_deliveries set updated_at=now()-interval '16 seconds'`);
-      }
       const prior=attempt;
       attempt=(await op('claim')).job;
       assert.notEqual(attempt.claimToken,prior.claimToken);
@@ -909,30 +914,52 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
       insert into eco_private.whatsapp_routes(centre,owner_id,group_name,may_connect,enabled_at) values
       ('singapore',${lit(users[0])},'Test operator',true,now()),('singapore',${lit(users[1])},'Test group',false,now())`);
     await assert.rejects(as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(key)})`),/denied/i);
+    await query(`update eco_private.users set phone='+12025550100' where id=${lit(users[0])}`);
     const first=(await mutate(1,payload({action:'confirm'}))).item;
-    assert.equal((await list(1)).deliveryFailures,0);
-    await stall();
+    assert.equal(first.queue.delivery,'failed_before_send');
+    assert.equal(first.queue.outage,'offline');
     assert.equal((await list(1)).deliveryFailures,1);
     assert.equal((await list(0)).deliveryFailures,0);
     assert.equal((await get(1,{id:first.id})).item.queue.attempts,0);
     await assert.rejects(report(first),/current delivery/);
     const second=(await act(first,'retry-delivery')).item;
     assert.equal(second.queue.userRetries,1);
-    await stall();
+    assert.equal(second.queue.alert.automatic,true);
     await query(`update eco_private.users set is_spc_trader=true where id=${lit(users[0])}`);
     await as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(key)})`);
     assert.equal((await op('claim')).job,null);
     await assert.rejects(report(second,0),/current delivery/);
-    for (const result of await Promise.all([report(second),report(second)])) assert.equal(result.state,'pending');
     await assert.rejects(as(1,'select public.eco_claim_dispatch_mail()'),/permission denied/);
     const claimMail=()=>query('set role service_role;select public.eco_claim_dispatch_mail()');
     const mail=JSON.parse(await claimMail());
     assert.equal(mail.recipient,'commercial-fixture-0@example.test');
     assert.equal(mail.reference,first.reference);
+    assert.equal(mail.phone,'+12025550100');
+    assert.equal(mail.automatic,true);
     assert.equal(await claimMail(),'');
-    assert.equal(await query(`set role service_role;select public.eco_finish_dispatch_mail(${lit(mail.id)},${lit(mail.claim)},'accepted')`),'t');
-    assert.equal((await report(second)).state,'accepted');
-    const third=(await act(second,'retry-delivery')).item;
+    assert.equal(await query(`set role service_role;select public.eco_finish_dispatch_alert(${lit(mail.id)},${lit(mail.claim)},'accepted','accepted')`),'t');
+    assert.equal((await get(1,{id:first.id})).item.queue.alert.whatsapp,'accepted');
+    await op('pause');
+    const paused=(await act(second,'retry-delivery')).item;
+    assert.equal(paused.queue.outage,'paused');
+    assert.equal(await claimMail(),'');
+    await op('heartbeat');
+    const ready=(await act(paused,'retry-delivery')).item;
+    await query("update eco_private.whatsapp_dispatchers set last_seen_at=now()-interval '17 seconds'");
+    assert.equal((await list(1)).deliveryFailures,1);
+    assert.equal((await op('claim')).job,null);
+    const manual=(await act(ready,'retry-delivery')).item;
+    const rejected=(await op('claim')).job;
+    await op('failed-before-send',rejected);
+    await stall();
+    await op('failed-before-send',(await op('claim')).job);
+    for (const result of await Promise.all([report(manual),report(manual)])) assert.equal(result.state,'pending');
+    const notice=JSON.parse(await claimMail());
+    assert.equal(notice.automatic,false);
+    assert.equal(await claimMail(),'');
+    assert.equal(await query(`set role service_role;select public.eco_finish_dispatch_alert(${lit(notice.id)},${lit(notice.claim)},'accepted','failed')`),'t');
+    assert.equal((await report(manual)).state,'accepted');
+    const third=(await act(manual,'retry-delivery')).item;
     const job=(await op('claim')).job;
     assert.equal(job.reissue,null);
     await op('reserve',job);
@@ -959,6 +986,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
       ('singapore',${lit(users[0])},'Synthetic operator',true,now()),('singapore',${lit(users[1])},'Synthetic group',false,now())`);
     await query(`update eco_private.users set is_spc_trader=true where id=${lit(users[0])}`);
     await as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(key)})`);
+    await query(`set role service_role;select public.eco_whatsapp_dispatch(${lit(key)},'heartbeat')`);
     const first=await mutate(1,payload({action:'confirm'}));
     assert.equal((await alerts(0)).dispatcherStalled,undefined);
     await query("update eco_private.whatsapp_deliveries set updated_at=now()-interval '61 seconds'");
@@ -1114,7 +1142,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     const ahead=(await op('claim',null,replacement)).job;
     assert.equal(ahead.id,other.id);
     await op('review',ahead,replacement);
-    for(let i=0;i<2;i++){
+    {
       await query(`update eco_private.whatsapp_deliveries set updated_at=now()-interval '16 seconds' where enquiry_id=${lit(failed.id)}`);
       const again=(await op('claim',null,replacement)).job;
       assert.equal(again.id,failed.id);

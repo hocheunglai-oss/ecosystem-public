@@ -59,9 +59,11 @@ async function command(req: Input) {
       : input.home || input.session ? 'degraded' : 'unavailable', status: input.status } as const;
   }
   if (input.action === 'claim' && fields === 'action') return { action: 'claim' } as const;
-  if (input.action !== 'finish' || fields !== 'action,claim,id,outcome' || typeof input.outcome !== 'string' ||
+  const combined = fields === 'action,claim,id,outcome,whatsapp' && typeof input.whatsapp === 'string' &&
+    ['accepted','failed','unconfirmed'].includes(input.whatsapp);
+  if (input.action !== 'finish' || (!combined && fields !== 'action,claim,id,outcome') || typeof input.outcome !== 'string' ||
       !['accepted', 'failed', 'retry', 'unconfirmed'].includes(input.outcome)) throw Error();
-  return { action: 'finish', id: uuid(input.id), claim: uuid(input.claim), outcome: input.outcome } as const;
+  return { action: 'finish', id: uuid(input.id), claim: uuid(input.claim), outcome: input.outcome, whatsapp: combined ? String(input.whatsapp) : null } as const;
 }
 
 export async function serveFeedbackDelivery(req: Input, res: ServerResponse, env = process.env,
@@ -94,11 +96,18 @@ export async function serveFeedbackDelivery(req: Input, res: ServerResponse, env
     const dispatch = req.headers['x-eco-dispatch-alerts'] === '1';
     if (input.action === 'claim') {
       const alert = dispatch && await rpc('eco_claim_dispatch_mail', {});
-      if (alert) return reply(200, { job: alert });
+      if (alert) {
+        const { phone, ...notice } = alert as Record<string, unknown>;
+        return reply(200, { job: phone && req.headers['x-eco-dispatch-whatsapp'] === '1' ? alert : notice });
+      }
       const job = supportsProfile ? await rpc('eco_claim_profile_mail', {}) : null;
       return reply(200, { job: job ?? await rpc('eco_claim_feedback_mail', {}) });
     }
     const receipt = { p_id: input.id, p_claim: input.claim, p_outcome: input.outcome };
+    if (input.whatsapp) {
+      if (!dispatch || req.headers['x-eco-dispatch-whatsapp'] !== '1') return reply(400);
+      return reply(await rpc('eco_finish_dispatch_alert', { ...receipt, p_whatsapp: input.whatsapp }) === true ? 200 : 409);
+    }
     const saved = (dispatch && await rpc('eco_finish_dispatch_mail', receipt) === true)
       || (supportsProfile && await rpc('eco_finish_profile_mail', receipt) === true)
       || await rpc('eco_finish_feedback_mail', receipt);

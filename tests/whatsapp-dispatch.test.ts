@@ -121,7 +121,7 @@ test('cancelled enquiries use a distinct but stable message for a new confirmati
   }
   const reissued = {...job, event:'created', reissue:job.reference};
   const original = await message(job);
-  assert.equal(await message(reissued), '*REOFFER ' + job.reference + '*\n' + original);
+  assert.equal(await message(reissued), '*REOFFER*\n' + original);
   assert.equal(await message(reissued), await message(reissued));
   assert.equal(await message({...reissued,reissue:'other'}),undefined);
 });

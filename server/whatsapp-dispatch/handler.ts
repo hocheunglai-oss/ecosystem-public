@@ -84,7 +84,8 @@ export async function handleWhatsAppDispatch(request: Request, config: AuthConfi
     const args = { p_token_hash: hash(token), p_action: action, ...(jobAction ? { p_enquiry: input.id as string, p_claim: input.claimToken as string } : {}) };
     const result = await run(args);
     if (action !== 'claim') return respond(result);
-    const job = (result as { job: Delivery | DispatchCheck | null }).job;
+    const { job, paused } = result as { job: Delivery | DispatchCheck | null; paused?: boolean };
+    if (paused === true) return respond({ job: null, paused: true });
     if (!job) return respond({ job: null });
     try {
       return respond({ job: { id: job.id, claimToken: job.claimToken, groupName: job.groupName, message: outgoingText(job) } });

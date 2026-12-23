@@ -49,7 +49,19 @@ async function request(action, token, job, timeout = 12000) {
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     body: JSON.stringify({ action, ...(job ? { id: job.id, claimToken: job.claimToken } : {}) }),
   });
-  if (response.status === 401 || response.status === 403) throw new DispatcherError('Reconnect to ECO.');
+  if (response.status === 401) {
+    // A replaced code cannot recover by polling. A rejected new code must
+    // never disconnect a different, valid pairing on this computer.
+    const message = 'Code expired or replaced. Reconnect to ECO.';
+    if ((await credential()).token === token) {
+      releaseWake();
+      setWarning(true);
+      await local.set({ token: '', paused: false });
+      await session.set({ lastPoll: 0, connectionIssue: message });
+    }
+    throw new DispatcherError(message);
+  }
+  if (response.status === 403) throw new DispatcherError('ECO access denied. Check the connection.');
   if (!response.ok && response.status < 500 && ![408, 429].includes(response.status)) {
     throw new DispatcherError('ECO refused the request.');
   }
@@ -126,7 +138,7 @@ async function send(tabId, token, job, beforeUncertainDelivery) {
         return result;
       };
       // Search can briefly show stale rows while WhatsApp updates its list.
-      const row = await waitFor([350, 550, 850, 1200, 1500, 1800, 2000], async () => {
+      const row = await waitFor([250, 350, 500, 650, 850, 1000, 1200, 1500, 2000], async () => {
         if (!await findGroup()) return null;
         await wait(500);
         return findGroup();
@@ -138,7 +150,7 @@ async function send(tabId, token, job, beforeUncertainDelivery) {
         if (!current || current.x !== row.x || current.y !== row.y) throw new DispatcherError('Search result moved.');
       });
       const open = () => evaluate('groupOpen', groupName);
-      if (!await waitFor([200, 400, 750, 1000, 1400, 1700, 2000], open)) {
+      if (!await waitFor([120, 200, 350, 500, 750, 1000, 1200, 1500, 1900], open)) {
         throw new DispatcherError('Group did not open.');
       }
       // Allow an existing draft or outgoing message to render with the conversation.
@@ -158,7 +170,7 @@ async function send(tabId, token, job, beforeUncertainDelivery) {
       staged = true;
       await command('Input.insertText', { text: message });
       const submission = () => evaluate('submission', groupName, message);
-      if (!await waitFor([200, 350, 600, 1000, 1500], async () => {
+      if (!await waitFor([100, 200, 350, 600, 1000, 1400], async () => {
         if (!await open()) throw new DispatcherError('WhatsApp changed groups.');
         return submission();
       })) throw new DispatcherError('Check the message and Send button.');
@@ -179,7 +191,7 @@ async function send(tabId, token, job, beforeUncertainDelivery) {
         renewWake(tabId);
         pressed = true;
       });
-      const tick = await waitFor([300, 500, 900, 1500, 2300, 3000, 3000, 3000, 3000], async () => {
+      const tick = await waitFor([200, 300, 500, 750, 1000, 1250, 1500, 2000, 2000, 2500, 3000, 3000], async () => {
         if (!await open()) throw new DispatcherError('WhatsApp changed groups.');
         return evaluate('acknowledged', groupName, message);
       });
@@ -230,7 +242,14 @@ async function processQueue(tabId, reportOnly) {
   if (reportOnly) return;
 
   await checkTab(tabId);
-  const { job } = await request('claim', token);
+  const claim = await request('claim', token);
+  if (claim.paused === true) {
+    await local.set({ paused: true });
+    releaseWake();
+    await session.remove('lastPoll');
+    return;
+  }
+  const { job } = claim;
   let action = 'failed-before-send', lastIssue = '';
   try {
     await checkConnection(token);
@@ -238,7 +257,7 @@ async function processQueue(tabId, reportOnly) {
     renewWake(tabId);
     if (!job) {
       setWarning(Boolean(previousIssue));
-      return;
+      return { idle: true };
     }
     await send(tabId, token, job, () => { action = 'review'; });
     action = 'sent';
@@ -253,7 +272,7 @@ async function processQueue(tabId, reportOnly) {
 }
 
 const alarmName = 'check-dispatcher';
-const stale = last => !last || Date.now() - last > 20000 || Date.now() < last;
+const stale = last => !last || Date.now() - last >= 15000 || Date.now() < last;
 async function checkPolling() {
   if (active) return;
   const { token, paused } = await credential();
@@ -296,19 +315,24 @@ async function popup(input) {
     const { token } = await credential();
     if (!token) throw new DispatcherError('Reconnect to ECO.');
     // Stop locally even when the network is down. Resume only after ECO confirms.
-    if (!input.paused) await request('heartbeat', token);
+    if (!input.paused) {
+      await request('heartbeat', token);
+      await session.set({ connectionIssue: '' });
+    }
     await local.set({ paused: input.paused === true });
     if (input.paused === true) {
       releaseWake();
       setWarning(false);
       await session.remove('lastPoll');
-      await request('pause', token, undefined, 4000).catch(() => {
+      await request('pause', token, undefined, 4000).catch(async error => {
+        if (!(await credential()).token) throw error;
         throw new DispatcherError('Paused here. ECO will detect the missed polls.');
       });
     }
   }
   const { token, paused } = await credential();
-  if (!token || paused) return { connected: Boolean(token), paused };
+  if (!token) return { connected: false, status: (await session.get('connectionIssue')).connectionIssue };
+  if (paused) return { connected: true, paused };
   const { lastPoll, lastIssue, connectionIssue, receipt } = await session.get(['lastPoll','lastIssue','connectionIssue','receipt']);
   const status = receipt ? 'Updating ECO. Check before resending.' : active ? 'Checking delivery' :
     connectionIssue || (stale(lastPoll) ? 'Waiting for WhatsApp Web. Check the tab and search box.' : 'Polling ECO');

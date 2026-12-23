@@ -127,3 +127,9 @@ test('only explicit reoffers get a heading, even when new singles or batches mat
   assert.equal(await message({ ...job, event: 'reoffer' }), '*REOFFER*\n' + original);
   assert.equal(await message({...reissued,reissue:'other'}),undefined);
 });
+
+test('a paused dispatcher sees the pause without receiving a job', async () => {
+  const response = await handleWhatsAppDispatch(post({action:'claim'}, { authorization: 'Bearer ' + code }),
+    config, gateway(), async () => ({job:null, paused:true}));
+  assert.deepEqual(await response.json(), { job:null, paused:true });
+});

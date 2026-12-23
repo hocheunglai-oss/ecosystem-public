@@ -297,6 +297,7 @@ type InboxStore = {
   items: IncomingEnquiry[];
   notifications: IncomingEnquiry[];
   unreadCount: number;
+  deliveryFailures: number;
   dispatcherStalled: boolean;
   loading: boolean;
   busy: boolean;
@@ -313,7 +314,7 @@ type InboxStore = {
   markLinked: (id: string, enquiryId: string) => void;
   clearSelection: () => void;
 };
-type Snapshot = { scope: string; items: IncomingEnquiry[]; unreadCount: number; nextCursor: string | null; dispatcherStalled?: boolean };
+type Snapshot = { scope: string; items: IncomingEnquiry[]; unreadCount: number; nextCursor: string | null; deliveryFailures?: number; dispatcherStalled?: boolean };
 const emptySnapshot = (scope: string): Snapshot => ({ scope, items: [], unreadCount: 0, nextCursor: null });
 const InboxContext = createContext<InboxStore | null>(null);
 
@@ -516,6 +517,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   }
   const visibleStatus = current() && status.scope === scope ? status : { loading: false, busy: false, error: '' };
   return <InboxContext.Provider value={{ items, notifications, selected, select, dismiss, clearNotifications, receiveDemo, testAvailable, markLinked,
+    deliveryFailures: active && !testAvailable ? snapshot.deliveryFailures ?? 0 : 0,
     dispatcherStalled: active && realUser?.isAdmin === true && !testAvailable && !!snapshot.dispatcherStalled,
     unreadCount: testAvailable ? notifications.filter(item => !item.read).length : active ? snapshot.unreadCount : 0,
     ...visibleStatus, hasMore: active && Boolean(snapshot.nextCursor), retry, loadMore: () => { void refresh(true); }, clearSelection: () => setSelection(null) }}>{children}</InboxContext.Provider>;

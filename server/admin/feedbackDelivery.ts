@@ -91,12 +91,16 @@ export async function serveFeedbackDelivery(req: Input, res: ServerResponse, env
       return reply(200);
     }
     const supportsProfile = req.headers['x-eco-notice-version'] === '2';
+    const dispatch = req.headers['x-eco-dispatch-alerts'] === '1';
     if (input.action === 'claim') {
+      const alert = dispatch && await rpc('eco_claim_dispatch_mail', {});
+      if (alert) return reply(200, { job: alert });
       const job = supportsProfile ? await rpc('eco_claim_profile_mail', {}) : null;
       return reply(200, { job: job ?? await rpc('eco_claim_feedback_mail', {}) });
     }
     const receipt = { p_id: input.id, p_claim: input.claim, p_outcome: input.outcome };
-    const saved = (supportsProfile && await rpc('eco_finish_profile_mail', receipt) === true)
+    const saved = (dispatch && await rpc('eco_finish_dispatch_mail', receipt) === true)
+      || (supportsProfile && await rpc('eco_finish_profile_mail', receipt) === true)
       || await rpc('eco_finish_feedback_mail', receipt);
     return reply(saved === true ? 200 : 409);
   } catch { return reply(503); }

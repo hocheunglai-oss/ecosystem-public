@@ -145,6 +145,28 @@ function QueueSummary({ vessel, context, status, stamp, unread, queueDate }: { q
   </span>;
 }
 
+function DispatchAlertButton({ item }: { item: CommercialEnquirySummary }) {
+  const [result, setResult] = useState<Awaited<ReturnType<typeof commercialEnquiryApi.alertDispatch>>>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  async function report() {
+    setBusy(true); setError(false);
+    try { setResult(await commercialEnquiryApi.alertDispatch(item)); }
+    catch { setError(true); }
+    finally { setBusy(false); }
+  }
+  if (!result) return <>
+    <button type="button" disabled={busy} onClick={() => void report()}>Alert administrator</button>
+    {error && <span role="alert">Alert unavailable. Try again.</span>}
+  </>;
+  const text = encodeURIComponent('ECO WhatsApp delivery alert · ' + item.reference + '. Please check the dispatcher.');
+  return <>
+    <span role="status">{result.state === 'accepted' ? 'Email sent' : ['pending','sending'].includes(result.state) ? 'Email queued' : 'Email not confirmed'}</span>
+    {result.phone && <a className="ui-button" href={'https://wa.me/' + result.phone + '?text=' + text}
+      target="_blank" rel="noopener noreferrer">Open WhatsApp</a>}
+  </>;
+}
+
 export default function EnquiryPage({ open, onOpen, context }: { open: OpenModal; onOpen: OpenWorkspace; context?: WorkspaceNavigationContext }) {
   const { user: realUser } = useAccess();
   const { dataMode, generation } = useTestWorkspace();
@@ -420,6 +442,9 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{summary}</button>
       {canDecide && <div className="center-lifecycle" aria-label={name + ' actions'}>
         {canRetry && <button type="button" disabled={retrying} onClick={() => void retryDelivery(item)}>RETRY</button>}
+        {open && (needsDeliveryReview || item.queue?.delivery === 'failed_before_send') &&
+          ((item.queue?.attempts ?? 0) >= 2 || (item.queue?.userRetries ?? 0) > 0) &&
+          <DispatchAlertButton key={item.revision} item={item} />}
         {open && needsDeliveryReview && <button type="button" onClick={() => void openDecision(item, 'confirm-not-sent')}>REVIEW DELIVERY</button>}
         {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>AMEND</button>}
         {singapore && open && <>

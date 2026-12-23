@@ -59,6 +59,11 @@ async function fixture(context, records=new Map(), operations=new Map()) {
           const prior=records.get(body.id);
           if(state.conflictNext){state.conflictNext=false;prior.revision++;prior.reviewed.formattedText=prior.reviewed.formattedText.replace(prior.vessel,reviewedVessel);prior.reviewed.vessel=reviewedVessel;prior.vessel=reviewedVessel;}
           if((prior?.revision??0)!==body.expectedRevision)return route.fulfill({status:409,json:{message:'Enquiry changed. Load the latest revision.'}});
+          if (body.action === 'alert-dispatch') {
+            assert.equal(prior.ownerId, state.user.id);
+            assert.equal(prior.queue.delivery, 'failed_before_send');
+            return route.fulfill({json:{state:'pending',phone:'+12025550100'}});
+          }
           if (body.action === 'retry-delivery' || body.action === 'confirm-not-sent') {
             assert.equal(prior.ownerId, state.user.id);
             const review = body.action === 'confirm-not-sent';
@@ -688,9 +693,14 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
       await expect(ownCard).toContainText('Delivery needs review');
       await expect(ownCard.getByRole('button',{name:'RETRY',exact:true})).toHaveCount(0);
-      state.records.get(id).queue.delivery = 'failed_before_send';
+      await expect(ownCard.getByRole('button',{name:/alert administrator/i})).toHaveCount(0);
+      Object.assign(state.records.get(id).queue, {delivery:'failed_before_send',attempts:2});
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-      await expect(ownCard).toContainText('Failed to send');
+      await expect(ownCard).toContainText('Failed to send · 2 attempts');
+      await ownCard.getByRole('button',{name:/alert administrator/i}).click();
+      await expect(ownCard).toContainText('Email queued');
+      await expect(ownCard.getByRole('link',{name:/open whatsapp/i})).toHaveAttribute('href',/^https:\/\/wa.me\/12025550100\?text=/);
+      await shot('escalation');
       await ownCard.getByRole('button',{name:'RETRY',exact:true}).click();
       await expect(ownCard).toContainText('Queued for WhatsApp');
       state.records.get(id).queue.delivery = 'sent';

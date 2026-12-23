@@ -24,7 +24,7 @@ type ChangeField = typeof fields[number];
 const SpeedBoardSetup = lazy<React.ComponentType>(() => import('./SpeedBoardSetup')
   .catch(() => ({ default: () => 'Refresh ECO to load Speed Board.' })));
 
-export function PersonalDetails() {
+export function PersonalDetails({ dispatcherTarget }: { dispatcherTarget: HTMLDivElement | null }) {
   const { user: realUser } = useAccess();
   const { dataMode } = useTestWorkspace();
   const { requests, loading, error: loadError, busy, submitRequest, submitDetail, offices, refresh } = usePhoneChangeRequests();
@@ -93,7 +93,7 @@ export function PersonalDetails() {
         {!pending && !field && latest && latest.status !== 'approved' && <p className="personal-phone-status"><strong>{latest.status === 'declined' ? 'Declined' : 'Request superseded'}</strong><span>{latest.requestedPhone}</span></p>}
         {loadError && <div className="personal-phone-error" role="alert"><p>{loadError}</p><button type="button" className="ui-button" disabled={busy} onClick={() => void refresh()}>Refresh</button></div>}
       </dd></div>
-      <WhatsAppRouteDetails key={realUser.id} />
+      <WhatsAppRouteDetails key={realUser.id} target={realUser.isSpcTrader ? dispatcherTarget : null} />
     </dl>
     {outstanding.filter(request => request.field && request.field !== phoneField).map(request =>
       <p className="personal-phone-status" key={request.id}><strong>{request.field} · Pending</strong>
@@ -129,13 +129,14 @@ export function PersonalDetails() {
   </section>;
 }
 
-export function SpcTools() {
+export function SpcTools({ setDispatcherTarget }: { setDispatcherTarget: (target: HTMLDivElement | null) => void }) {
   const { user: realUser } = useAccess();
   const { dataMode } = useTestWorkspace();
   if (dataMode !== 'live' || !realUser?.isActive || !realUser.isSpcTrader) return null;
   return <section className="personal-spc" aria-labelledby="board-heading">
     <h2 id="board-heading">Speed Board for Chrome</h2>
     <Suspense fallback={null}><SpeedBoardSetup /></Suspense>
+    <div className="dispatcher-setup" ref={setDispatcherTarget} />
   </section>;
 }
 

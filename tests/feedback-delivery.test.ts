@@ -46,6 +46,7 @@ function fixture() {
     const res = { setHeader() {}, end(value: string) { output = value; } } as unknown as ServerResponse;
     await serveFeedbackDelivery(req, res, settings, () => async (name, params) => {
       calls.push([name, params]);
+      if (name === 'eco_claim_dispatch_mail') return {...job,kind:'dispatch'};
       if (name === 'eco_claim_feedback_mail') return job;
       if (name === 'eco_claim_profile_mail') return {...job,kind:'profile'};
       return job.claim === params.p_claim;
@@ -93,4 +94,14 @@ test('only the upgraded worker receives profile requests and can report bounded 
   assert.equal((await post({...probe,home:'true'})).status,400);
   assert.equal((await post(probe,{}, {authorization:'Bearer other'})).status,401);
   assert.equal(calls.length,2);
+});
+
+test('only an alert-capable notice worker claims and acknowledges dispatcher mail', async () => {
+  const {post,calls,job}=fixture();
+  const headers={'x-eco-notice-version':'2','x-eco-dispatch-alerts':'1'};
+  assert.equal((await post({action:'claim'}, {}, headers)).result.job.kind,'dispatch');
+  const outcome='accepted';
+  assert.equal((await post({action:'finish',id:job.id,claim:job.claim,outcome},{},headers)).status,200);
+  assert.deepEqual(calls,[['eco_claim_dispatch_mail',{}],
+    ['eco_finish_dispatch_mail',{p_id:job.id,p_claim:job.claim,p_outcome:outcome}]]);
 });

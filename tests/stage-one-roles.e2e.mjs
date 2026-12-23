@@ -62,6 +62,11 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           return respond({ latest, storeId });
         }
         if (path === '/api/enquiries/dispatcher') {
+          if (req.method()==='POST') {
+            assert.ok(actor.isAdmin && actor.isSpcTrader);
+            assert.deepEqual(req.postDataJSON(), {action:'connect'});
+            return respond({token:'a'.repeat(43)});
+          }
           assert.equal(req.method(),'GET');
           privateReads++;
           return respond({routes:[{centre:'singapore',groupName:actor.isAdmin?group:'Synthetic Member Group',canConnect:actor.isAdmin,connected:false}]});
@@ -72,7 +77,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           queueReads++;
           return respond({items:[{...queueRow,ownerId:actor.id,ownerName:actor.displayName,vessel:actor.displayName+' VESSEL'}],nextCursor:null});
         }
-        if (path === '/api/enquiries/inbox') return respond({items:[],nextCursor:null,unreadCount:0});
+        if (path === '/api/enquiries/inbox') return respond({items:[],nextCursor:null,unreadCount:0,deliveryFailures:actor?.displayName==='OPERATOR'?1:0});
         if (path.startsWith('/api/admin/')) return respond({items:[],count:0,nextCursor:null});
         return route.fulfill({status:404,json:{message:'No synthetic data.'}});
       });
@@ -125,7 +130,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(account.locator('.window-foot')).toContainText('ECOSYSTEM 1.0 | FRATELLI COSULICH');
         assert.equal(await account.locator('.live-dot').evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(57, 196, 51)');
         await expect(account.getByText(group,{exact:true})).toBeVisible();
-        await expect(account.getByRole('button',{name:'Connect dispatcher',exact:true})).toBeVisible();
+        await expect(account.getByRole('button',{name:'Connect dispatcher',exact:true})).toHaveCount(0);
         await shot('assigned-group');
         await expect(page.getByRole('button',{name:'View as',exact:true})).toHaveCount(0);
         await account.getByRole('button',{name:'User Management',exact:true}).click();
@@ -177,6 +182,22 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(location.getByRole('heading',{name:'Singapore',exact:true})).toBeVisible();
         await expect(location.getByRole('button',{name:/^(Port Index|Country Index|Add location)$/i})).toHaveCount(0);
         await shot('singapore-only'); await close();
+        actor={...owner,displayName:'OPERATOR',isSpcTrader:true};
+        await invalidateFixtureAuthority(page,{user:actor});
+        await expect(page.locator('.hud-identity')).toContainText('OPERATOR');
+        const warning=page.getByRole('button',{name:/WhatsApp delivery · Check enquiries/i});
+        await expect(warning).toBeVisible();
+        await shot('delivery-warning');
+        await warning.click();
+        await expect(page.getByRole('dialog',{name:'Enquiries',exact:true})).toBeVisible();
+        await close();
+        const operator=await details();
+        const connect=speedBoard(operator).getByRole('button',{name:'Connect dispatcher',exact:true});
+        await connect.scrollIntoViewIfNeeded();
+        await shot('dispatcher');
+        await connect.click();
+        await expect(speedBoard(operator).getByRole('button',{name:'Copy connection code'})).toBeVisible();
+        await close();
         for (const [index,[role,label,officeId]] of roles.entries()) {
           actor={...owner,id:'10000000-0000-4000-8000-00000000000'+(index+2),
             displayName:'SYNTHETIC '+role.toUpperCase(),isAdmin:false,isSpcTrader:role==='spc-trader',isManager:role==='manager',

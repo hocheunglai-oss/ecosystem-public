@@ -10,6 +10,7 @@ type AccountGateway = Pick<ReturnType<typeof createAuthGateway>, 'authenticatedR
 type DispatchRpc = (args: { p_token_hash: string; p_action: string; p_enquiry?: string; p_claim?: string }) => Promise<unknown>;
 type Delivery = SingaporeEnquiryMessage & {
   items?: SingaporeEnquiryMessage[];
+  reissue?: string | null;
   previous?: SingaporeEnquiryMessage | null;
   id: string; claimToken: string; groupName: string; reference: string; event?: 'created' | 'amend' | 'reoffer';
 };
@@ -26,10 +27,13 @@ function outgoingText(job: Delivery | DispatchCheck): string {
   }
   // Limit the device to the reviewed operational fields. The private source,
   // buyer and free-form notes stay private, including when the format is edited.
+  if (job.reissue != null && (job.event !== 'created' || !/^ECO-\d{8,20}$/.test(job.reissue)))
+    throw new ApiError(422, 'Review the delivery details.');
+  const prefix = job.reissue ? '*REOFFER ' + job.reissue + '*\n' : '';
   if (job.items !== undefined) {
     const combined = job.event === 'created' && combinedSingaporeMessage(job.items);
     if (!combined) throw new ApiError(422, 'Review the delivery details.');
-    return combined;
+    return prefix + combined;
   }
   const message = formatSingaporeMessage(job);
   if (!message || !/^ECO-\d{8,}$/.test(job.reference)) throw new ApiError(422, 'Review the delivery details.');
@@ -38,7 +42,7 @@ function outgoingText(job: Delivery | DispatchCheck): string {
     return amendment({ text: message, previousText }).message;
   }
   if (job.event === 'reoffer') return '*REOFFER*\n' + message;
-  return message;
+  return prefix + message;
 }
 
 export async function handleWhatsAppDispatch(request: Request, config: AuthConfig, account: AccountGateway, run: DispatchRpc): Promise<Response> {

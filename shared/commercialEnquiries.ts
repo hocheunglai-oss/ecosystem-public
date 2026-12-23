@@ -50,14 +50,15 @@ export interface CommercialReviewed {
 }
 export interface CommercialPort { id: string; countryCode: string; countryName: string; portName: string }
 export const deliveryStates = ['queued', 'claimed', 'sending', 'sent', 'manual_review', 'failed_before_send'] as const;
-export interface CommercialQueue { status: 'awaiting_connection'; queuedAt: string; delivery?: typeof deliveryStates[number]; retry?: 1 | 2 }
+export interface CommercialQueue { status: 'awaiting_connection'; queuedAt: string; delivery?: typeof deliveryStates[number]; retry?: 1 | 2; attempts?: number; userRetries?: number }
 export function deliveryLabel(queue: CommercialQueue): string {
   if (!queue.delivery) return 'Awaiting connection';
   if (queue.delivery === 'sent') return 'Sent to WhatsApp';
-  if (queue.delivery === 'manual_review') return 'Delivery needs review';
-  if (queue.delivery === 'failed_before_send') return 'Failed to send';
+  const attempts = queue.attempts ? ' · ' + queue.attempts + (queue.attempts === 1 ? ' attempt' : ' attempts') : '';
+  if (queue.delivery === 'manual_review') return 'Delivery needs review' + attempts;
+  if (queue.delivery === 'failed_before_send') return 'Failed to send' + attempts;
   if (queue.delivery === 'queued' && queue.retry) return `WhatsApp retry ${queue.retry} of 2 queued`;
-  return queue.delivery === 'queued' ? 'Queued for WhatsApp' : 'Sending to WhatsApp';
+  return queue.delivery === 'queued' ? 'Queued for WhatsApp' : 'Sending to WhatsApp' + attempts;
 }
 /** Safe projection used by both lists; never contains source, buyer or private notes. */
 export interface CommercialEnquirySummary {
@@ -79,6 +80,7 @@ export interface CommercialEnquiryMutation {
 }
 export type CommercialEnquiryDecision = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> &
   ({ action: 'cancel' | 'postpone' | 'confirm-not-sent' } | { action: 'lost'; lostReason: BuyerLostReason });
+export type DispatchAlert = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> & { action: 'alert-dispatch' };
 export type CommercialDeliveryRetry = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> & { action: 'retry-delivery' };
 export interface CommercialEnquiryMutationResult { requestId: string; item: CommercialEnquiry }
 export interface EmailBatchRow { inboxId: string; rawText: string; receivedAt: string; record: CommercialEnquiry | null }

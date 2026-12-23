@@ -43,3 +43,6 @@
   .personal-phone-actions > button { flex: 1; }
   .personal-phone-form :is(input,select) { font-size: 16px; }
 }
+
+.dispatcher-setup:not(:empty) { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ui-line); }
+.dispatcher-setup .ui-button { max-width: 100%; white-space: normal; }

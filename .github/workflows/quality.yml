@@ -116,7 +116,8 @@ jobs:
 
   browser:
     name: Browser verification · ${{ matrix.label }}
-    runs-on: ${{ (matrix.group == 'water-motion-webkit' || matrix.group == 'administration') && 'macos-15' || 'ubuntu-24.04' }}
+    # Avoid the congested ARM queue. A retry uses the other standard macOS pool.
+    runs-on: ${{ (matrix.group == 'water-motion-webkit' || matrix.group == 'administration') && (github.run_attempt == '2' && 'macos-15' || 'macos-15-intel') || 'ubuntu-24.04' }}
     # Native media checks use Chromium on Linux and WebKit on macOS. Both
     # preserve every width/theme case and all real playback assertions.
     timeout-minutes: ${{ (matrix.group == 'knowledge' || matrix.group == 'administration' || matrix.group == 'enquiries') && 35 || 20 }}
@@ -360,9 +361,15 @@ jobs:
           preview_pid=$!
           trap 'kill "$preview_pid"' EXIT
           node --input-type=module -e 'for(let i=0;i<60;i++){try{if((await fetch("http://127.0.0.1:4286")).ok)process.exit(0)}catch{}await new Promise(r=>setTimeout(r,250))}process.exit(1)'
-          while IFS= read -r script; do
-            if [[ -n "$script" ]]; then node "$script"; fi
-          done <<< "$ECO_BROWSER_SCRIPTS"
+          # Linux suites use separate browser profiles and output directories.
+          # Keep native video and macOS playback checks free of competing browsers.
+          if [[ "$RUNNER_OS" == Linux && -z "$ECO_TEST_ENGINE" ]]; then
+            xargs -n 1 -P 2 node <<< "$ECO_BROWSER_SCRIPTS"
+          else
+            while IFS= read -r script; do
+              if [[ -n "$script" ]]; then node "$script"; fi
+            done <<< "$ECO_BROWSER_SCRIPTS"
+          fi
       - name: Verify action labels and case-sensitive link values
         if: matrix.group == 'knowledge'
         run: node --import tsx tests/uppercase-presentation.e2e.mjs

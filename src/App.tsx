@@ -4,6 +4,7 @@ import { useBuyerCreditAvailable } from './ReleaseGate';
 import { ECO_2_RELEASE_NOTICE, ECO_VERSION_LABEL, isBuyerCreditWorkspace } from '../shared/ecoRelease';
 import { useSharedFeedback } from './lib/useSharedFeedback';
 import {
+  lazy, Suspense,
   useEffect,
   useCallback,
   useRef,
@@ -52,7 +53,6 @@ import { IntelligenceProvider } from "./Intelligence";
 import { AccessProvider, useAccess } from './auth';
 import { PhoneChangeRequestsProvider } from './PhoneChangeRequests';
 import { AccessLogin } from './AccessLogin';
-import { AccountSetupPrompt } from './AccountSetupPrompt';
 import { roleLabel } from '../shared/access';
 import Modals from "./Modals";
 import type { ModalSpec, OpenModal } from "./types";
@@ -584,6 +584,9 @@ export default function App() {
   return <AccessProvider><TestWorkspaceProvider><AuthenticatedWorkspace /></TestWorkspaceProvider></AccessProvider>;
 }
 
+const AccountSetupPrompt = lazy(() => import('./AccountSetupPrompt')
+  .catch(() => ({ default: () => <aside className="password-suggestion">Refresh to load account setup.</aside> })));
+
 function AuthenticatedWorkspace() {
   const { namespace } = useTestWorkspace();
   const { user } = useAccess();
@@ -595,7 +598,9 @@ function AuthenticatedWorkspace() {
       <PhoneChangeRequestsProvider key={viewKey}>
       <InboxProvider>
         <Workspace />
-        {user && <AccountSetupPrompt key={user.id} />}
+        {(user?.setup || user?.passwordChangeSuggested) && <Suspense fallback={null}>
+          <AccountSetupPrompt key={user.id} />
+        </Suspense>}
       </InboxProvider>
       </PhoneChangeRequestsProvider>
       </IntelligenceProvider>

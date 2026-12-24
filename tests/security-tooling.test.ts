@@ -54,6 +54,15 @@ test('build check blocks leaked files, source maps, symlinks and excessive paylo
     await writeFile(join(root, 'index.html'), '<link rel="modulepreload" href="/assets/UsersAccess-abc.js">');
     assert.ok((await inspectBuild(root, cap)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
     await rm(management);
+    const prompt = join(root, 'assets', 'AccountSetupPrompt-abc.js');
+    await writeFile(prompt, 'export const setup=true;');
+    const account = await inspectBuild(root, limits);
+    assert.ok(account.findings.some(f => f.rule === 'budget:optionalAccountSetupGzipBytes'));
+    const setupCap = { ...limits, maxOptionalAccountSetupGzipBytes: account.metrics.optionalAccountSetupGzipBytes };
+    assert.deepEqual((await inspectBuild(root, setupCap)).findings, []);
+    await writeFile(join(root, 'index.html'), '<link rel="modulepreload" href="/assets/AccountSetupPrompt-abc.js">');
+    assert.ok((await inspectBuild(root, setupCap)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
+    await rm(prompt);
     const editor = join(root, 'assets', 'KnowledgeTableEditor-abc.js');
     await writeFile(editor, 'export const table=true;');
     const table = await inspectBuild(root, limits);

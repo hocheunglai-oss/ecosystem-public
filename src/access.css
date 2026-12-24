@@ -54,7 +54,7 @@
 }
 @media(max-width:680px) {
   .users-access-toolbar { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
-  .users-access-toolbar > input { grid-column: 1 / -1; }
+  .users-access-toolbar > input, .users-access-toolbar > button:last-child { grid-column: 1 / -1; }
   .users-access-toolbar > button { padding-inline: 10px; }
   .users-access-layout,.users-access-layout.has-editor { grid-template-columns: minmax(0,1fr); gap: 12px; }
   .users-access-offices { display: flex; overflow-x: auto; padding: 2px 2px 8px; gap: 8px; }

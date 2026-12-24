@@ -116,8 +116,8 @@ jobs:
 
   browser:
     name: Browser verification · ${{ matrix.label }}
-    # Avoid the congested ARM queue. A retry uses the other standard macOS pool.
-    runs-on: ${{ (matrix.group == 'water-motion-webkit' || matrix.group == 'administration') && (github.run_attempt == '2' && 'macos-15' || 'macos-15-intel') || 'ubuntu-24.04' }}
+    # WebKit needs WebGL on Apple Silicon. Retry once on the alternate macOS image.
+    runs-on: ${{ (matrix.group == 'water-motion-webkit' || matrix.group == 'administration') && (github.run_attempt == '2' && 'macos-15' || 'macos-26') || 'ubuntu-24.04' }}
     # Native media checks use Chromium on Linux and WebKit on macOS. Both
     # preserve every width/theme case and all real playback assertions.
     timeout-minutes: ${{ (matrix.group == 'knowledge' || matrix.group == 'administration' || matrix.group == 'enquiries') && 35 || 20 }}

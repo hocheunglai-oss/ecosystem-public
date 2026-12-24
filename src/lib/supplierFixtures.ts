@@ -1,3 +1,4 @@
+import type { PortFixtureReports } from '../../shared/portFixtureReports';
 import type { Actor, DemoState } from './model';
 import { indexRecords } from './recordQuery';
 import type { FixtureProductLine } from './fixtureSuppliers';
@@ -10,7 +11,7 @@ export interface SupplierFixtureRecord {
   vessel: string;
   buyer: string;
   port: string;
-  productLines: FixtureProductLine[];
+  productLines: (FixtureProductLine & { recordedPrice?: string | null })[];
   search: string;
 }
 export type SupplierFixtureSort = 'date' | 'vessel' | 'buyer' | 'port';
@@ -23,6 +24,15 @@ export interface SupplierFixtureQuery {
 }
 const normalize = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+export function supplierReportRecords(bookings: PortFixtureReports['supplier'], port: string): SupplierFixtureRecord[] {
+  return bookings.map(({ id, date, vessel, lines }) => ({
+    id, bookedAt: date + 'T00:00:00', day: date, timestamp: Date.parse(date), vessel, buyer: '—', port,
+    productLines: lines.map(line => ({ grade: line.grade, quantityText: line.quantity, supplierName: '',
+      buyPrice: line.price ?? undefined, recordedPrice: line.recordedPrice })),
+    search: normalize([vessel, port, date, ...lines.flatMap(line => [line.grade, line.quantity])].join(' ')),
+  }));
+}
 
 /** Retain the Records workspace's actor visibility, then project only this supplier's grade lines.
  * IDs from saved fixtures remain authoritative even if no current supplier source contains them.

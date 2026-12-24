@@ -150,6 +150,19 @@ async function mock(context, options = {}) {
           user: state.user,
         },
       });
+    if (path === "users/reset-password") {
+      const {id,requestId} = route.request().postDataJSON();
+      if (!state.resetRejected) {
+        state.resetRejected = true;
+        return route.fulfill({status:400,json:{message:'Check administrator password.',operationState:'failed'}});
+      }
+      if (!state.retryReset) {
+        state.retryReset = requestId;
+        return route.fulfill({status:503,json:{message:'Request pending.',operationState:'pending'}});
+      }
+      assert.equal(requestId,state.retryReset);
+      return route.fulfill({json:{user:{...user,id,displayName:'A FORMER USER',email:'former@example.test',isActive:false,isAdmin:false,revision:2}}});
+    }
     if (path === "users")
       return route.fulfill({
         json: {
@@ -446,6 +459,25 @@ for (const [engine, type] of [
           await expect(directory.getByRole("separator")).toHaveCount(0);
           await page.getByRole("searchbox", { name: "Search users" }).clear();
           await shot("inactive-users");
+          await directory.getByRole("button").last().click();
+          await editor.getByRole("button",{name:"Reset password",exact:true}).click();
+          const reset = editor.getByRole('form',{name:'Reset password'});
+          const sample = 'Example' + Date.now();
+          await reset.getByLabel('New password').fill(sample);
+          await reset.getByLabel('Confirm password').fill(sample);
+          await reset.getByLabel('Your administrator password').fill(sample);
+          await reset.getByRole('button',{name:'Reset password'}).click();
+          await expect(reset.getByRole('alert')).toContainText('Password reset failed.');
+          await expect(reset.getByRole('alert')).toBeInViewport();
+          await shot('reset-failure');
+          await reset.getByRole('button',{name:'Reset password'}).click();
+          await expect(reset).toContainText('Password reset not confirmed');
+          await reset.getByRole('button',{name:'Retry request'}).click();
+          await expect(editor.getByRole('status')).toHaveText('Password reset successful.');
+          await expect(editor.getByRole('status')).toBeInViewport();
+          await expect(editor.locator('input[type=password]')).toHaveCount(0);
+          await shot('reset-success');
+          await editor.getByRole('button',{name:'Close',exact:true}).click();
           await settings.getByRole("button", { name: "Feedback", exact: true }).click();
           await expect(page.getByRole("heading", { name: "Feedback", exact: true })).toBeVisible();
           await expect(

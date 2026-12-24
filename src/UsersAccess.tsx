@@ -79,6 +79,7 @@ export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: 
   const [pending, setPending] = useState<PendingOperation | null>(null);
   const [activeRequestId, setActiveRequestId] = useState<string | null>(null);
   const [copiedReference, setCopiedReference] = useState(false);
+  const resultRef = useRef<HTMLDivElement>(null);
   const pendingNoticeRef = useRef<HTMLElement>(null);
   const inFlight = useRef(false);
   const requestId = useRef(crypto.randomUUID());
@@ -93,6 +94,9 @@ export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: 
     return () => controller.abort();
   }, [administrator?.id, administrator?.isAdmin]);
 
+  useEffect(() => {
+    if (!busy && !pending && (error || notice)) resultRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [busy, pending, error, notice]);
   const operationReference = pending?.requestId ?? activeRequestId;
   const locked = busy || Boolean(pending);
   useEffect(() => { onPendingChange?.(operationReference); }, [onPendingChange, operationReference]);
@@ -115,7 +119,7 @@ export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: 
   }
   function closeEditor() {
     if (locked) return;
-    setSelected(null); setCreating(false); setResetting(false); setDeleting(false); setConflict(false); setError(''); clearCredentials();
+    setSelected(null); setCreating(false); setResetting(false); setDeleting(false); setConflict(false); setError(''); setNotice(''); clearCredentials();
   }
   function openUser(user: AccessUser) {
     if (locked) return;
@@ -185,8 +189,9 @@ export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: 
     inFlight.current = true; setBusy(true); setError(''); setNotice(''); setActiveRequestId(operation.requestId);
     try {
       const result = await accessRequest<{ user: AccessUser }>('users/reset-password', { ...operation.payload, administratorPassword, requestId: operation.requestId });
+      if (result.user?.id !== operation.payload.id) throw new Error('Reset response unavailable.');
       setUsers(previous => previous.map(user => user.id === result.user.id ? result.user : user));
-      setSelected(result.user); clearCredentials(); setResetting(false); setNotice('Password reset.');
+      setSelected(result.user); clearCredentials(); setResetting(false); setNotice('Password reset successful.');
       if (result.user.id === administratorId) await refresh();
     } catch (failure) { operationFailed(failure, operation); }
     finally { inFlight.current = false; setBusy(false); setActiveRequestId(null); }
@@ -242,8 +247,14 @@ export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: 
     {administratorPasswordField}
   </>;
 
+  const result = (notice || error) && <div ref={resultRef}>
+    {error && <div role="alert" className="users-access-message error"><p>{resetting && !pending && 'Password reset failed. '}{error}</p>
+      {conflict && <button type="button" className="button" onClick={() => void reloadUser()} disabled={busy}>Reload user</button>}
+    </div>}
+    {notice && <p role="status" className="users-access-message">{notice}</p>}
+  </div>;
   const pendingNotice = pending ? <aside ref={pendingNoticeRef} tabIndex={-1} className="users-access-message users-access-pending" aria-label="Pending account request" aria-live="polite">
-      <strong>Request not confirmed</strong>
+      <strong>{pending.kind === 'reset' ? 'Password reset not confirmed' : 'Request not confirmed'}</strong>
       <p>Retry this request before making other changes. Keep this reference if you refresh or sign out.</p>
       <span className="users-access-reference">Request reference: <code>{pending.requestId}</code></span>
       <div className="users-access-actions">
@@ -267,10 +278,7 @@ export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: 
       }}>Add user</button>
     </div>
     <AccessTable />
-    {error && <div role="alert" className="users-access-message error"><p>{error}</p>
-      {conflict && <button type="button" className="button" onClick={() => void reloadUser()} disabled={busy}>Reload user</button>}
-    </div>}
-    {notice && <p role="status" className="users-access-message">{notice}</p>}
+    {!selected && !creating && result}
     <div className={`users-access-layout${selected || creating ? ' has-editor' : ''}`}>
       <nav aria-label="Offices" className="users-access-offices">{offices.map(office => <button key={office.id} className={!query && officeId === office.id ? 'active' : ''}
         aria-pressed={!query && officeId === office.id} onClick={() => { setOfficeId(office.id); setSearch(''); closeEditor(); setNotice(''); }} disabled={locked}>
@@ -300,6 +308,7 @@ export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: 
             <input type="checkbox" checked={draft[key]} onChange={event => editDraft(key, event.target.checked)}
               disabled={locked || resetting || deleting || (selected?.id === administratorId && (key === 'isAdmin' || key === 'isActive'))} />{accessLabels[key]}</label>)}</div>
           {creating && administratorPasswordField}
+          {!resetting && result}
           {creating && pendingNotice}
           {!resetting && !deleting && <div className="users-access-actions"><button className="lime-control" type="submit" disabled={!changed || busy || conflict}>{busy ? 'Saving…' : pending ? 'Retry request' : creating ? 'Add user' : 'Save changes'}</button>
             {!creating && selected?.id !== administratorId && <><button type="button" className="button" disabled={busy || conflict} onClick={() => { setResetting(true); setError(''); setNotice(''); clearCredentials(); }}>Reset password</button>
@@ -307,7 +316,7 @@ export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: 
           </div>}
         </form>
         {resetting && <form className="users-access-password-reset" aria-label="Reset password" onSubmit={resetPassword}>
-          <h3>Reset password</h3>{passwordFields}{pendingNotice}
+          <h3>Reset password</h3>{passwordFields}{result}{pendingNotice}
           <div className="users-access-actions"><button className="lime-control" type="submit" disabled={busy || conflict}>{busy ? 'Resetting…' : pending ? 'Retry request' : 'Reset password'}</button>
             <button type="button" className="button" disabled={locked} onClick={() => { setResetting(false); setError(''); clearCredentials(); }}>Cancel</button></div>
         </form>}

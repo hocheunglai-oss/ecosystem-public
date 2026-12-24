@@ -303,6 +303,8 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.equal(saved.canConfirm,false);
    assert.deepEqual(saved.lines.map(item=>[item.quantity,item.supplier,item.buyPrice,item.accountId,item.account]),
      [[500,'SYNTHETIC A',510,'sg','Singapore'],[250,'SYNTHETIC B',490,'hk','Hong Kong']]);
+   const linked = JSON.parse(await as(1, "select public.eco_supplier_fixtures('port-singapore',"+lit(supplierA)+")"));
+   assert.deepEqual(linked.map(item=>[item.id,item.lines.map(line=>line.price)]),[[booking.id,[510]]]);
    assert.equal((await list(1)).items[0].vlsfo,'750');
    assert.deepEqual((await vesselHistory(1)).stems,[{date:assign.date,nameOnly:false,suppliers:['SYNTHETIC A','SYNTHETIC B']}]);
    assert.deepEqual((await vesselHistory(3)).stems,[]);
@@ -530,6 +532,19 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     "select 'fixture_port_workbook',1,17,fixture_date,vessel,'quantity',id,'{}' from " + history + " where source_row=13;" +
     "insert into eco_private.fixture_history_source_reviews(fixture_id,source_modified_at,cancelled,source_evidence) " +
     "select id,now(),true,'{}' from " + history + " where source_row=14");
+   const fixtures = (id,actor=1) => as(actor, "select public.eco_supplier_fixtures('port-singapore',"+(id?lit(id):'null')+")").then(JSON.parse);
+   const counts = await fixtures(null);
+   const linked = await fixtures(supplier);
+   assert.equal(counts[supplier],linked.length);
+   assert.equal(counts[closed],1);
+   assert.equal(counts[tokyo],undefined);
+   assert.deepEqual(await fixtures(tokyo),[]);
+   assert.deepEqual(await fixtures(supplier,0),linked);
+   const grouped = linked.find(item=>item.vessel==='REPORT MULTILINE');
+   assert.equal(grouped.lines.length,2);
+   assert.equal(grouped.lines.find(line=>line.grade==='LSMGO').recordedPrice,'1.37 / liter');
+   assert.ok(!linked.some(item=>['REPORT CLOSED','REPORT HELD','REPORT CANCELLED'].includes(item.vessel)));
+   await assert.rejects(query("set role anon; select public.eco_supplier_fixtures('port-singapore',null)"),/permission denied/);
    const prices = await reports(0,'prices');
    assert.equal(prices.total,3);
    assert.equal(prices.pageSize,50);

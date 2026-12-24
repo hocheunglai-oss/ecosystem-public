@@ -24,6 +24,14 @@ async function mock(context, mode = 'admin') {
   await context.route('**/api/access/**', route => {
     if (mode==='signed-out') return route.fulfill({status:401,json:{message:'Sign in required.'}});
     const path = new URL(route.request().url()).pathname.split('/api/access/')[1];
+    if (path==='port-fixtures') {
+      const params=new URL(route.request().url()).searchParams;
+      assert.equal(route.request().headers()['x-eco-data-mode'],'live');
+      if(params.get('view')==='supplierCounts') return route.fulfill({json:{[record.id]:1}});
+      if(state.fixtureFailure) return route.fulfill({status:503,json:{}});
+      return route.fulfill({json:params.get('supplierId')===record.id?[{id:'booking',vessel:'SHARED VESSEL',date:'2026-11-10',
+        lines:[{grade:'VLSFO',quantity:'150',price:510,recordedPrice:null},{grade:'LSMGO',quantity:'25',price:null,recordedPrice:'1.37 / liter'}]}]:[]});
+    }
     if (path==='session') return route.fulfill({json:{user:activeUser}});
     if (path==='users') return route.fulfill({json:{users:[activeUser],offices:[{id:'HONG KONG',name:'HONG KONG'}]}});
     if (path==='phone-requests') return route.fulfill({json:{requests:[]}});
@@ -133,6 +141,7 @@ for (const [engine,browserType] of [['chromium',chromium],['webkit',webkit]]) {
         const gradeColours=await first.locator('.shared-supplier-grades [data-grade]').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).backgroundColor));
         assert.equal(new Set(gradeColours).size,3,'HSFO, VLSFO and LSMGO have distinct colour fills');
         await expect(first.getByRole('button',{name:'CONTACT (1)',exact:true})).not.toHaveClass(/is-empty/);
+        await expect(first.getByRole('button',{name:'FIXTURES',exact:true})).toHaveClass(/has-information/);
         for(const name of ['BDN','CONTACT (0)','BARGE FLEET (0)','FIXTURES']) await expect(empty.getByRole('button',{name,exact:true})).toHaveClass(/is-empty/);
         if(width>=760)assert.ok((await first.boundingBox()).height<=46,'SPC desktop row remains compact');
         await expect(workspace.getByLabel('Supplier PIC filter',{exact:true})).toBeVisible();
@@ -148,15 +157,27 @@ for (const [engine,browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(table).toContainText('BUNKERHOUSE');
         await workspace.getByLabel('Supplier PIC filter',{exact:true}).selectOption('');
         await expect(table.locator('tbody tr')).toHaveCount(3);
-        for(const [button,title,text] of [['BDN','BDN','ISO 8217:2017'],['CONTACT (1)','CONTACT','SALES DESK'],['BARGE FLEET (1)','BARGE FLEET','FIXTURE BARGE'],['FIXTURES','FIXTURES','No records match these filters.']]){
+        for(const [button,title,text] of [['BDN','BDN','ISO 8217:2017'],['CONTACT (1)','CONTACT','SALES DESK'],['BARGE FLEET (1)','BARGE FLEET','FIXTURE BARGE'],['FIXTURES','FIXTURES','SHARED VESSEL']]){
           await first.getByRole('button',{name:button,exact:true}).click();
           const quick=page.getByRole('dialog',{name:`BP MARINE · ${title}`,exact:true});
           await expect(quick).toContainText(text);
+          if(button==='FIXTURES'){
+            await expect(quick).toContainText('1.37 / liter');
+            await expect(quick.locator('tbody tr')).toHaveCount(2);
+          }
           await screenshot(page,`${prefix}-quick-${title.toLowerCase().replaceAll(' ','-')}`,width);
           await quick.getByRole('button',{name:'Close dialog',exact:true}).click();
           await expect(table).toBeVisible();
           await expect(workspace.getByRole('button',{name:'SPC VIEW',exact:true})).toHaveAttribute('aria-pressed','true');
         }
+        state.fixtureFailure=true;
+        await empty.getByRole('button',{name:'FIXTURES',exact:true}).click();
+        const noFixtures=page.getByRole('dialog',{name:'EMPTY SUPPLIER · FIXTURES',exact:true});
+        await expect(noFixtures.getByRole('alert')).toContainText('Fixture history unavailable');
+        state.fixtureFailure=false;
+        await noFixtures.getByRole('button',{name:'Retry'}).click();
+        await expect(noFixtures).toContainText('No records match these filters.');
+        await noFixtures.getByRole('button',{name:'Close dialog',exact:true}).click();
         await empty.getByRole('button',{name:'CONTACT (0)',exact:true}).click();
         const emptyQuick=page.getByRole('dialog',{name:'EMPTY SUPPLIER · CONTACT',exact:true});
         await expect(emptyQuick).toBeVisible();

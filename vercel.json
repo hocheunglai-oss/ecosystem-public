@@ -8,6 +8,10 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/assets/AccountSetupPrompt-:hash([a-zA-Z0-9_-]+).js",
+      "destination": "/assets/legacy-setup.js"
+    },
+    {
       "source": "/((?!api/|assets/|fonts/|marine/|pdf-preview/|privacy\\.html$|backup-privacy\\.html$|flowing-water-reference\\.jpeg$|flowing-water-day\\.png$|favicon\\.ico$|logo.png|logo-transparent.png|world-v2.png).*)",
       "destination": "/index.html"
     }

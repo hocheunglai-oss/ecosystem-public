@@ -64,10 +64,22 @@
   .users-access-badges { justify-content: start; }
 }
 .password-settings { display:grid; gap:16px; max-width:480px; padding:20px; }
-.password-settings label { display:grid; gap:7px; font-weight:650; }
+.password-settings label, .password-field { display:grid; gap:7px; font-weight:650; }
 .password-settings input { min-height:44px; width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid var(--line,#91aabe); border-radius:4px; background:var(--ws-field,var(--surface,#f5f9fc)); color:var(--ink,#17364a); font:inherit; text-transform:none; }
 .password-settings p { margin:0; font-size:.9rem; }
-.password-settings button { min-height:44px; padding:10px 16px; }
+.password-save { display: grid; }
+.password-field { position: relative; min-width: 0; }
+#root .modal .users-access-editor .password-field:has(button) input { padding-inline-end: 48px; }
+#root .modal .password-field .icon-button {
+  position: absolute; right: 2px; bottom: calc((var(--ui-field-height) - var(--ui-control-height)) / 2);
+  border: none; background: transparent; color: var(--muted);
+}
+.setup-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.setup-sign-out { margin-inline-end: auto; }
+@media (max-width: 600px) {
+  .setup-actions { flex-direction: column; align-items: stretch; }
+  .setup-sign-out { order: 1; margin: 4px auto 0; }
+}
 .password-suggestion { position:fixed; z-index:45; top:18px; left:50%; transform:translateX(-50%); display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 16px; max-width:calc(100vw - 32px); width:max-content; border:1px solid var(--line,#91aabe); border-radius:5px; background:var(--surface,#f5f9fc); color:var(--ink,#17364a); box-shadow:0 4px 16px #17364a20; }
 .password-suggestion span { width:100%; font-size:.85rem; }
 

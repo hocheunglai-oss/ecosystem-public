@@ -4,7 +4,6 @@ import { useBuyerCreditAvailable } from './ReleaseGate';
 import { ECO_2_RELEASE_NOTICE, ECO_VERSION_LABEL, isBuyerCreditWorkspace } from '../shared/ecoRelease';
 import { useSharedFeedback } from './lib/useSharedFeedback';
 import {
-  lazy, Suspense,
   useEffect,
   useCallback,
   useRef,
@@ -41,6 +40,7 @@ import { HatsOffPanel, hatsPreviewCounts, type HatsAppearancePreview } from "./H
 import { canPreviewAppearance } from "../shared/appearancePreview";
 import { hatCount } from "./lib/hats";
 import { contributionPreviewCounts, contributionStatus, type ContributionStatusKey } from "./lib/contributionActivity";
+import AccountSetupPrompt from './AccountSetupPrompt';
 import { ProfileMenu } from "./ProfileMenu";
 import { FlowingWaterBackground } from "./FlowingWaterBackground";
 import { useWaterBackground } from './displayPreferences';
@@ -584,16 +584,14 @@ export default function App() {
   return <AccessProvider><TestWorkspaceProvider><AuthenticatedWorkspace /></TestWorkspaceProvider></AccessProvider>;
 }
 
-const AccountSetupPrompt = lazy(() => import('./AccountSetupPrompt')
-  .catch(() => ({ default: () => <aside className="password-suggestion">Refresh to load account setup.</aside> })));
-
+// Setup must already be available when an older sign-in tab crosses a release.
 function AuthenticatedWorkspace() {
   const { namespace } = useTestWorkspace();
   const { user } = useAccess();
   // Discard cached private data whenever account or permission scope changes.
   const viewKey = user ? [user.id, user.isAdmin, user.isManager, user.isSpcTrader, user.officeId].join(':') : 'signed-out';
   if (user?.setup) return <PhoneChangeRequestsProvider key={viewKey}>
-    <Suspense fallback={null}><AccountSetupPrompt /></Suspense>
+    <AccountSetupPrompt />
   </PhoneChangeRequestsProvider>;
   return (
     <DemoProvider key={namespace} user={user}>
@@ -601,9 +599,7 @@ function AuthenticatedWorkspace() {
       <PhoneChangeRequestsProvider key={viewKey}>
       <InboxProvider>
         <Workspace />
-        {user?.passwordChangeSuggested && <Suspense fallback={null}>
-          <AccountSetupPrompt key={user.id} />
-        </Suspense>}
+        {user?.passwordChangeSuggested && <AccountSetupPrompt key={user.id} />}
       </InboxProvider>
       </PhoneChangeRequestsProvider>
       </IntelligenceProvider>

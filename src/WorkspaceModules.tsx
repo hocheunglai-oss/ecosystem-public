@@ -7,6 +7,7 @@ import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState } from "
 import {
   ArrowLeft,
 } from "lucide-react";
+import PasswordSettings from './PasswordSettings';
 import EnquiryPage from "./EnquiryPage";
 import RecordsPage from "./RecordsPage";
 import { LiveLostRecords } from "./LiveLostRecords";
@@ -117,8 +118,6 @@ function DevelopmentBrief({ visible, onClose }: { visible: boolean; onClose: () 
   return allowed ? <iframe ref={frame} className="development-brief-frame" title="DEVELOPMENT BRIEF" src="/api/admin/platform-brief?embed=1" loading="lazy" tabIndex={0} /> : null;
 }
 
-const PasswordSettings = lazy(() => import('./PasswordSettings')
-  .catch(() => ({ default: () => <p role="alert">Refresh to load password settings.</p> })));
 const UsersAccess = lazy(() => import('./UsersAccess'));
 
 function SettingsWorkspace({ open, reviewId, onAdminOperationPending }: { reviewId?: string; open: OpenModal; onAdminOperationPending?: (reference: string | null) => void }) {
@@ -154,7 +153,7 @@ function SettingsWorkspace({ open, reviewId, onAdminOperationPending }: { review
       </div>
       {selectedTab === 'personal' && <div className="personal-settings">
         <PersonalDetails dispatcherTarget={dispatcherTarget} />
-        <section className="personal-password" aria-labelledby="password-heading"><h2 id="password-heading">Change password</h2><Suspense fallback={null}><PasswordSettings /></Suspense></section>
+        <section className="personal-password" aria-labelledby="password-heading"><h2 id="password-heading">Change password</h2><PasswordSettings /></section>
         <Preferences />
         <SpcTools setDispatcherTarget={setDispatcherTarget} />
       </div>}

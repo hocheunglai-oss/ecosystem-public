@@ -60,6 +60,12 @@ for (const engine of [chromium,webkit]) {
       await page.locator('input[type=email]').fill(member.email);
       await page.locator('input[type=password]').fill('Sample1234');
       await shot('login');
+      // Simulate an open sign-in tab whose previous deployment's chunks have been retired.
+      const lateScripts=[];
+      const noScripts=async route=>{lateScripts.push(route.request().url());await route.abort();};
+      await page.route('**/assets/*.js',noScripts);
+      let navigations=0;
+      page.on('framenavigated',frame=>{if(frame===page.mainFrame())navigations++;});
       await page.locator('.entry-submit').click();
       await page.locator('.setup-content .password-settings').waitFor();await shot('password');
       await expect(page.getByLabel('Current password')).toHaveCount(0);
@@ -69,7 +75,11 @@ for (const engine of [chromium,webkit]) {
       await expect(btn('Settings')).toHaveCount(0);
       const password=page.getByLabel('New password',{exact:true});
       await password.fill('Sample1234');
+      await expect(btn('Show password').locator('svg')).toBeVisible();
+      await expect(btn('Show password')).toHaveText('');
       await btn('Show password').click();
+      await expect(page.getByLabel('Confirm password',{exact:true})).toHaveAttribute('type','password');
+      await shot('revealed');
       await expect(password).toHaveAttribute('type','text');
       await expect(password).toHaveCSS('text-transform','none');
       await password.fill('Sample1234');
@@ -77,20 +87,35 @@ for (const engine of [chromium,webkit]) {
       await btn('Hide password').click();
       await expect(password).toHaveAttribute('type','password');
       await page.getByLabel('Confirm password',{exact:true}).fill('Sample1234');
+      await btn('Show confirmation password').click();
+      await expect(page.getByLabel('Confirm password',{exact:true})).toHaveValue('Sample1234');
+      await expect(password).toHaveAttribute('type','password');
+      await btn('Hide confirmation password').click();
       await btn('Save password').click();
       await btn('Confirm details').waitFor();
       await expect(page.locator('.setup-content dt').filter({hasText:/spc whatsapp group/i})).toHaveCount(groups.length?1:0);
       await shot('profile');
       await btn('Request change').click();await page.locator('.personal-phone-form').waitFor();await shot('request');
-      if(width===390){
+      if(width!==320){
         await page.getByLabel('Name',{exact:true}).fill('New name');
         await page.getByLabel('WhatsApp phone',{exact:true}).fill('+852 8765 4321');
         await btn('Submit request').click();await btn('Confirm other details').waitFor();
         expect(requests.map(r=>r.requestedValue||r.requestedPhone)).toEqual(['NEW NAME','+85287654321']);
-        await shot('pending');await btn('Confirm other details').click();
+        await shot('pending');
+        const [exit,change,confirm]=await Promise.all(['Sign out','Request change','Confirm other details'].map(name=>btn(name).boundingBox()));
+        if(width>600){
+          expect(exit.x+exit.width).toBeLessThan(change.x);
+          expect(change.x+change.width).toBeLessThan(confirm.x);
+          expect(exit.y).toBe(confirm.y);
+        }else expect(exit.y).toBeGreaterThanOrEqual(confirm.y+confirm.height);
+        await btn('Confirm other details').click();
       } else {
         await btn('Cancel').click();await btn('Confirm details').click();
       }
+      await btn('Continue').waitFor();
+      expect(navigations).toBe(0);
+      expect(lateScripts).toEqual([]);
+      await page.unroute('**/assets/*.js',noScripts);
       await btn('Continue').click();
       await page.reload();await btn('Settings').click();await btn('User Management').click();
       await btn('Account setup').click();await page.locator('.setup-list > div').first().waitFor();await shot('admin');

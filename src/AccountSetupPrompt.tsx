@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { normalizeAccessPhone } from '../shared/access';
 import { accessRequest, useAccess } from './auth';
 import { Modal } from './ui';
@@ -23,14 +23,16 @@ function RequiredSetup() {
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState('');
   if (!user?.setup) return null;
+  const exit = <button type="button" className="ui-button setup-sign-out"
+    onClick={() => void signOut().catch(() => setError('Sign out failed. Try again.'))}>Sign out</button>;
   return <div className="immersive-app is-signed-in" data-design="flowing-water">
     <FlowingWaterBackground background={background} paused />
     <Modal title="Account setup" kicker={user.setup.passwordChanged ? 'Step 2 of 2' : 'Step 1 of 2'}>
       <div className="setup-content users-access-editor personal-password">
         {confirmed ? <><strong role="status">Your account is ready</strong>
           <button className="ui-button ui-button--primary" onClick={() => void refresh()}>Continue</button></>
-          : !user.setup.passwordChanged ? <PasswordSettings setup={!user.isAdmin} /> : <SetupDetails done={() => setConfirmed(true)} />}
-        {!confirmed && <button className="ui-button" onClick={() => void signOut().catch(() => setError('Sign out failed. Try again.'))}>Sign out</button>}
+          : !user.setup.passwordChanged ? <PasswordSettings setup={!user.isAdmin} exit={exit} />
+          : <SetupDetails exit={exit} done={() => setConfirmed(true)} />}
         {error && <p role="alert">{error}</p>}
       </div>
     </Modal>
@@ -39,7 +41,7 @@ function RequiredSetup() {
 
 const phone = 'WhatsApp phone';
 const group = 'SPC WhatsApp group';
-function SetupDetails({ done }: { done: () => void }) {
+function SetupDetails({ done, exit }: { done: () => void; exit: ReactNode }) {
   const { user, refresh } = useAccess();
   const changes = usePhoneChangeRequests();
   const [draft, setDraft] = useState<Record<string, { value: string; id: string }> | null>(null);
@@ -103,7 +105,8 @@ function SetupDetails({ done }: { done: () => void }) {
             onChange={e => update(e.target.value)} />}
         </label>;
       })}
-      <div className="personal-phone-actions">
+      <div className="setup-actions">
+        {exit}
         <button type="button" className="ui-button" disabled={saving} onClick={() => { setDraft(null); setFailure(''); }}>Cancel</button>
         <button className="ui-button ui-button--primary" disabled={blocked || !changed.length}>{saving ? 'Submitting…' : 'Submit request'}</button>
       </div>
@@ -116,7 +119,8 @@ function SetupDetails({ done }: { done: () => void }) {
             <span data-preserve-case>{r.requestedValue || r.requestedPhone}</span></p>}
         </dd></div>;
       })}</dl>
-      <div className="personal-phone-actions">
+      <div className="setup-actions">
+        {exit}
         {!!editable.length && <button className="ui-button" disabled={blocked} onClick={() => { setDraft({}); setFailure(''); }}>Request change</button>}
         <button className="ui-button ui-button--primary" disabled={blocked} onClick={() => void save()}>
           {saving ? 'Confirming…' : pending.length && editable.length ? 'Confirm other details' : 'Confirm details'}</button>

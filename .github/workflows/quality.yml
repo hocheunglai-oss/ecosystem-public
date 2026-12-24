@@ -116,7 +116,8 @@ jobs:
 
   browser:
     name: Browser verification · ${{ matrix.label }}
-    runs-on: ${{ (matrix.group == 'water-motion-webkit' || matrix.group == 'administration') && 'macos-15' || 'ubuntu-24.04' }}
+    # Keep all native WebKit playback on one WebGL-capable Mac. Other suites use Linux.
+    runs-on: ${{ matrix.group == 'water-motion-webkit' && 'macos-15' || 'ubuntu-24.04' }}
     # Native media checks use Chromium on Linux and WebKit on macOS. Both
     # preserve every width/theme case and all real playback assertions.
     timeout-minutes: ${{ (matrix.group == 'knowledge' || matrix.group == 'administration' || matrix.group == 'enquiries') && 35 || 20 }}
@@ -127,19 +128,29 @@ jobs:
           - group: water-motion-chromium
             label: Water motion · Chromium
             engine: chromium
-            scripts: tests/flowing-water.e2e.mjs
-            artifacts: output/flowing-water-ui
+            scripts: |
+              tests/flowing-water.e2e.mjs
+              tests/theme-touch.e2e.mjs
+              tests/background-choice.e2e.mjs
+            artifacts: |
+              output/flowing-water-ui
+              output/theme-touch-ui
+              output/background-choice-ui
           - group: water-motion-webkit
             label: Water motion · WebKit
             engine: webkit
-            scripts: tests/flowing-water.e2e.mjs
-            artifacts: output/flowing-water-ui
+            scripts: |
+              tests/flowing-water.e2e.mjs
+              tests/theme-touch.e2e.mjs
+              tests/background-choice.e2e.mjs
+            artifacts: |
+              output/flowing-water-ui
+              output/theme-touch-ui
+              output/background-choice-ui
           - group: administration
             label: Administration
             scripts: |
               tests/theme-toggle.e2e.mjs
-              tests/theme-touch.e2e.mjs
-              tests/background-choice.e2e.mjs
               tests/administration.e2e.mjs
               tests/contribution-actions.e2e.mjs
               tests/auth-session-persistence.e2e.mjs
@@ -155,9 +166,7 @@ jobs:
               output/shared-contribution-availability
               output/eco-release-gates-ui
               output/development-brief-ui
-              output/theme-touch-ui
               output/theme-toggle-ui
-              output/background-choice-ui
               output/backup-alert-ui
           - group: suppliers
             label: Suppliers
@@ -266,13 +275,6 @@ jobs:
       - name: Install isolated browsers for this verification group
         timeout-minutes: 8
         run: pnpm exec playwright install --with-deps ${{ matrix.engine || 'chromium webkit' }}
-      - name: Select installed Chrome for macOS interface verification
-        if: matrix.group == 'administration'
-        run: |
-          chrome_executable='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-          test -x "$chrome_executable"
-          "$chrome_executable" --version
-          printf 'ECO_CHROMIUM_EXECUTABLE=%s\n' "$chrome_executable" >> "$GITHUB_ENV"
       - run: pnpm build
       - name: Observe native video formats and routing (diagnostic only)
         if: matrix.group == 'suppliers'
@@ -290,6 +292,8 @@ jobs:
         env:
           ECO_BROWSER_SCRIPTS: ${{ matrix.scripts }}
           ECO_TEST_ENGINE: ${{ matrix.engine || '' }}
+          ECO_THEME_BROWSER: ${{ matrix.engine || '' }}
+          ECO_SUITE: ${{ matrix.group }}
           ECO_ADMIN_UI_ORIGIN: http://127.0.0.1:4286
           ECO_ADMIN_UI_OUTPUT: output/administration-ui
           ECO_BACKUP_ALERT_ORIGIN: http://127.0.0.1:4286
@@ -360,9 +364,14 @@ jobs:
           preview_pid=$!
           trap 'kill "$preview_pid"' EXIT
           node --input-type=module -e 'for(let i=0;i<60;i++){try{if((await fetch("http://127.0.0.1:4286")).ok)process.exit(0)}catch{}await new Promise(r=>setTimeout(r,250))}process.exit(1)'
-          while IFS= read -r script; do
-            if [[ -n "$script" ]]; then node "$script"; fi
-          done <<< "$ECO_BROWSER_SCRIPTS"
+          # Only overlap independent profile tests. Keep playback and session transitions serial.
+          if [[ "$ECO_SUITE" == knowledge || "$ECO_SUITE" == suppliers ]]; then
+            xargs -n 1 -P 2 node <<< "$ECO_BROWSER_SCRIPTS"
+          else
+            while IFS= read -r script; do
+              if [[ -n "$script" ]]; then node "$script"; fi
+            done <<< "$ECO_BROWSER_SCRIPTS"
+          fi
       - name: Verify action labels and case-sensitive link values
         if: matrix.group == 'knowledge'
         run: node --import tsx tests/uppercase-presentation.e2e.mjs

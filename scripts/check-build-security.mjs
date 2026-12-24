@@ -37,7 +37,7 @@ export function credentialFindings(content, environment = {}) {
 }
 
 export async function inspectBuild(directory, budgets, environment = {}) {
-  const metrics = { fileCount: 0, totalBuildBytes: 0, javaScriptGzipBytes: 0, coreJavaScriptGzipBytes: 0, startupJavaScriptGzipBytes: 0, optionalSpeedBoardGzipBytes: 0, optionalUserAdminGzipBytes: 0, optionalAccountSetupGzipBytes: 0, optionalTableEditorGzipBytes: 0, optionalPdfJavaScriptGzipBytes: 0, optionalPdfAssetBytes: 0, cssGzipBytes: 0 };
+  const metrics = { fileCount: 0, totalBuildBytes: 0, javaScriptGzipBytes: 0, coreJavaScriptGzipBytes: 0, startupJavaScriptGzipBytes: 0, optionalSpeedBoardGzipBytes: 0, optionalUserAdminGzipBytes: 0, optionalTableEditorGzipBytes: 0, optionalPdfJavaScriptGzipBytes: 0, optionalPdfAssetBytes: 0, cssGzipBytes: 0 };
   const entryHtml = await readFile(join(directory, 'index.html'), 'utf8');
   const findings = [];
   async function walk(current) {
@@ -70,8 +70,8 @@ export async function inspectBuild(directory, budgets, environment = {}) {
           metrics.optionalSpeedBoardGzipBytes += size;
         else if (/^assets\/UsersAccess-[\w-]+\.js$/.test(name) && !entryHtml.includes(entry.name))
           metrics.optionalUserAdminGzipBytes += size;
-        else if (/^assets\/(AccountSetupPrompt|PasswordSettings)-[\w-]+\.js$/.test(name) && !entryHtml.includes(entry.name))
-          metrics.optionalAccountSetupGzipBytes += size;
+        else if (/^assets\/(AccountSetupPrompt|PasswordSettings)-[\w-]+\.js$/.test(name))
+          findings.push({ file: name, rule: 'setup:mustBeBundled' });
         else if (/^assets\/KnowledgeTableEditor-[\w-]+\.js$/.test(name) && !entryHtml.includes(entry.name))
           metrics.optionalTableEditorGzipBytes += size;
         else {
@@ -107,9 +107,6 @@ export async function inspectBuild(directory, budgets, environment = {}) {
   const adminLimit = budgets.maxOptionalUserAdminGzipBytes ?? 0;
   if (!Number.isSafeInteger(adminLimit) || adminLimit < 0) throw new Error('Invalid user management budget');
   if (metrics.optionalUserAdminGzipBytes > adminLimit) findings.push({ file: 'dist', rule: 'budget:optionalUserAdminGzipBytes' });
-  const setupLimit = budgets.maxOptionalAccountSetupGzipBytes ?? 0;
-  if (!Number.isSafeInteger(setupLimit) || setupLimit < 0) throw new Error('Invalid account setup budget');
-  if (metrics.optionalAccountSetupGzipBytes > setupLimit) findings.push({ file: 'dist', rule: 'budget:optionalAccountSetupGzipBytes' });
   const editorLimit = budgets.maxOptionalTableEditorGzipBytes ?? 0;
   if (!Number.isSafeInteger(editorLimit) || editorLimit < 0) throw new Error('Invalid table editor budget');
   if (metrics.optionalTableEditorGzipBytes > editorLimit) findings.push({ file: 'dist', rule: 'budget:optionalTableEditorGzipBytes' });

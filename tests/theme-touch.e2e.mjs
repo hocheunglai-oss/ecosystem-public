@@ -151,7 +151,9 @@ async function motionSubscriptionSnapshot(page, name) {
 }
 async function reducedMotionReload(page, context, name) {
   const background = page.locator('.flowing-water-background');
-  await expect(background).toHaveAttribute('data-renderer', 'video');
+  // DOMContentLoaded can precede the first decoded frame on a cold runner.
+  // Require the same real video state as after the replacement below.
+  await expect(background).toHaveAttribute('data-renderer', 'video', { timeout: 20000 });
   await motionPreference(page, 'reduce');
   await expect(background.locator('video')).toHaveCount(0);
   let release;

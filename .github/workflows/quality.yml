@@ -116,8 +116,8 @@ jobs:
 
   browser:
     name: Browser verification · ${{ matrix.label }}
-    # Only native WebKit playback needs a Mac. The first rerun requests the alternate image.
-    runs-on: ${{ matrix.group == 'water-motion-webkit' && (github.run_attempt == '2' && 'macos-15' || 'macos-26') || 'ubuntu-24.04' }}
+    # Keep all native WebKit playback on one WebGL-capable Mac. Other suites use Linux.
+    runs-on: ${{ matrix.group == 'water-motion-webkit' && 'macos-15' || 'ubuntu-24.04' }}
     # Native media checks use Chromium on Linux and WebKit on macOS. Both
     # preserve every width/theme case and all real playback assertions.
     timeout-minutes: ${{ (matrix.group == 'knowledge' || matrix.group == 'administration' || matrix.group == 'enquiries') && 35 || 20 }}

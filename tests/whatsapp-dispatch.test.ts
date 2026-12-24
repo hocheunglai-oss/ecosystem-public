@@ -133,3 +133,20 @@ test('a paused dispatcher sees the pause without receiving a job', async () => {
     config, gateway(), async () => ({job:null, paused:true}));
   assert.deepEqual(await response.json(), { job:null, paused:true });
 });
+
+test('only a paired dispatcher can request its own disconnect without extra fields', async () => {
+  const auth = { authorization: 'Bearer ' + code };
+  const account = gateway();
+  const denied = async () => assert.fail('Unexpected device operation');
+  assert.equal((await handleWhatsAppDispatch(post({ action: 'disconnect' }), config, account, denied)).status, 401);
+  assert.equal((await handleWhatsAppDispatch(post({ action: 'disconnect', centre: 'singapore' }, auth), config, account, denied)).status, 400);
+  for (const accepted of [true, false]) {
+    const reply = await handleWhatsAppDispatch(post({ action: 'disconnect' }, auth), config, account, async args => {
+      assert.deepEqual(args, { p_token_hash: createHash('sha256').update(code).digest('hex'), p_action: 'disconnect' });
+      return { accepted };
+    });
+    assert.equal(reply.status, 200);
+    assert.deepEqual(await reply.json(), { accepted });
+  }
+  assert.equal(account.calls.length, 0);
+});

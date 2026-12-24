@@ -1,0 +1,73 @@
+import { chromium, webkit, expect } from '@playwright/test';
+import { mkdir } from 'node:fs/promises';
+import { installEmptyLiveInbox } from './fixtures/empty-live-inbox.mjs';
+import { installStagingCookies } from './fixtures/protection-cookies.mjs';
+
+const base=process.env.ECO_RELEASE_UI_ORIGIN || 'http://127.0.0.1:4289';
+const out=process.env.ECO_RELEASE_UI_OUTPUT || 'output/account-setup';
+await mkdir(out,{recursive:true});
+for (const engine of [chromium,webkit]) {
+  const browser=await engine.launch();
+  try {
+    for(const width of [1440,320,390]) for(const theme of ['light','dark']){
+      const ctx=await browser.newContext({viewport:{width,height:width===320?640:870},reducedMotion:'reduce'});
+      await installStagingCookies(ctx,base);
+      await installEmptyLiveInbox(ctx);
+      await ctx.addInitScript(t=>localStorage.setItem('ecosystem.theme.v1',t),theme);
+      const groups=width===320?[]:width===390?['Sample Hong Kong Group','Sample MSC Group']:['Sample Trading Group'];
+      let member={id:'11111111-1111-4111-8111-111111111111',displayName:'Sample Trader',email:'sample.trader@example.test',isAdmin:true,
+        officeId:'hk',officeName:'Hong Kong',phone:'+85212345678',isActive:true,activated:true,passwordChangeSuggested:false,revision:1,
+        setup:{started:true,passwordChanged:false,pending:false,groups}};
+      let session=false, enabled=false;
+      await ctx.route('**/api/**',route=>{
+        const p=new URL(route.request().url()).pathname;
+        let json={items:[],count:0,requests:[],offices:[{id:'hk',name:'Hong Kong'}],users:[member]};
+        if(p==='/api/access/session'&&!session)return route.fulfill({status:401,json:{user:null}});
+        if(p==='/api/access/password')member={...member,revision:2,setup:{...member.setup,passwordChanged:true}};
+        if(p==='/api/access/confirm-setup'){
+          expect(route.request().postDataJSON()).toEqual({revision:2,groups});delete member.setup;json={confirmed:true};
+        }
+        if(p==='/api/access/setup-roster'&&route.request().method()==='POST'){
+          expect(route.request().postDataJSON()).toEqual({start:['22222222-2222-4222-8222-222222222222']});
+          enabled=true;
+        }
+        if(p==='/api/access/setup-roster')json={items:[{id:member.id,name:member.displayName,email:member.email,state:{started:true,complete:true,passwordChanged:true,pending:false}},
+          {id:'22222222-2222-4222-8222-222222222222',name:'Sample User',email:'example@example.test',state:{started:enabled}}]};
+        if(p==='/api/access/login')session=true;
+        if(['/api/access/session','/api/access/password','/api/access/login'].includes(p))json={user:member};
+        return route.fulfill({json});
+      });
+      const page=await ctx.newPage();page.setDefaultTimeout(6000);
+      const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      const btn=name=>page.getByRole('button',{name,exact:true});
+      const shot=async name=>{
+        await page.screenshot({path:out+'/'+[engine.name(),theme,width,name].join('-')+'.png'});
+        expect(await page.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],.setup-content')].every(e=>e.scrollWidth<=e.clientWidth+1))).toBe(true);
+      };
+      await page.goto(base);
+      await page.locator('input[type=email]').fill(member.email);
+      await page.locator('input[type=password]').fill('Sample1234');
+      await shot('login');
+      await page.locator('.entry-submit').click();
+      await page.locator('.setup-content .password-settings').waitFor();await shot('password');
+      await page.getByLabel('Current password').fill('Sample1234');
+      await page.getByLabel('New password',{exact:true}).fill('Fixture54321');
+      await page.getByLabel('Confirm password',{exact:true}).fill('Fixture54321');
+      await btn('Change password').click();
+      await btn('Confirm details').waitFor();
+      await expect(page.locator('.setup-content dt').filter({hasText:/spc whatsapp group/i})).toHaveCount(groups.length?1:0);
+      await shot('profile');
+      await btn('Request change').click();await page.locator('.personal-phone-form').waitFor();await shot('request');await btn('Cancel').click();
+      await btn('Confirm details').click();await btn('Continue').click();
+      await page.reload();await btn('Settings').click();await btn('User Management').click();
+      await btn('Account setup').click();await page.locator('.setup-list > div').first().waitFor();await shot('admin');
+      await btn('Review rollout (1)').click();await expect(page.locator('.setup-list > div')).toHaveCount(1);
+      await shot('review');
+      await btn('Enable setup').click();
+      await expect(btn('Review rollout (0)')).toBeDisabled();
+      await expect(page.locator('.setup-list > div')).toHaveCount(2);
+      expect(errors).toEqual([]);await ctx.close();
+      console.log(engine.name(),theme,width,'passed');
+    }
+  }finally{await browser.close();}
+}

@@ -215,6 +215,41 @@ try {
     assert.equal(await popupPage.getByRole('button',{name:'CONNECT',exact:true}).isVisible(),true);
     console.log('PASS dispatcher · rejected resume hides the stale pause control');
   } finally { await popupPage.close(); }
+  for (const colorScheme of ['light','dark']) {
+    const page = await browser.newPage({ colorScheme, viewport: { width: 320, height: 480 } });
+    try {
+      const html = await readFile(new URL('connect.html',directory),'utf8');
+      await page.setContent(html.replace('<script src="connect.js"></script>',''));
+      await page.evaluate(() => {
+        window.disconnects = 0;
+        window.chrome ??= {};
+        window.chrome.runtime = { sendMessage: async command => {
+          if (command.type === 'disconnect') window.disconnects++;
+          if (command.type === 'configure') window.reconnected = true;
+          const connected = !window.disconnects || window.reconnected;
+          return { ok:true, connected, status:connected ? 'Online' : 'Disconnected' };
+        }};
+      });
+      await page.addScriptTag({content:await readFile(new URL('connect.js',directory),'utf8')});
+      const press = name => page.getByRole('button',{name,exact:true}).click({timeout:2000});
+      await page.getByText('ONLINE',{exact:true}).waitFor({timeout:2000});
+      await press('DISCONNECT');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'cancel');
+      await press('CANCEL');
+      assert.equal(await page.evaluate(()=>window.disconnects),0);
+      await press('DISCONNECT');
+      await press('DISCONNECT');
+      await page.getByText('DISCONNECTED',{exact:true}).waitFor({timeout:2000});
+      assert.equal(await page.evaluate(()=>window.disconnects),1);
+      assert.equal(await page.locator('#pause').isVisible(),false);
+      await page.getByLabel('CONNECTION CODE').fill(code);
+      await press('CONNECT');
+      assert.equal(await page.locator('input').inputValue(),'');
+      assert.equal(await page.locator('#status').innerText(),'ONLINE');
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      console.log('PASS dispatcher · confirm or cancel disconnect and reconnect · ' + colorScheme);
+    } finally { await page.close(); }
+  }
   const view = await browser.newPage();
   try {
     await view.setContent(fakeWhatsApp({}));
@@ -324,7 +359,7 @@ try {
       });
       await page.addScriptTag({ content });
       const state = {}, actions = [], memory = {};
-      let backupPoll, alarm, nudges = 0, badge, elapsed = 0, secondTab = false;
+      let backupPoll, alarm, nudges = 0, badge, elapsed = 0, secondTab = false, disconnectMode;
       let listener, removeTab, loadTab, expireWake, awake = false, losses = options.losses || 0;
       const scope = {
         chrome: {
@@ -338,7 +373,8 @@ try {
             clear: async () => { for (const key in memory) delete memory[key]; },
             remove: async key => { delete memory[key]; },
           }, local: { setAccessLevel: async ({accessLevel}) => assert.equal(accessLevel, 'TRUSTED_CONTEXTS'),
-          get: async () => state, set: async values => Object.assign(state, values) } },
+          get: async () => state, set: async values => Object.assign(state, values),
+          remove: async keys => { for (const key of keys) delete state[key]; } } },
           power: { requestKeepAwake(level) { assert.equal(level, 'system'); awake = true; }, releaseKeepAwake() { awake = false; } },
           tabs: { get: async () => ({ url: page.url() }),
             query: async () => secondTab ? [{ id: 10 }, { id: 12 }] : [{ id: 10 }],
@@ -363,6 +399,18 @@ try {
           assert.equal(request.headers.Authorization, 'Bearer '+code);
           const input = JSON.parse(request.body);
           actions.push(input.action);
+          if (input.action === 'disconnect') {
+            assert.deepEqual(input, { action:'disconnect' });
+            assert.equal((await invoke({type:'disconnect'},popup)).ok,false);
+            await invoke({type:'poll'},whatsapp);
+            if (disconnectMode === 'lost') throw new Error('Lost disconnect response');
+            if (disconnectMode === 'busy') return { ok:true, json:async()=>({accepted:false}) };
+            if (disconnectMode === 'expired') return { ok:false, status:401 };
+          }
+          if (input.action === 'reserve' && options.concurrent) {
+            assert.equal((await invoke({type:'disconnect'},popup)).ok,false);
+            assert.equal(state.token,code);
+          }
           if (input.action === 'claim' && (options.serverPaused || options.idle))
             return { ok: true, json: async () => ({job:null, paused: Boolean(options.serverPaused)}) };
           if (options.revoked && input.action === 'claim') return { ok: false, status: 401 };
@@ -387,7 +435,9 @@ try {
       const checkAlarm = async () => { alarm({ name: 'check-dispatcher' }); await new Promise(resolve => setImmediate(resolve)); };
       assert.equal(memory.alarm.periodInMinutes, 0.5);
       assert.equal((await invoke({ type: 'configure', code }, popup)).ok, true);
-      assert.match((await invoke({ type: 'state' }, popup)).status, /Waiting/);
+      const waiting = await invoke({ type: 'state' }, popup);
+      assert.equal(waiting.status, 'Offline');
+      assert.match(waiting.lastIssue, /Waiting/);
       await checkAlarm();
       assert.equal(nudges, 1);
       assert.equal((await invoke({ type: 'pause', paused: true }, popup)).ok, true);
@@ -403,7 +453,7 @@ try {
         secondTab = true;
         await invoke({ type: 'poll' }, whatsapp);
         assert.equal(badge, '!');
-        assert.match((await invoke({ type: 'state' }, popup)).status, /one dedicated/);
+        assert.match((await invoke({ type: 'state' }, popup)).lastIssue, /one dedicated/);
         secondTab = false;
       }
       await invoke({ type: 'report-only' }, whatsapp);
@@ -417,6 +467,8 @@ try {
         assert.equal(memory.receipt.action, 'sent');
         assert.deepEqual(Object.keys(memory.receipt).sort(), ['action','claimToken','expires','id']);
         assert.match((await invoke({ type: 'state' }, popup)).status, /Updating ECO/);
+        assert.equal((await invoke({ type: 'disconnect' }, popup)).ok, false);
+        assert.equal(memory.receipt.action, 'sent');
         if (options.stale) memory.receipt.expires = Date.now() - 1;
         // A fresh worker shares only extension storage with the interrupted worker.
         runInNewContext(background, { ...scope });
@@ -429,12 +481,43 @@ try {
           assert.equal(result.idle,true);
           backupPoll();
           assert.equal(nudges,2);
-          assert.equal(info.status,'Polling ECO');
+          assert.equal(info.status,'Online');
+          secondTab = true;
+          assert.equal((await invoke({ type:'state' }, popup)).status, 'Offline');
+          secondTab = false;
+          memory.lastPoll -= 16000;
+          assert.equal((await invoke({ type:'state' }, popup)).status, 'Offline');
         } else {
           assert.equal(info.paused,true);
           await invoke({type:'poll'},whatsapp);
           assert.deepEqual(actions,expected);
         }
+        assert.equal((await invoke({type:'disconnect'},whatsapp)).ok,false);
+        if (options.idle) {
+          disconnectMode='busy';
+          assert.equal((await invoke({type:'disconnect'},popup)).ok,false);
+          assert.equal(state.token,code);
+          assert.equal(state.paused,false);
+          assert.equal(awake,true);
+          disconnectMode='lost';
+          assert.equal((await invoke({type:'disconnect'},popup)).ok,false);
+          assert.equal(state.paused,true);
+          assert.equal(awake,false);
+          assert.match((await invoke({type:'state'},popup)).lastIssue,/unconfirmed/);
+          await invoke({type:'poll'},whatsapp);
+          assert.deepEqual(actions.splice(-2),['disconnect','disconnect']);
+          disconnectMode='expired';
+        }
+        const disconnected = await invoke({type:'disconnect'},popup);
+        assert.equal(disconnected.status,'Disconnected');
+        assert.equal(disconnected.connected,false);
+        assert.equal(awake,false);
+        assert.equal(state.token,undefined);
+        assert.equal(badge,'');
+        assert.equal(memory.lastPoll,undefined);
+        await invoke({type:'poll'},whatsapp);
+        await checkAlarm();
+        assert.deepEqual(actions,[...expected,'disconnect']);
         assert.equal(await page.evaluate(() => window.sends),0);
         console.log('PASS dispatcher · ' + label);
         continue;
@@ -445,7 +528,8 @@ try {
         assert.equal(awake, false);
         const rejected = await invoke({ type:'state' }, popup);
         assert.equal(rejected.connected,false);
-        assert.match(rejected.status,/Reconnect/);
+        assert.equal(rejected.status,'Disconnected');
+        assert.match(rejected.lastIssue,/Reconnect/);
         await invoke({ type:'poll' }, whatsapp);
         assert.deepEqual(actions,expected);
         assert.equal(await page.evaluate(() => window.sends), 0);
@@ -458,7 +542,7 @@ try {
       const health = await invoke({ type: 'state' }, popup);
       assert.equal(memory.receipt, undefined);
       assert.doesNotMatch(JSON.stringify([health, memory]), /example-claim|example-job|Test Group|Synthetic report|a{43}/);
-      if (result.sent) assert.equal(health.status, 'Polling ECO');
+      if (result.sent) assert.equal(health.status, 'Online');
       if (options.pending) assert.match(health.lastIssue, /No tick/);
       if (extra.unconfirmed) assert.match(health.lastIssue, /unconfirmed/);
       memory.lastPoll -= 25000;

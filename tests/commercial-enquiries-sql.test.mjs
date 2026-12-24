@@ -938,6 +938,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     await assert.rejects(stage(1,false,0),/check constraint/);
     await stage(1,true);assert.equal((await op('claim')).job,null);
     await stage(2);
+    assert.equal((await op('disconnect')).accepted,false);
     const trade=await mutate(1,payload({action:'confirm'}));
     const real=(await op('claim')).job;assert.equal(real.id,trade.item.id);
     assert.equal((await op('reserve',real)).accepted,true);await op('sent',real);
@@ -945,6 +946,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     const checks=race.map(r=>r.job).filter(Boolean);assert.equal(checks.length,1);
     const check=checks[0];assert.equal(check.event,'diagnostic');assert.equal(check.ordinal,2);
     assert.equal(check.groupName,'Synthetic TEST Group');
+    assert.equal((await op('disconnect')).accepted,false);
     assert.equal((await op('reserve',{...check,claimToken:randomUUID()})).accepted,false);
     assert.equal((await op('sent',check)).accepted,false);
     assert.equal((await op('reserve',check)).accepted,true);
@@ -964,6 +966,46 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal((await op('sent',interrupted)).accepted,false);
     assert.equal(await query('select count(*) from eco_private.commercial_enquiries'),'1');
     assert.equal(await query('select count(*) from eco_private.whatsapp_deliveries'),'1');
+  });
+  await t.test('disconnect revokes only an idle device, preserves routes and allows a fresh pairing',async()=>{
+    await seed();
+    const key='4'.repeat(64), next='5'.repeat(64);
+    const pair=token=>as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(token)})`);
+    const op=(action,token=key,job)=>query(`set role service_role;select public.eco_whatsapp_dispatch(${lit(token)},${lit(action)},${job?lit(job.id):'null'},${job?lit(job.claimToken):'null'})`).then(JSON.parse);
+    const route=async()=>JSON.parse(await as(0,'select public.eco_whatsapp_route()')).routes[0];
+    await query(`update eco_private.users set is_spc_trader=true where id=${lit(users[0])};
+      insert into eco_private.whatsapp_routes(centre,owner_id,group_name,may_connect,enabled_at) values
+      ('singapore',${lit(users[0])},'Synthetic operator',true,now()),('singapore',${lit(users[1])},'Synthetic group',false,now())`);
+    await pair(key);
+    await op('heartbeat');
+    const routes=()=>query('select jsonb_agg(to_jsonb(r) order by owner_id) from eco_private.whatsapp_routes r');
+    const original=await routes();
+    await assert.rejects(op('disconnect',next),/not connected/);
+    await assert.rejects(as(0,`select public.eco_whatsapp_dispatch(${lit(key)},'disconnect')`),/permission denied/);
+    await mutate(1,payload({action:'confirm'}));
+    assert.equal((await op('disconnect')).accepted,false);
+    const job=(await op('claim')).job;
+    assert.equal((await op('disconnect')).accepted,false);
+    assert.equal((await op('reserve',key,job)).accepted,true);
+    assert.equal((await op('disconnect')).accepted,false);
+    assert.equal((await op('sent',key,job)).accepted,true);
+    await op('pause');
+    assert.equal((await route()).paired,true);
+    assert.equal((await op('disconnect')).accepted,true);
+    const info=await route();
+    assert.equal(info.paired,false);
+    assert.equal(info.paused,false);
+    assert.equal(info.connected,false);
+    assert.equal(await query('select eco_private.dispatch_outage()'),'offline');
+    assert.equal(await routes(),original);
+    assert.equal(await query("select status from eco_private.whatsapp_deliveries"),'sent');
+    assert.equal(await query("select count(*) from eco_private.administration_events where action='whatsapp-dispatcher-disconnected'"),'1');
+    for(const action of ['claim','heartbeat','disconnect'])await assert.rejects(op(action),/not connected/);
+    await pair(next);
+    await op('heartbeat',next);
+    await assert.rejects(op('disconnect'),/not connected/);
+    assert.equal((await route()).connected,true);
+    assert.equal((await op('disconnect',next)).accepted,true);
   });
   await t.test('a slow but live dispatcher keeps its retry and the work behind it, without reviving stale or paused claims',async()=>{
     await seed();

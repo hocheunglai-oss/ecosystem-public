@@ -13,6 +13,7 @@ test("skipping or starting a password change never implies a completed change", 
 });
 
 test("audit wording preserves the distinction between requests, outcomes and retries", () => {
+  assert.equal(describe("whatsapp-dispatcher-disconnected"), "Sample Trader disconnected the WhatsApp dispatcher.");
   assert.match(describe("profile-change-requested"), /requested a change/);
   assert.match(describe("profile-change-declined"), /declined a request/);
   assert.match(describe("profile-change-approved"), /approved a change/);

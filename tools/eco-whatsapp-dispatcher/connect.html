@@ -4,24 +4,55 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ECO WhatsApp Dispatcher</title>
 <style>
-:root { color-scheme: light dark; font: 14px system-ui, sans-serif }
-body { box-sizing: border-box; width: 300px; max-width: 100%; margin: 0; padding: 16px; color: CanvasText; background: Canvas }
-h1 { font-size: 15px; margin: 0 0 16px }
-label { display: grid; gap: 6px; font-size: 13px; font-weight: 600 }
-input, button { box-sizing: border-box; min-width: 0; width: 100%; font: 14px system-ui, sans-serif; min-height: 36px;
-  border: 1px solid GrayText; border-radius: 8px; padding: 6px 10px; margin-bottom: 8px }
+:root {
+  color-scheme: light dark; font: 14px "DM Sans", system-ui, sans-serif;
+  --ui-surface: light-dark(#fafafa,#1c1c1e); --ui-field: light-dark(#fdfdfd,#18181a);
+  --ui-ink: light-dark(#202020,#f5f5f7); --ui-muted: light-dark(#5d5d5d,#aeaeb2);
+  --ui-line: light-dark(#d7d7d7,#3a3a3c); --ui-success: light-dark(#286047,#a5e6bd);
+  --ui-danger: light-dark(#a42f3b,#ffb4c0); --ui-danger-surface: light-dark(#fff0f1,#361e24);
+  --ui-danger-border: light-dark(#c47981,#b47d8d);
+}
+body { box-sizing: border-box; width: 320px; max-width: 100%; margin: 0; padding: 16px;
+  color: var(--ui-ink); background: var(--ui-surface) }
+h1 { font-size: 15px; margin: 0 }
+[role=status] { margin: 8px 0 14px; font-size: 13px; line-height: 1.5 }
+#status { font-weight: 700; color: var(--ui-muted) }
+#status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 7px 1px 0;
+  border-radius: 50%; background: currentColor }
+#status[data-online] { color: var(--ui-success) }
+#issue, p { margin: 6px 0 0; font-size: 13px; line-height: 1.5 }
+#issue { white-space: pre-line; overflow-wrap: anywhere }
+#issue:empty { display: none }
+#actions:not([hidden]), #confirm:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+p { grid-column: 1/-1; margin: 0 0 4px }
+details { border-top: 1px solid var(--ui-line); padding-top: 12px }
+#actions:not([hidden]) ~ details { margin-top: 14px }
+summary { font-size: 13px; font-weight: 600; cursor: pointer; color: var(--ui-muted) }
+input, button { box-sizing: border-box; min-width: 0; width: 100%; font: inherit; min-height: 36px;
+  color: inherit; background: var(--ui-field); border: 1px solid var(--ui-line); border-radius: 8px; padding: 6px 10px }
+input { min-height: 40px; margin: 8px 0 }
 button { font-weight: 600; border-radius: 20px; cursor: pointer }
-form button { background: CanvasText; color: Canvas }
+form button, #pause { background: var(--ui-ink); color: var(--ui-surface); border-color: transparent }
+#remove { color: var(--ui-danger); background: var(--ui-danger-surface); border-color: var(--ui-danger-border) }
 button:disabled { opacity: .55; cursor: wait }
-[role=status] { white-space: pre-line; font-size: 13px; line-height: 1.5; margin: 6px 0 0 }
-[role=status]:empty { display: none }
 </style>
 <h1>ECO WHATSAPP DISPATCHER</h1>
-<form>
-  <label>CONNECTION CODE<input type="password" required autocomplete="off" spellcheck="false"></label>
-  <button>CONNECT</button>
-</form>
-<button id="pause" type="button" hidden>PAUSE</button>
-<p role="status"></p>
+<div role="status" aria-atomic="true"><div id="status"></div><div id="issue"></div></div>
+<div id="actions" hidden>
+  <button id="pause" type="button">PAUSE</button>
+  <button id="disconnect" type="button">DISCONNECT</button>
+</div>
+<div id="confirm" hidden>
+  <p id="warning">YOU WILL NEED A NEW CODE TO RECONNECT.</p>
+  <button id="cancel" type="button">CANCEL</button>
+  <button id="remove" type="button" aria-describedby="warning">DISCONNECT</button>
+</div>
+<details hidden>
+  <summary>CONNECTION CODE</summary>
+  <form>
+    <input type="password" aria-label="CONNECTION CODE" required autocomplete="off" spellcheck="false">
+    <button>CONNECT</button>
+  </form>
+</details>
 <script src="connect.js"></script>
 </html>

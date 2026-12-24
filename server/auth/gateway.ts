@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { createServerClient, parseCookieHeader, serializeCookieHeader } from '@supabase/ssr';
 import { createClient, isAuthSessionMissingError } from '@supabase/supabase-js';
-import type { AccessOffice, AccessUser, UserAccessUpdate, UserAccessCreate, UserPasswordReset, UserAccessDelete, PhoneChangeRequest, ProfileChangeInput, PhoneChangeInput, PhoneChangeReview } from '../../shared/access.ts';
+import type { SetupRoster, AccessOffice, AccessUser, UserAccessUpdate, UserAccessCreate, UserPasswordReset, UserAccessDelete, PhoneChangeRequest, ProfileChangeInput, PhoneChangeInput, PhoneChangeReview } from '../../shared/access.ts';
 import type { FixtureHistoryPage, FixtureHistoryQuery } from '../../shared/fixtureHistory.ts';
 import type { PortFixtureQuery, PortFixtureReports } from '../../shared/portFixtureReports.ts';
 import type { AuthConfig } from './config.ts';
@@ -19,6 +19,8 @@ export interface AuthGateway {
   signOut(): Promise<void>;
   listFixtureHistory(query: FixtureHistoryQuery): Promise<FixtureHistoryPage>;
   readPortFixtures(query: PortFixtureQuery): Promise<PortFixtureReports[PortFixtureQuery['view']]>;
+  confirmSetup(revision: number, groups: string[]): Promise<{confirmed: boolean}>;
+  setupRoster(start?: string[]): Promise<SetupRoster>;
   listUsers(): Promise<{ users: AccessUser[]; offices: AccessOffice[] }>;
   updateUser(input: UserAccessUpdate): Promise<AccessUser>;
   createUser(actor: AccessUser, input: UserAccessCreate): Promise<AccessUser>;
@@ -244,6 +246,8 @@ export function createAuthGateway(request: Request, config: AuthConfig): AuthGat
     },
     listFixtureHistory: query => rpc('eco_list_fixture_register', { p_query: query }),
     readPortFixtures: query => rpc('eco_read_port_fixtures', { p_mode: query.view, p_port_id: query.portId, p_search: query.search, p_page: query.page }),
+    confirmSetup: (revision, groups) => rpc('eco_confirm_account_setup', { p_revision: revision, p_groups: groups }),
+    setupRoster: start => rpc('eco_account_setup_roster', { p_start: start ?? null }),
     listUsers: () => rpc('eco_list_users'),
     listPhoneRequests: () => rpc('eco_list_profile_requests'),
     requestProfileChange: input => rpc('eco_request_profile_change', {p_id:input.requestId,p_field:input.field,p_value:input.value}),

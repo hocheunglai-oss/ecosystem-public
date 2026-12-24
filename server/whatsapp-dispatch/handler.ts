@@ -23,7 +23,7 @@ function outgoingText(job: Delivery | DispatchCheck): string {
   if (job.event === 'diagnostic') {
     if (!uuid.test(job.id) || !/\bTEST\b/i.test(job.groupName) ||
         !Number.isInteger(job.ordinal) || job.ordinal < 1 || job.ordinal > 5) throw new ApiError(422, 'Invalid dispatcher check.');
-    return `ECO DISPATCHER TEST ${job.ordinal} · ${job.id.slice(0, 8).toUpperCase()}\nNO ACTION REQUIRED.`;
+    return `TEST NO ACTION REQUIRED\nECO DISPATCHER ${job.ordinal} · ${job.id.slice(0, 8).toUpperCase()}`;
   }
   // Limit the device to the reviewed operational fields. The private source,
   // buyer and free-form notes stay private, including when the format is edited.

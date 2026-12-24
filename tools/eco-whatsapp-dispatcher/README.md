@@ -18,6 +18,8 @@ Version 1.2.1 reports Pause to ECO immediately. A lost connection is detected af
 
 Version 1.2.2 checks a healthy idle queue every two seconds and backs off to five seconds on failure. A rejected connection code stops polling. Only one dispatcher can be paired for Singapore. To move it, choose **REPLACE DISPATCHER** in ECO and confirm **REPLACE CODE**. Copy the new code into the intended Chrome profile only. To resume the current dispatcher, use **RESUME** there.
 
-Update the same folder while the queue is idle. Reload **ECO WhatsApp Dispatcher** in Chrome Extensions, then refresh the WhatsApp Web tab. Check version **1.2.2** and **POLLING ECO** in the existing profile. Keep the connection code private.
+Update the same folder while the queue is idle. Reload **ECO WhatsApp Dispatcher** in Chrome Extensions, then refresh the WhatsApp Web tab. Check version **1.3.0** and **POLLING ECO** in the existing profile. Keep the connection code private.
 
-The extension uses Chrome's debugger permission for the checked search and send controls in WhatsApp Web. It connects only to live ECO and keeps the local credential in extension-only storage. An asleep device, closed tab or logged-out WhatsApp Web session delays dispatch. Compare held deliveries with WhatsApp before authorizing any manual send. Keep the legacy dispatcher in place through the pilot.
+Version 1.3.0 uses the isolated WhatsApp Web content script to search, check the selected group and click Send once. Chrome's debugger permission is no longer needed. A worker reminder backs up the normal two-second poll. A fresh result from an active job keeps the queue online even after a slow search. The only automatic delivery retry remains a confirmed failure before staging.
+
+The extension connects only to live ECO and keeps the local credential in extension-only storage. An asleep device, closed tab or logged-out WhatsApp Web session delays dispatch. Compare held deliveries with WhatsApp before authorizing any manual send. Keep the legacy dispatcher in place through the pilot.

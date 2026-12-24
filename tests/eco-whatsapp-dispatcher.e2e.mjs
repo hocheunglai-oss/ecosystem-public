@@ -5,6 +5,8 @@ import { chromium } from '@playwright/test';
 
 const directory = new URL('../tools/eco-whatsapp-dispatcher/', import.meta.url);
 const [background, whatsappPage] = await Promise.all(['background.js', 'whatsapp-page.js'].map(name => readFile(new URL(name, directory), 'utf8')));
+const manifest = JSON.parse(await readFile(new URL('manifest.json',directory),'utf8'));
+assert.ok(!manifest.permissions.includes('debugger'));
 const group = 'Test Group';
 const text = 'Synthetic report\nECO-00000001';
 const code = 'a'.repeat(43);
@@ -14,13 +16,14 @@ const job = { id: 'example-job', claimToken: 'example-claim', groupName: group, 
 const bundle = Array.from({length:7},(_,i) => 'TEST VESSEL ' + i + ' (9876543) / SG ' + (10+i) + ' JAN / VLSFO 100 MT').join('\n\n');
 
 const shorter = '*AMENDED*\nTEST MERIDIAN (9876543) / SG 20 - 27 NOV / VLSFO 490 MT';
-function fakeWhatsApp({ duplicate, draft, pending, prior, plain, priorPending, slow, changeSearch, retyped, reply, delayedDuplicate, latePending }) {
+function fakeWhatsApp({ inputSearch, covered, duplicate, draft, pending, prior, plain, priorPending, slow, changeSearch, retyped, reply, delayedDuplicate, latePending }) {
   return `<!doctype html><meta charset="utf-8"><style>
     #side { float:left; width:300px } #main { margin-left:310px } [role=row] { margin:6px; padding:12px }
     [role=textbox] { min-height:26px; padding:4px; border:1px solid; white-space:pre-wrap }
     #toolbar { display:flex } #composer { flex:auto; } #send { width:55px }
   </style>
-  <div id="side"><div aria-label="Search or start a new chat" contenteditable="true" role="textbox" id="search"></div>
+  <div id="side">${inputSearch ? '<input id="search" role="textbox" aria-label="Search or start a new chat">' :
+    '<div aria-label="Search or start a new chat" contenteditable="true" role="textbox" id="search"></div>'}
     <div id="pane-side"><div role="row" id="exact" hidden><span dir="auto" title="${group}">${group}</span></div>
     ${duplicate ? `<div role="row" class="duplicate" hidden><span title="${group}">${group}</span></div>` : ''}
     <div role="row" hidden><span title="${group} 2">${group} 2</span></div></div></div>
@@ -39,10 +42,12 @@ function fakeWhatsApp({ duplicate, draft, pending, prior, plain, priorPending, s
     }
     const slow=${JSON.stringify(slow || '')};
     search.addEventListener('input',()=>{
-      if(search.innerText.trim() && ${Boolean(changeSearch)}) search.innerText='Another search';
-      const show=()=>{for(const row of document.querySelectorAll('[role=row]'))row.hidden=!search.innerText.trim();};
+      const value=()=> (search.value ?? search.innerText).trim();
+      if(${Boolean(inputSearch)})search.setAttribute('aria-label',value() ? '' : 'Search or start a new chat');
+      if(value() && ${Boolean(changeSearch)}) search.innerText='Another search';
+      const show=()=>{for(const row of document.querySelectorAll('[role=row]'))row.hidden=!value();};
       if(slow==='search') setTimeout(show,490);else show();
-      if(search.innerText.trim() && ${Boolean(delayedDuplicate)})setTimeout(()=>exact.after(exact.cloneNode(true)),55);
+      if(value() && ${Boolean(delayedDuplicate)})setTimeout(()=>exact.after(exact.cloneNode(true)),55);
     });
     exact.addEventListener('click',()=>{
       const open=()=>{box.setAttribute('aria-label','Type a message to group Test Group');box.textContent=${JSON.stringify(draft || '')};};
@@ -55,6 +60,7 @@ function fakeWhatsApp({ duplicate, draft, pending, prior, plain, priorPending, s
     if(slow==='button'){
       send.disabled=true;box.addEventListener('input',()=>setTimeout(()=>{send.disabled=false},180));
     }
+    if(${Boolean(covered)}) send.insertAdjacentHTML('afterend','<div style="position:absolute;top:0;right:0;width:60px;height:70px">Cover</div>');
     window.sends=0;
     send.addEventListener('click',()=>{window.sends++;const row=document.createElement('div');row.className='message-out';row.textContent=box.innerText;
       const receipt=document.createElement('span');receipt.setAttribute('aria-label','${pending ? 'Pending' : 'Sent'}');row.append(receipt);
@@ -241,6 +247,8 @@ try {
     await view.close();
   }
   for (const [label, options, expected, extra] of [
+    ['native search loses its label while filled', { inputSearch: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['covered send button', { covered: true }, ['heartbeat','claim','review'], { sends: 0 }],
     ['exact group and fresh acknowledgement', {}, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['seven enquiries, one group message', { bundle }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['shorter amendment with an earlier two-grade message', { prior: shorter+' / LSMGO 210-260 MT' }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
@@ -280,12 +288,21 @@ try {
     try {
       await context.route(waUrl + '**', route => route.fulfill({ contentType: 'text/html', body: fakeWhatsApp(options) }));
       const page = await context.newPage(); await page.goto(waUrl);
-      const cdp = await context.newCDPSession(page);
+      await page.addScriptTag({ content: whatsappPage });
+      await page.evaluate(() => {
+        window.chrome ??= {};
+        window.chrome.runtime = {
+          id: 'synthetic',
+          onMessage: { addListener: listener => { window.deliver = listener; } },
+          // Hold this page's offer open while the worker runs the claim.
+          sendMessage: () => new Promise(() => {}),
+        };
+      });
+      await page.addScriptTag({ content });
       const state = {}, actions = [], memory = {};
-      let alarm, nudges = 0, badge, elapsed = 0, secondTab = false;
+      let backupPoll, alarm, nudges = 0, badge, elapsed = 0, secondTab = false;
       let listener, removeTab, loadTab, expireWake, awake = false, losses = options.losses || 0;
       const scope = {
-        importScripts: () => {},
         chrome: {
           action: { setBadgeText: async input => { badge = input.text; } },
           alarms: {
@@ -298,15 +315,20 @@ try {
             remove: async key => { delete memory[key]; },
           }, local: { setAccessLevel: async ({accessLevel}) => assert.equal(accessLevel, 'TRUSTED_CONTEXTS'),
           get: async () => state, set: async values => Object.assign(state, values) } },
-          debugger: { attach: async () => {}, detach: async () => {}, sendCommand: (_, method, input) => cdp.send(method, input) },
           power: { requestKeepAwake(level) { assert.equal(level, 'system'); awake = true; }, releaseKeepAwake() { awake = false; } },
           tabs: { get: async () => ({ url: page.url() }),
             query: async () => secondTab ? [{ id: 10 }, { id: 12 }] : [{ id: 10 }],
             sendMessage: async (id, input, opts) => {
-              assert.equal(id, 10); assert.equal(opts.frameId, 0);
-              if (input.type === 'prepare') return { ready: !options.interrupted };
-              if (input.type === 'check-active') return { ready: !options.typing || !actions.includes('reserve') };
-              assert.equal(input.type, 'check-poll'); nudges++;
+              assert.equal(id, 10);
+              if (options.idle && opts.documentId) assert.equal(opts.documentId,'leased-tab');
+              else assert.equal(opts.frameId, 0);
+              if (input.type === 'check-poll') { nudges++; return; }
+              if (input.type === 'prepare' && options.interrupted) await page.keyboard.press('Escape');
+              if (input.type === 'check-active' && options.typing && actions.includes('reserve')) {
+                await page.mouse.click(10, 10);
+              }
+              assert.doesNotMatch(JSON.stringify(input), /example-claim|example-job|a{43}/);
+              return page.evaluate(input => new Promise(resolve => window.deliver(input, { id: 'synthetic' }, resolve)),input);
             },
             onRemoved: { addListener(fn) { removeTab = fn; } },
             onUpdated: { addListener(fn) { loadTab = fn; } } },
@@ -330,12 +352,12 @@ try {
           return { ok: true, json: async () => input.action === 'claim' ? { job: { ...job, message: options.bundle || (options.prior ? shorter : text) } } :
             input.action === 'reserve' ? { accepted: true, sendWindowMs: 10000 } : { accepted: true } };
         },
-        setTimeout: (fn, ms) => { if (ms === 25000) { expireWake = fn; return; } return setTimeout(fn, Math.max(35,ms/12)); },
+        setTimeout: (fn, ms) => { if (options.idle && ms === 2500) { backupPoll = fn; return; } if (ms === 25000) { expireWake = fn; return; } return setTimeout(fn, Math.max(35,ms/12)); },
         clearTimeout, AbortSignal, JSON, URL, performance: { now: () => performance.now() + elapsed },
       };
-      runInNewContext(whatsappPage + '\n' + background, scope);
+      runInNewContext(background, scope);
       const invoke = (input, sender) => new Promise(resolve => listener(input, sender, resolve));
-      const popup = { url: chromeUrl }, whatsapp = { url: waUrl, tab: { id: 10 }, frameId: 0 };
+      const popup = { url: chromeUrl }, whatsapp = { url: waUrl, tab: { id: 10 }, frameId: 0, documentId: options.idle ? 'leased-tab' : undefined };
       assert.equal((await invoke({ type: 'state' }, whatsapp)).ok, false);
       assert.equal((await invoke({ type: 'poll' }, { ...whatsapp, url: 'https://example.test/' })).ok, false);
       const checkAlarm = async () => { alarm({ name: 'check-dispatcher' }); await new Promise(resolve => setImmediate(resolve)); };
@@ -373,7 +395,7 @@ try {
         assert.match((await invoke({ type: 'state' }, popup)).status, /Updating ECO/);
         if (options.stale) memory.receipt.expires = Date.now() - 1;
         // A fresh worker shares only extension storage with the interrupted worker.
-        runInNewContext(whatsappPage + '\n' + background, { ...scope });
+        runInNewContext(background, { ...scope });
         result = await invoke({ type: 'report-only' }, whatsapp);
       }
       assert.deepEqual(actions, expected, JSON.stringify(result));
@@ -381,6 +403,8 @@ try {
         const info = await invoke({ type: 'state' }, popup);
         if (options.idle) {
           assert.equal(result.idle,true);
+          backupPoll();
+          assert.equal(nudges,2);
           assert.equal(info.status,'Polling ECO');
         } else {
           assert.equal(info.paused,true);
@@ -429,7 +453,7 @@ try {
       assert.equal(awake, false);
       assert.equal(await page.evaluate(() => window.sends), extra.sends);
       if (options.bundle) assert.deepEqual((await page.locator('#messages .message-out').textContent()).split(/\n+/), bundle.split(/\n+/));
-      assert.equal((await page.locator('#search').innerText()).trim(), extra.search || '');
+      assert.equal(await page.locator('#search').evaluate(el => (el.value ?? el.innerText).trim()), extra.search || '');
       if (extra.draft) assert.equal(await page.locator('#composer').innerText(), extra.draft);
       console.log('PASS dispatcher · ' + label);
     } finally {

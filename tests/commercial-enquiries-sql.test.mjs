@@ -965,6 +965,49 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal(await query('select count(*) from eco_private.commercial_enquiries'),'1');
     assert.equal(await query('select count(*) from eco_private.whatsapp_deliveries'),'1');
   });
+  await t.test('a slow but live dispatcher keeps its retry and the work behind it, without reviving stale or paused claims',async()=>{
+    await seed();
+    const key='d'.repeat(64);
+    const op=(action,job)=>query(`set role service_role;select public.eco_whatsapp_dispatch(${lit(key)},${lit(action)},${job?lit(job.id):'null'},${job?lit(job.claimToken):'null'})`).then(JSON.parse);
+    const slow=()=>query("update eco_private.whatsapp_dispatchers set last_seen_at=now()-interval '20 seconds'");
+    const confirm=async vessel=>(await mutate(1,payload({action:'confirm',reviewed:{...payload().reviewed,vessel}}))).item;
+    await query(`update eco_private.users set is_spc_trader=true where id=${lit(users[0])};
+      insert into eco_private.whatsapp_routes(centre,owner_id,group_name,may_connect,enabled_at) values
+      ('singapore',${lit(users[0])},'Synthetic operator',true,now()),('singapore',${lit(users[1])},'Synthetic group',false,now())`);
+    await as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(key)})`);
+    await op('heartbeat');
+    const first=await confirm('SYNTHETIC ONE');
+    const job=(await op('claim')).job;
+    await slow();
+    assert.equal((await op('failed-before-send',job)).accepted,true);
+    assert.equal((await op('claim')).job,null); // Five-second backoff still applies.
+    assert.equal((await get(1,{id:first.id})).item.queue.delivery,'queued');
+    await query("update eco_private.whatsapp_deliveries set updated_at=now()-interval '6 seconds' where status='queued'");
+    const retry=(await op('claim')).job;
+    assert.equal(retry.id,first.id);
+    assert.notEqual(retry.claimToken,job.claimToken);
+    assert.equal((await op('reserve',retry)).accepted,true);
+    await slow();
+    const second=await confirm('SYNTHETIC TWO');
+    assert.equal((await op('sent',retry)).accepted,true);
+    const next=(await op('claim')).job;
+    assert.equal(next.id,second.id);
+    await slow();
+    const third=await confirm('SYNTHETIC THREE');
+    assert.equal((await op('review',next)).accepted,true);
+    const last=(await op('claim')).job;
+    assert.equal(last.id,third.id);
+    assert.equal(await query('select count(*) from eco_private.dispatch_alerts'),'0');
+    await op('pause');
+    assert.equal((await op('reserve',last)).accepted,false);
+    assert.equal((await op('review',last)).accepted,true);
+    assert.equal(await query('select eco_private.dispatch_outage()'),'paused');
+    await op('heartbeat');
+    await slow();
+    assert.equal((await op('sent',retry)).accepted,true);
+    assert.equal((await op('review',job)).accepted,false);
+    assert.equal(await query('select eco_private.dispatch_outage()'),'offline');
+  });
   await t.test('offline dispatch fails safely, a failed retry can be reported once, and a cancelled match is reissued',async()=>{
     await seed();
     const list=i=>call(i,'eco_list_enquiry_inbox',{dataMode:'live'});

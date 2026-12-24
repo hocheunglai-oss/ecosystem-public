@@ -2,17 +2,24 @@
   const page = whatsappPage();
   const idleMs = 15000;
   let timer, busy = false, dispatching = false;
+  let editing = false, pressed = false;
   let observed, unchangedSince, offered, lastActivity = -Infinity;
 
   function activity(event) {
-    // Dispatcher generates pointer and input events, never keystrokes or paste.
-    if (!event.isTrusted || (dispatching && ['pointerdown', 'input'].includes(event.type))) return;
+    // Only our synchronous native edits generate trusted input. Even a pointer
+    // press during a delivery belongs to the operator and cancels the offer.
+    if (!event.isTrusted || (editing && event.type === 'input')) return;
     dispatching = false;
     lastActivity = performance.now();
     observed = offered = undefined;
   }
   for (const type of ['keydown', 'pointerdown', 'wheel', 'input', 'paste', 'compositionstart']) {
     window.addEventListener(type, activity, true);
+  }
+
+  function edit(action) {
+    editing = true;
+    try { return action(); } finally { editing = false; }
   }
 
   function inspect() {
@@ -60,10 +67,33 @@
       respond({ ready: busy && dispatching && navigator.onLine });
     } else if (input.type === 'prepare') {
       if (!busy || dispatching || !offered || !navigator.onLine) return respond({ ready: false });
+      pressed = false;
       dispatching = true;
-      const ready = page.prepareScreen(offered) && dispatching;
+      const ready = edit(() => page.prepareScreen(offered)) && dispatching;
+      dispatching = ready;
       observed = offered = undefined;
       respond({ ready });
+    } else if (input.type === 'delivery') {
+      if (!busy || !dispatching || !navigator.onLine) return respond({ ready: false });
+      const { step, args } = input;
+      let result;
+      switch (step) {
+        case 'startSearch': case 'clearSearch': case 'stage': case 'clearOwnDraft':
+          if (pressed) return respond({ ready: false });
+          result = edit(() => page[step](...args));
+          break;
+        case 'openGroup': case 'groupOpen': case 'matchingDraft': case 'matchingOutgoing':
+        case 'focusEmptyComposer': case 'acknowledged':
+          result = page[step](...args);
+          break;
+        case 'submission':
+          if (pressed) return respond({ ready: false });
+          if (args.length === 3) pressed = true;
+          result = page.submission(...args);
+          break;
+        default: return respond({ ready: false });
+      }
+      respond({ ready: dispatching, result });
     }
   });
   void poll();

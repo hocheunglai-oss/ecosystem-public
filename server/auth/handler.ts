@@ -94,7 +94,9 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
       return response({ user: refreshed });
     }
     if (path === '/api/access/password' && request.method === 'POST') {
-      const currentPassword = password(body.currentPassword), newPassword = password(body.newPassword, true);
+      const setup = user.setup?.started && !user.setup.passwordChanged && !user.isAdmin;
+      const currentPassword = setup ? null : password(body.currentPassword);
+      const newPassword = password(body.newPassword, true);
       if (currentPassword === newPassword) throw new ApiError(400, 'Choose a different password.');
       await gateway.consumeLoginAttempt(user.email);
       await gateway.changePassword(user, currentPassword, newPassword);
@@ -115,11 +117,12 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
       return response({ request: await gateway.requestPhoneChange(phoneChange(body)) });
     }
     if (path === '/api/access/confirm-setup' && request.method === 'POST') {
-      const { revision, groups } = body;
-      if (Object.keys(body).length !== 2 || typeof revision !== 'number' || !Number.isSafeInteger(revision)
+      const { revision, groups, pending = [] } = body;
+      if (Object.keys(body).some(key => !['revision','groups','pending'].includes(key))
+        || !Array.isArray(pending) || pending.length > 5 || typeof revision !== 'number' || !Number.isSafeInteger(revision)
         || !Array.isArray(groups) || groups.length > 2 || groups.some(g => typeof g !== 'string' || g.length > 512))
         throw new ApiError(400, 'Invalid details.');
-      return response(await gateway.confirmSetup(revision, groups));
+      return response(await gateway.confirmSetup(revision, groups, pending.map(id => requestUuid(id)).sort()));
     }
     if (!user.isAdmin) throw new ApiError(403, 'Access denied.');
     if (path === '/api/access/setup-roster') {

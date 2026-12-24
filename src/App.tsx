@@ -592,13 +592,16 @@ function AuthenticatedWorkspace() {
   const { user } = useAccess();
   // Discard cached private data whenever account or permission scope changes.
   const viewKey = user ? [user.id, user.isAdmin, user.isManager, user.isSpcTrader, user.officeId].join(':') : 'signed-out';
+  if (user?.setup) return <PhoneChangeRequestsProvider key={viewKey}>
+    <Suspense fallback={null}><AccountSetupPrompt /></Suspense>
+  </PhoneChangeRequestsProvider>;
   return (
     <DemoProvider key={namespace} user={user}>
       <IntelligenceProvider>
       <PhoneChangeRequestsProvider key={viewKey}>
       <InboxProvider>
         <Workspace />
-        {(user?.setup || user?.passwordChangeSuggested) && <Suspense fallback={null}>
+        {user?.passwordChangeSuggested && <Suspense fallback={null}>
           <AccountSetupPrompt key={user.id} />
         </Suspense>}
       </InboxProvider>

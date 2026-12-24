@@ -8,7 +8,7 @@ type TestWorkspace = { dataMode: WorkspaceDataMode; namespace: string; policy: T
 const Context = createContext<TestWorkspace | null>(null);
 export function TestWorkspaceProvider({ children }: { children: ReactNode }) {
   const { user: realUser } = useAccess();
-  const eligible = canUseTestWorkspace(realUser);
+  const eligible = canUseTestWorkspace(realUser) && !realUser.setup;
   const ownerId = eligible ? realUser.id : null;
   const [verified, setVerified] = useState<{ ownerId: string; policy: TestWorkspacePolicy } | null>(null);
   const [selection, setSelection] = useState<{ ownerId: string; generation: string; dataMode: WorkspaceDataMode } | null>(null);

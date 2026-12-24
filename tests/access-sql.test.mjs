@@ -36,7 +36,7 @@ test('access SQL against isolated native PostgreSQL', async t => {
     assert.equal(await query("select current_setting('listen_addresses')"), '');
     await query(`create role anon;create role authenticated;create role service_role bypassrls;
       create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,encrypted_password text,raw_app_meta_data jsonb not null default '{}');
-      create table auth.sessions(id uuid primary key,user_id uuid references auth.users(id),not_after timestamptz);
+      create table auth.sessions(id uuid primary key,user_id uuid references auth.users(id),not_after timestamptz,created_at timestamptz default now());
       create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
       create function auth.uid() returns uuid language sql stable as $$ select (auth.jwt()->>'sub')::uuid $$;
       grant usage on schema auth to authenticated,service_role;grant execute on function auth.uid(),auth.jwt() to authenticated,service_role;`);
@@ -542,7 +542,7 @@ test('access SQL against isolated native PostgreSQL', async t => {
       } finally {await query('drop trigger fixture_phone_audit_failure on eco_private.access_audit;drop function eco_private.fixture_phone_audit_failure()');}
       assert.equal(JSON.parse(await as(0,phoneReview())).status,'approved');
     });
-    await t.test('account setup is opt-in, identity bound, reset aware and independent of a trading group',async()=>{
+    await t.test('account setup is roster-bound, identity bound, reset aware and independent of a trading group',async()=>{
       await seed();
       const self="select public.eco_current_user()";
       const roster="select public.eco_account_setup_roster()";
@@ -554,18 +554,28 @@ test('access SQL against isolated native PostgreSQL', async t => {
       await assert.rejects(as(2,start(2)));
       await assert.rejects(as(2,'select * from eco_private.account_setup'));
       await assert.rejects(as(0,start(1)),/Roster changed/);
+      const beginSetup = "select public.eco_begin_setup_password('"+ids[2]+"','"+sessions[2]+"')";
+      await assert.rejects(service(beginSetup), /Sign in again/);
       await as(0,start(2));
+      await assert.rejects(service(beginSetup), /Sign in again/);
+      await query("update auth.sessions set created_at=now() where id='"+sessions[2]+"'");
+      await assert.rejects(as(2,beginSetup), /permission denied/);
+      await query("begin;set local role service_role;"+beginSetup+";rollback");
       assert.equal(JSON.parse(await as(2,self)).setup.passwordChanged,false);
       await as(2,"select public.eco_dismiss_password_prompt()");
       await assert.rejects(as(2,confirm),/Setup changed/);
       const event=action=>query("insert into eco_private.access_audit(actor_id,target_id,action) values('"+ids[2]+"','"+ids[2]+"','"+action+"')");
       await event('change-password');
       assert.equal(JSON.parse(await as(2,self)).setup.passwordChanged,true);
+      await assert.rejects(service(beginSetup), /Sign in again/);
       await assert.rejects(as(2,"select public.eco_confirm_account_setup(99,'[]')"),/Setup changed/);
       await assert.rejects(as(2,"select public.eco_confirm_account_setup(1,'[\"stale\"]')"),/Setup changed/);
       await as(2,"select public.eco_request_profile_change(gen_random_uuid(),'Name','Changed name')");
       await assert.rejects(as(2,confirm),/Setup changed/);
       assert.equal(JSON.parse(await as(0,roster)).items[0].state.pending,true);
+      const requests=await query("select array_agg(id order by id) from eco_private.profile_requests where user_id='"+ids[2]+"' and status='pending'");
+      await as(2,confirm.slice(0,-1)+",'"+requests+"'::uuid[])");
+      assert.equal(JSON.parse(await as(2,self)).setup,undefined);
       await query("update eco_private.profile_requests set status='declined',reviewed_at=now(),reviewed_by='"+ids[0]+"' where user_id='"+ids[2]+"'");
       await as(2,confirm);
       assert.equal(JSON.parse(await as(2,self)).setup,undefined);

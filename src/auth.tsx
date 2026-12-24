@@ -26,7 +26,7 @@ export async function accessRequest<T>(path: string, body?: unknown, signal?: Ab
 }
 type Access = { user: AccessUser | null; loading: boolean; error: string; refresh(): Promise<void>;
   signIn(email: string, password: string): Promise<void>; activate(tokenHash: string, password: string, type: 'invite' | 'recovery'): Promise<void>;
-  changePassword(currentPassword: string, newPassword: string): Promise<void>; dismissPasswordPrompt(): Promise<void>;
+  changePassword(currentPassword: string | undefined, newPassword: string): Promise<void>; dismissPasswordPrompt(): Promise<void>;
   signOut(): Promise<void> };
 const Context = createContext<Access | null>(null);
 export function AccessProvider({ children }: { children: ReactNode }) {

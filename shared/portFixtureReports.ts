@@ -1,5 +1,6 @@
 export interface PortFixtureQuery {
-  view: 'prices' | 'ranking' | 'statistics';
+  view: keyof PortFixtureReports;
+  supplierId?: string;
   portId: string;
   search: string;
   page: number;
@@ -38,6 +39,8 @@ export interface SpcStatistics {
 }
 
 export interface PortFixtureReports {
+  supplierCounts: Record<string, number>;
+  supplier: { id: string; date: string; vessel: string; lines: Pick<PortFixturePrices['items'][number], 'grade' | 'quantity' | 'price' | 'recordedPrice'>[] }[];
   prices: PortFixturePrices;
   ranking: PortFixtureRanking;
   statistics: SpcStatistics;

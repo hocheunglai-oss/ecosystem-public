@@ -51,7 +51,7 @@ export default function SupplierWorkspace({ onOpen, context, singapore = false, 
   const focusId = useRef('');
   const items = rows.data?.items ?? [];
   const picOptions = useSupplierPicOptions(spcView && !selected);
-  const fixtureCounts = useSupplierFixtureCounts(items);
+  const fixtureCounts = useSupplierFixtureCounts(spcView && !selected && items.length > 0, items);
   const pages = Math.max(1, Math.ceil((rows.data?.total ?? 0) / limit));
   useEffect(() => {
     setSelected(context?.supplierId ? { id: context.supplierId, tab: context.supplierTab ?? 'information' } : null);

@@ -4,14 +4,14 @@ import { useAccess } from '../auth';
 import { useTestWorkspace } from '../TestWorkspace';
 
 export function usePortFixtureReport<View extends keyof PortFixtureReports>(
-  view: View, portId: string | undefined, enabled: boolean, search = '', page = 0,
+  view: View, portId: string | undefined, enabled: boolean, search = '', page = 0, supplierId?: string,
 ) {
   const { user: realUser } = useAccess();
   const { dataMode, namespace } = useTestWorkspace();
   const [retry, setRetry] = useState(0);
   const id = realUser?.id;
   const canRead = Boolean(enabled && portId && id && dataMode === 'live');
-  const query = new URLSearchParams({ view, portId: portId ?? '', ...(view === 'prices' && { search, page: String(page) }) });
+  const query = new URLSearchParams({ view, portId: portId ?? '', ...(supplierId && { supplierId }), ...(view === 'prices' && { search, page: String(page) }) });
   const url = '/api/access/port-fixtures?' + query.toString();
   const key = canRead ? JSON.stringify([url, id, namespace, retry]) : '';
   const [result, setResult] = useState<{ key: string; data?: PortFixtureReports[View]; error?: true }>();

@@ -23,12 +23,10 @@ import SupplierKeyInfo from './SupplierKeyInfo';
 import { profileTabsApi, useProfileTabs } from './lib/profileTabsApi';
 import { ProfileTabs, ManageProfileTabs, ProfileTabContent } from './ProfileTabs';
 
-// Legacy BDN links open Key Info; BDN no longer owns a separate tab.
+// Keep existing profile shortcuts working after consolidating the operational sections.
 export type SupplierTab = 'information' | 'bdn' | 'contacts' | 'barges' | 'sources';
 const defaultTabs: ProfileTab[] = [
   { id: 'builtin:information', title: 'Supplier information', visibility: 'shared', builtin: 'information' },
-  { id: 'builtin:contacts', title: 'Contacts', visibility: 'shared', builtin: 'contacts' },
-  { id: 'builtin:barges', title: 'Barge fleet', visibility: 'shared', builtin: 'barges' },
   { id: 'builtin:sources', title: 'Documents and Links', visibility: 'shared', builtin: 'sources' },
 ];
 function displayTab(tab: ProfileTab) {
@@ -37,7 +35,7 @@ function displayTab(tab: ProfileTab) {
 const infoFields: [keyof SupplierInfo, string][] = [['paymentTerms', 'Payment terms'], ['qualityClaimBar', 'Quality claim bar'], ['supplierTrader', 'Supplier trader'], ['availableGrade', 'Available grades'], ['foBdn', 'FO BDN'], ['goBdn', 'GO BDN']];
 const copyDraft = (item: SupplierRecord) => ({ id: item.id, revision: item.revision, legalName: item.legalName, shortName: item.shortName, isClosed: Boolean(item.isClosed), background: item.background || supplierBackground(item).map(fact => fact.value).join(' '), info: { ...item.info }, contacts: item.contacts.map(value => ({ ...value })), barges: item.barges.map(value => ({ ...value })) });
 type Draft = Omit<SupplierUpdate, 'requestId'>;
-const initialKey = (tab: SupplierTab) => `builtin:${tab === 'bdn' ? 'information' : tab}`;
+const initialKey = (tab: SupplierTab) => `builtin:${tab === 'sources' ? tab : 'information'}`;
 const sameTabs = (left: readonly ProfileTab[], right: readonly ProfileTab[]) => {
   const fields = (tabs: readonly ProfileTab[]) => tabs.map(({ id, title, visibility, builtin, content }) => ({ id, title, visibility, builtin: builtin ?? '', content: content ?? '' }));
   return JSON.stringify(fields(left)) === JSON.stringify(fields(right));
@@ -55,6 +53,20 @@ export default function SharedSupplierProfile(props: SharedSupplierProfileProps)
 function SupplierProfileContent({ id, initialTab = 'information', onBack, backLabel = 'Supplier results', onOpenDirectory }: SharedSupplierProfileProps) {
   const { user: realUser } = useAccess();
   const { dataMode, developerMode } = useTestWorkspace();
+  // A regular shared tab uses the existing editor and is persisted on the first shared save.
+  const [remarksId] = useState(() => crypto.randomUUID());
+  function supplierTabs(scope?: ProfileTabCollection['shared']) {
+    // A managed layout already saved since consolidation may have renamed or removed defaults.
+    const legacy = scope?.tabs.some(t => t.builtin === 'contacts' || t.builtin === 'barges');
+    if (scope?.revision && !legacy) return scope.tabs.map(displayTab);
+    const tabs = scope?.revision ? scope.tabs.filter(t => t.builtin !== 'contacts' && t.builtin !== 'barges').map(displayTab) : [...defaultTabs];
+    if (!tabs.some(t => t.builtin === 'information')) tabs.unshift(defaultTabs[0]);
+    if (!tabs.some(t => !t.builtin && /^trader['’]?s remarks$/i.test(t.title.trim()))) {
+      tabs.splice(tabs.findIndex(t => t.builtin === 'information') + 1, 0,
+        { id: remarksId, title: "Trader's remarks", visibility: 'shared', content: '' });
+    }
+    return tabs;
+  }
   const [query, setQuery] = useState('');
   const [item, setItem] = useState<SupplierRecord | null>(null), [tab, setTab] = useState(initialKey(initialTab));
   const [draft, setDraft] = useState<Draft | null>(null), [loading, setLoading] = useState(true), [saving, setSaving] = useState(false);
@@ -75,6 +87,14 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
     void supplierReportsApi.list(item.id, controller.signal).then(result => { if (!controller.signal.aborted) setReports(result.items); }).catch(failure => { if (!controller.signal.aborted) setReportError(failure.message); });
     return () => controller.abort();
   }, [item?.id, reportGeneration]);
+  const sectionLink = useRef<HTMLElement>(null);
+  const openedSection = useRef<SupplierTab | null>(null);
+  useEffect(() => {
+    if (!loading && sectionLink.current && openedSection.current !== initialTab) {
+      sectionLink.current.scrollIntoView({ block: 'nearest' });
+      openedSection.current = initialTab;
+    }
+  }, [initialTab, loading]);
   const canPrivate = Boolean(realUser?.isActive && dataMode === 'live');
   useEffect(() => { setTab(initialKey(initialTab)); }, [initialTab]);
   // initialEditing applies only to the newly selected editor instance.
@@ -149,9 +169,9 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
     for (const visibility of ['private', 'shared'] as const) {
       if (visibility === 'shared' ? !canEdit : !canPrivate) continue;
       const base: ProfileTabCollection = managerProgress.current;
-      const previous = visibility === 'shared' && base.shared.revision === 0 ? defaultTabs : base[visibility].tabs;
+      const previous = visibility === 'shared' ? supplierTabs(base.shared) : base.private.tabs;
       const next = tabs.filter(entry => entry.visibility === visibility);
-      if (sameTabs(previous.map(displayTab), next)) continue;
+      if (sameTabs(previous, next)) continue;
       try {
         const result = await saveTabs(visibility, next, base);
         managerProgress.current = { ...base, [visibility]: result[visibility] };
@@ -165,7 +185,7 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
     setTab(tabs.find(entry => entry.id === tab)?.id ?? tabs[0]?.id ?? defaultTabs[0].id);
   }
   function updateInfo(key: keyof SupplierInfo, value: string) { setDraft(current => current ? { ...current, info: { ...current.info, [key]: value } } : null); }
-  const sharedTabs = tabData.data?.shared.revision ? tabData.data.shared.tabs.map(displayTab) : defaultTabs;
+  const sharedTabs = supplierTabs(tabData.data?.shared);
   const visibleTabs = [...sharedTabs, ...(canPrivate ? tabData.data?.private.tabs ?? [] : [])];
   const active = visibleTabs.find(entry => entry.id === tab) ?? visibleTabs[0];
   const value = draft ?? item, contacts = value && item ? supplierContacts({ contacts: value.contacts, sources: item.sources }) : [];
@@ -183,9 +203,9 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
     if (matchesKnowledgeSearch(query, entry.title)) return true;
     switch (entry.builtin) {
       case 'information': return matchesKnowledgeSearch(query, 'Key info', supplierName(item), summary, infospectrumSummary?.text,
-        ...infoFields.flatMap(([key, label]) => [label, item.info[key]]));
-      case 'contacts': return contacts.some(contact => matchesKnowledgeSearch(query, contact.name, contact.phone, contact.role));
-      case 'barges': return item.barges.some(barge => matchesKnowledgeSearch(query, barge.name, barge.imo, barge.grade, barge.capacity));
+        'Contacts', 'Barge fleet', ...infoFields.flatMap(([key, label]) => [label, item.info[key]]))
+        || contacts.some(contact => matchesKnowledgeSearch(query, contact.name, contact.phone, contact.role))
+        || item.barges.some(barge => matchesKnowledgeSearch(query, barge.name, barge.imo, barge.grade, barge.capacity));
       case 'sources': return sources.some(source => matchesKnowledgeSearch(query, source.title, supplierSourceUrl(source.url)))
         || references.some(link => matchesKnowledgeSearch(query, link.name, link.href));
       default: return decodeProfileTabContent(entry.content, entry.title).some(block => knowledgeBlockMatches(block, query));
@@ -215,7 +235,7 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
           {canEdit && !draft && <button className="button danger" disabled={saving} onClick={() => void removeSupplier()}>REMOVE SUPPLIER</button>}
         </ProfileSettings>}
       </header>
-      <ProfileTabs tabs={visibleTabs.map(entry => ({ ...entry, title: entry.builtin === 'contacts' ? `${entry.title} (${contacts.length})` : entry.builtin === 'barges' ? `${entry.title} (${value.barges.length})` : entry.title }))} activeId={searching ? '' : active?.id ?? ''} idPrefix={tabId} label="Supplier sections" onSelect={selectTab} onManage={canPrivate && tabData.data ? openManager : undefined} />
+      <ProfileTabs tabs={visibleTabs} activeId={searching ? '' : active?.id ?? ''} idPrefix={tabId} label="Supplier sections" onSelect={selectTab} onManage={canPrivate && tabData.data ? openManager : undefined} />
       {tabData.error && <div className="shared-supplier-message" role="alert">{tabData.error}<button className="button secondary" onClick={tabData.refresh}>Retry</button></div>}
       <div className="shared-supplier-profile-form">
         <div className="shared-supplier-profile-content" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={active ? `${tabId}-${active.id}` : undefined}>
@@ -238,23 +258,27 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
             {infospectrumSummary && <section className="shared-supplier-section supplier-summary-section"><header><h3>INFOSPECTRUM SUMMARY</h3></header><p className="shared-supplier-background"><TextWithLinks compact text={infospectrumSummary.text} /></p><footer>{sourceLabel(infospectrumSummary.source.id)}{reports.filter(report => report.sourceId === infospectrumSummary.source.id).map(report => <ReportDownload key={report.id} report={report} />)}</footer></section>}
             {(draft || item.background || (!infospectrumSummary && background.length > 0)) && <section className="shared-supplier-section supplier-summary-section"><header><h3>Company background</h3></header>{draft ? <div className="shared-supplier-edit-grid"><label className="shared-supplier-wide">Company background<textarea rows={6} maxLength={8000} value={draft.background ?? ''} disabled={saving} onChange={event => setDraft(current => current ? { ...current, background: event.target.value } : null)} /></label></div> : item.background ? <p className="shared-supplier-background"><TextWithLinks compact text={item.background} /></p> : <div className="shared-supplier-background"><p><TextWithLinks compact text={summary} /></p>{[...new Set(background.map(fact => fact.sourceId))].map(sourceId => <div key={sourceId}>{sourceLabel(sourceId)}{reports.filter(report => report.sourceId === sourceId).map(report => <ReportDownload key={report.id} report={report} />)}</div>)}</div>}</section>}
           </div>}
-          {active?.builtin === 'contacts' && <section className="shared-supplier-section"><header><h3>Contacts</h3>{draft && <button type="button" className="button secondary" disabled={saving || value.contacts.length >= 100} onClick={() => setDraft(current => current ? { ...current, contacts: [...current.contacts, { id: crypto.randomUUID(), role: 'sales', name: '', phone: '', email: '', sourceId: '' }] } : null)}><Plus size={14} />Add contact</button>}</header>
+          {active?.builtin === 'information' && <section ref={initialTab === 'contacts' ? sectionLink : undefined} className="shared-supplier-section"><header><h3>Contacts ({contacts.length})</h3>{draft && <button type="button" className="button secondary" disabled={saving || value.contacts.length >= 100} onClick={() => setDraft(current => current ? { ...current, contacts: [...current.contacts, { id: crypto.randomUUID(), role: 'sales', name: '', phone: '', email: '', sourceId: '' }] } : null)}><Plus size={14} />Add contact</button>}</header>
             {contacts.length ? <div className="shared-supplier-contact-groups">{(['sales', 'ops', 'general'] as const).filter(role => contacts.some(contact => contact.role === role)).map(role => <section key={role}><h4>{role === 'sales' ? 'Sales' : role === 'ops' ? 'Operation' : 'Contacts'}</h4><table><thead><tr><th>Name</th><th>Phone</th>{draft && <th>Role</th>}{draft && <th><span className="profile-tabs-sr">Actions</span></th>}</tr></thead><tbody>{contacts.filter(contact => contact.role === role).map(contact => <tr key={contact.id}>{(['name', 'phone'] as const).map(key => <td key={key}>{draft ? <input aria-label={`Contact ${contacts.findIndex(entry => entry.id === contact.id) + 1} ${key}`} value={contact[key]} maxLength={200} disabled={saving} onChange={event => setDraft(current => current ? { ...current, contacts: current.contacts.map(entry => entry.id === contact.id ? { ...entry, [key]: event.target.value } : entry) } : null)} /> : contact[key] || '—'}</td>)}{draft && <><td><select aria-label={`Contact ${contacts.findIndex(entry => entry.id === contact.id) + 1} role`} value={contact.role} disabled={saving} onChange={event => setDraft(current => current ? { ...current, contacts: current.contacts.map(entry => entry.id === contact.id ? { ...entry, role: event.target.value as typeof entry.role } : entry) } : null)}><option value="sales">Sales</option><option value="ops">Operation</option>{role === 'general' && <option value="general">Contacts</option>}</select></td><td><button type="button" className="icon-button" aria-label={`Remove contact ${contact.name || contact.id}`} disabled={saving} onClick={() => setDraft(current => current ? { ...current, contacts: current.contacts.filter(entry => entry.id !== contact.id) } : null)}><Trash2 size={14} /></button></td></>}</tr>)}</tbody></table></section>)}</div> : <p className="shared-supplier-empty">No contacts recorded.</p>}
           </section>}
-          {active?.builtin === 'barges' && <section className="shared-supplier-section"><header><h3>Barge fleet</h3>{draft && <button type="button" className="button secondary" disabled={saving || value.barges.length >= 200} onClick={() => setDraft(current => current ? { ...current, barges: [...current.barges, { id: crypto.randomUUID(), name: '', imo: '', grade: '', capacity: '', sourceId: '' }] } : null)}><Plus size={14} />Add barge</button>}</header>{value.barges.length ? <div className="shared-supplier-records">{value.barges.map((barge, index) => <article className="shared-supplier-record" key={barge.id}>{draft ? <><div className="shared-supplier-edit-grid">{(['name', 'imo', 'grade', 'capacity'] as const).map(key => <label key={key}>{key}<input aria-label={`Barge ${index + 1} ${key}`} required={key === 'name'} value={barge[key]} maxLength={200} disabled={saving} onChange={event => setDraft(current => current ? { ...current, barges: current.barges.map(entry => entry.id === barge.id ? { ...entry, [key]: event.target.value } : entry) } : null)} /></label>)}</div><button type="button" className="button danger" aria-label={`Remove barge ${index + 1}`} disabled={saving} onClick={() => setDraft(current => current ? { ...current, barges: current.barges.filter(entry => entry.id !== barge.id) } : null)}><Trash2 size={14} />Remove</button></> : <><header><strong>{barge.name || '—'}</strong></header><dl><div><dt>IMO</dt><dd>{barge.imo || '—'}</dd></div><div><dt>Grade</dt><dd>{barge.grade || '—'}</dd></div><div><dt>Capacity</dt><dd>{barge.capacity || '—'}</dd></div></dl></>}</article>)}</div> : <p className="shared-supplier-empty">No barges recorded.</p>}</section>}
+          {active?.builtin === 'information' && <section ref={initialTab === 'barges' ? sectionLink : undefined} className="shared-supplier-section"><header><h3>Barge fleet ({value.barges.length})</h3>{draft && <button type="button" className="button secondary" disabled={saving || value.barges.length >= 200} onClick={() => setDraft(current => current ? { ...current, barges: [...current.barges, { id: crypto.randomUUID(), name: '', imo: '', grade: '', capacity: '', sourceId: '' }] } : null)}><Plus size={14} />Add barge</button>}</header>{value.barges.length ? <div className="shared-supplier-records">{value.barges.map((barge, index) => <article className="shared-supplier-record" key={barge.id}>{draft ? <><div className="shared-supplier-edit-grid">{(['name', 'imo', 'grade', 'capacity'] as const).map(key => <label key={key}>{key}<input aria-label={`Barge ${index + 1} ${key}`} required={key === 'name'} value={barge[key]} maxLength={200} disabled={saving} onChange={event => setDraft(current => current ? { ...current, barges: current.barges.map(entry => entry.id === barge.id ? { ...entry, [key]: event.target.value } : entry) } : null)} /></label>)}</div><button type="button" className="button danger" aria-label={`Remove barge ${index + 1}`} disabled={saving} onClick={() => setDraft(current => current ? { ...current, barges: current.barges.filter(entry => entry.id !== barge.id) } : null)}><Trash2 size={14} />Remove</button></> : <><header><strong>{barge.name || '—'}</strong></header><dl><div><dt>IMO</dt><dd>{barge.imo || '—'}</dd></div><div><dt>Grade</dt><dd>{barge.grade || '—'}</dd></div><div><dt>Capacity</dt><dd>{barge.capacity || '—'}</dd></div></dl></>}</article>)}</div> : <p className="shared-supplier-empty">No barges recorded.</p>}</section>}
           {active?.builtin === 'sources' && <section className="shared-supplier-section"><header><h3>{active.title}</h3></header><ReferenceList links={references} />
             <PortDocuments catalogView scopes={[{ target }]} showEmpty={!sources.length && !references.length && !reportError} />
             {reportError && <div role="alert" className="shared-supplier-message">{reportError}<button type="button" className="button secondary" onClick={() => setReportGeneration(value => value + 1)}>Retry</button></div>}{sources.map(source => <Source key={source.id} source={source} reports={reports.filter(report => report.sourceId === source.id)} />)}</section>}
-          {active && !active.builtin && tabData.data && <ProfileTabContent key={`${active.id}-${generation}-${tabEditorGeneration}`} tab={active} onDirtyChange={setTabDirty} canEdit={active.visibility === 'private' ? canPrivate : canEdit} editorTabs={visibleTabs} editorTabId={active.id} initialEditing={inlineEditorTab === active.id} onSelectEditorTab={selectEditorTab} onManageTabs={canPrivate && tabData.data ? prepareManager : undefined} onSave={async content => { try { await saveTabs(active.visibility, tabData.data![active.visibility].tabs.map(entry => entry.id === active.id ? { ...entry, content } : entry), tabData.data!); } catch (failure) { if ((failure as { status?: number }).status === 409) { setError((failure as Error).message); setConflict(true); } throw failure; } }} />}
+          {active && !active.builtin && tabData.data && <ProfileTabContent key={`${active.id}-${generation}-${tabEditorGeneration}`} tab={active} onDirtyChange={setTabDirty} canEdit={active.visibility === 'private' ? canPrivate : canEdit} editorTabs={visibleTabs} editorTabId={active.id} initialEditing={inlineEditorTab === active.id} onSelectEditorTab={selectEditorTab} onManageTabs={canPrivate && tabData.data ? prepareManager : undefined} onSave={async content => { try { await saveTabs(active.visibility, (active.visibility === 'shared' ? sharedTabs : tabData.data!.private.tabs).map(entry => entry.id === active.id ? { ...entry, content } : entry), tabData.data!); } catch (failure) { if ((failure as { status?: number }).status === 409) { setError((failure as Error).message); setConflict(true); } throw failure; } }} />}
           </>}
         </div>
         {draft && <form className="shared-supplier-save" onSubmit={save}><button type="button" className="button secondary" disabled={saving} onClick={() => leave(() => { setDraft(null); attempt.current = null; setError(''); })}>Cancel</button><KnowledgeUpdateButton type="submit" disabled={saving || !canEdit || !dirty}>{saving ? 'SAVING…' : 'SAVE'}</KnowledgeUpdateButton></form>}
       </div>
-      {manager && <ManageProfileTabs tabs={[...manager.base.private.tabs, ...(manager.base.shared.revision === 0 ? defaultTabs : manager.base.shared.tabs.map(displayTab))]} defaults={defaultTabs} canManageShared={canEdit} canManagePrivate={canPrivate} createTab={entry => ({ id: entry.builtin ? `builtin:${entry.builtin}` : entry.id, title: entry.title, visibility: entry.visibility, ...(entry.builtin ? { builtin: entry.builtin as ProfileTab['builtin'] } : { content: '' }) })} onSave={saveManagedTabs} onClose={() => { setManager(null); managerProgress.current = null; }} onReload={reload} />}
+      {manager && <ManageProfileTabs tabs={[...manager.base.private.tabs, ...supplierTabs(manager.base.shared)]} defaults={defaultTabs} canManageShared={canEdit} canManagePrivate={canPrivate} createTab={entry => ({ id: entry.builtin ? `builtin:${entry.builtin}` : entry.id, title: entry.title, visibility: entry.visibility, ...(entry.builtin ? { builtin: entry.builtin as ProfileTab['builtin'] } : { content: '' }) })} onSave={saveManagedTabs} onClose={() => { setManager(null); managerProgress.current = null; }} onReload={reload} />}
     </>}
   </div>;
 }
 function Source({ source, reports }: { source: SupplierSource; reports: SupplierReport[] }) {
+  if (source.type === 'user') return <article className="shared-supplier-source">
+    <h4>Updated by {source.title}</h4>
+    <dl><div><dt>Updated</dt><dd>{supplierDate(source.retrievedAt || source.documentDate)}</dd></div></dl>
+  </article>;
   const url = supplierSourceUrl(source.url);
   return <article className="shared-supplier-source"><h4>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{source.title}<ArrowUpRight size={14} /></a> : source.title}</h4><dl><div><dt>Source</dt><dd>{source.type}</dd></div>{source.documentDate && <div><dt>Document date</dt><dd>{supplierDate(source.documentDate)}</dd></div>}{source.retrievedAt && <div><dt>Retrieved</dt><dd>{supplierDate(source.retrievedAt)}</dd></div>}{source.reference && <div><dt>Reference</dt><dd>{source.reference}</dd></div>}</dl>{reports.map(report => <ReportDownload key={report.id} report={report} />)}</article>;
 }

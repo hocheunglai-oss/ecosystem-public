@@ -1,4 +1,4 @@
-.supplier-overview { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); }
+.supplier-overview { display:grid; gap:12px; margin-bottom:12px; grid-template-columns:minmax(0,1fr); }
 .supplier-overview > .shared-supplier-section { min-width:0; margin-bottom:0; }
 .supplier-overview .supplier-key-info { grid-auto-rows:minmax(min-content,1fr); flex:1; }
 .supplier-overview .supplier-key-section { display:flex; flex-direction:column; }

@@ -248,7 +248,9 @@ export function createAuthGateway(request: Request, config: AuthConfig): AuthGat
       if (error) throw new ApiError(503, 'Sign-out could not be confirmed. Try again.');
     },
     listFixtureHistory: query => rpc('eco_list_fixture_register', { p_query: query }),
-    readPortFixtures: query => rpc('eco_read_port_fixtures', { p_mode: query.view, p_port_id: query.portId, p_search: query.search, p_page: query.page }),
+    readPortFixtures: query => query.view === 'supplier' || query.view === 'supplierCounts'
+      ? rpc('eco_supplier_fixtures', { p_port_id: query.portId, p_supplier_id: query.supplierId ?? null })
+      : rpc('eco_read_port_fixtures', { p_mode: query.view, p_port_id: query.portId, p_search: query.search, p_page: query.page }),
     confirmSetup: (revision, groups, pending) => rpc('eco_confirm_account_setup', { p_revision: revision, p_groups: groups, p_pending: pending }),
     setupRoster: start => rpc('eco_account_setup_roster', { p_start: start ?? null }),
     listUsers: () => rpc('eco_list_users'),

@@ -9,12 +9,14 @@ export function portFixtureQuery(url: URL): PortFixtureQuery {
   const search = searchParams.get('search')?.trim() ?? '';
   const page = searchParams.get('page') ?? '0';
   const keys = [...searchParams.keys()];
-  const validView = view === 'prices' || view === 'ranking' || view === 'statistics';
+  const supplierId = searchParams.get('supplierId') ?? '';
+  const validView = view === 'supplierCounts' || view === 'supplier' || view === 'prices' || view === 'ranking' || view === 'statistics';
   if (!validView || !supplierPortById(portId)
+    || (view === 'supplier' && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(supplierId))
     || (view === 'statistics' && portId !== 'port-singapore')
-    || keys.some(key => !(view === 'prices' ? ['view', 'portId', 'search', 'page'] : ['view', 'portId']).includes(key))
+    || keys.some(key => !(view === 'prices' ? ['view', 'portId', 'search', 'page'] : view === 'supplier' ? ['view', 'portId', 'supplierId'] : ['view', 'portId']).includes(key))
     || new Set(keys).size !== keys.length || search.length > 160 || /[\u0000-\u001f\u007f]/.test(search) || !/^\d{1,4}$/.test(page)) {
     throw new ApiError(400, 'Invalid fixture report filters.');
   }
-  return { view, portId, search, page: Number(page) };
+  return { view, portId, search, page: Number(page), ...(view === 'supplier' && { supplierId }) };
 }

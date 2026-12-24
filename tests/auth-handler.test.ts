@@ -468,6 +468,13 @@ test('port reports enforce the active session and use bounded, non-cacheable req
   const live = { 'x-eco-data-mode': 'live' };
   const price = 'port-fixtures?view=prices&portId=port-singapore&search=+VESSEL+&page=2';
   const stats = 'port-fixtures?view=statistics&portId=port-singapore';
+  const supplier = 'port-fixtures?view=supplier&portId=port-singapore';
+  const linked = supplier + '&supplierId=90000000-0000-4000-8000-000000000001';
+  assert.equal((await handleAuth(request(linked, undefined, live), config, fixture(user).gateway)).status, 200);
+  assert.equal((await handleAuth(request(linked, undefined, live), config, fixture(null).gateway)).status, 401);
+  for (const invalid of [supplier, supplier + '&supplierId=Name', linked + '&supplierId=other', linked.replace('supplier&','supplierCounts&')]) {
+    assert.equal((await handleAuth(request(invalid, undefined, live), config, fixture(user).gateway)).status, 400);
+  }
   const admin = fixture({ ...user, isAdmin: true });
   const ordinary = fixture(user);
   const read = await handleAuth(request(price, undefined, live), config, ordinary.gateway);

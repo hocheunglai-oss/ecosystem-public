@@ -3,6 +3,7 @@ import { ArrowUpRight } from 'lucide-react';
 import type { SupplierRecord, SupplierSummary } from '../shared/suppliers';
 import type { SupplierTab } from './SharedSupplierProfile';
 import { useAccess } from './auth';
+import { usePortFixtureReport } from './lib/portFixtureReports';
 import { useDemo } from './store';
 import { Modal } from './ui';
 import SupplierFixtures from './SupplierFixtures';
@@ -23,11 +24,12 @@ type Props = {
 
 /** Count the same actor-visible, exact-ID fixture records used by SupplierFixtures.
  * Snapshot totals and name-only matches do not identify accessible transactions. */
-export function useSupplierFixtureCounts(items: readonly Pick<SupplierSummary, 'id'>[]): Map<string, number> {
+export function useSupplierFixtureCounts(enabled: boolean, items: readonly Pick<SupplierSummary, 'id'>[]): Map<string, number> {
   const { state, actor } = useDemo();
   const { user: realUser } = useAccess();
+  const report = usePortFixtureReport('supplierCounts', 'port-singapore', enabled);
   return useMemo(() => {
-    const counts = new Map(items.map(item => [item.id, 0]));
+    const counts = new Map(items.map(item => [item.id, report.data?.[item.id] ?? 0]));
     if (!realUser?.isActive) return counts;
     for (const row of indexRecords(state, actor)) {
       if (row.outcome.kind !== 'fixture') continue;
@@ -35,7 +37,7 @@ export function useSupplierFixtureCounts(items: readonly Pick<SupplierSummary, '
       for (const id of suppliers) if (counts.has(id)) counts.set(id, counts.get(id)! + 1);
     }
     return counts;
-  }, [items, state.outcomes, state.enquiries, state.companies, state.ports, actor, realUser?.id, realUser?.isActive]);
+  }, [items, report.data, state.outcomes, state.enquiries, state.companies, state.ports, actor, realUser?.id, realUser?.isActive]);
 }
 
 export default function SupplierQuickView(props: Props) {
@@ -89,7 +91,7 @@ function QuickViewContent({ supplier, view, onClose, onOpenProfile }: Props) {
         <thead><tr><th scope="col">NAME</th><th scope="col">IMO</th><th scope="col">GRADE</th><th scope="col">CAPACITY</th></tr></thead>
         <tbody>{item.barges.map(barge => <tr key={barge.id}><td data-label="NAME">{barge.name || '—'}</td><td data-label="IMO">{barge.imo || '—'}</td><td data-label="GRADE">{barge.grade || '—'}</td><td data-label="CAPACITY">{barge.capacity || '—'}</td></tr>)}</tbody>
       </table> : <p className="supplier-quick-view__empty">NO BARGES RECORDED.</p>)}
-      {view === 'fixtures' && <SupplierFixtures supplierId={supplier.id} open={() => undefined} />}
+      {view === 'fixtures' && <SupplierFixtures supplierId={supplier.id} portId="port-singapore" open={() => undefined} />}
       {onOpenProfile && <footer className="supplier-quick-view__footer"><button type="button" className="button secondary" aria-label="Open profile" onClick={() => onOpenProfile(view === 'fixtures' || view === 'bdn' ? 'information' : view)}>OPEN PROFILE<ArrowUpRight size={14} /></button></footer>}
     </div>
   </Modal>;

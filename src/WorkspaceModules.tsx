@@ -16,7 +16,6 @@ import { BuyerProfileDirectory } from "./BuyerProfile";
 import LostReasonSettings from "./LostReasonSettings";
 import Administration, { FeedbackAdmin, FeedbackWorkspace } from './Administration';
 import ParserReports from './ParserReports';
-import { PasswordSettings } from './PasswordSettings';
 import PrivacyDetails from './PrivacyDetails';
 import { PersonalDetails, Preferences, SpcTools } from './ProfileMenu';
 import { useAccess } from './auth';
@@ -118,6 +117,8 @@ function DevelopmentBrief({ visible, onClose }: { visible: boolean; onClose: () 
   return allowed ? <iframe ref={frame} className="development-brief-frame" title="DEVELOPMENT BRIEF" src="/api/admin/platform-brief?embed=1" loading="lazy" tabIndex={0} /> : null;
 }
 
+const PasswordSettings = lazy(() => import('./PasswordSettings')
+  .catch(() => ({ default: () => <p role="alert">Refresh to load password settings.</p> })));
 const UsersAccess = lazy(() => import('./UsersAccess'));
 
 function SettingsWorkspace({ open, reviewId, onAdminOperationPending }: { reviewId?: string; open: OpenModal; onAdminOperationPending?: (reference: string | null) => void }) {
@@ -153,7 +154,7 @@ function SettingsWorkspace({ open, reviewId, onAdminOperationPending }: { review
       </div>
       {selectedTab === 'personal' && <div className="personal-settings">
         <PersonalDetails dispatcherTarget={dispatcherTarget} />
-        <section className="personal-password" aria-labelledby="password-heading"><h2 id="password-heading">Change password</h2><PasswordSettings /></section>
+        <section className="personal-password" aria-labelledby="password-heading"><h2 id="password-heading">Change password</h2><Suspense fallback={null}><PasswordSettings /></Suspense></section>
         <Preferences />
         <SpcTools setDispatcherTarget={setDispatcherTarget} />
       </div>}

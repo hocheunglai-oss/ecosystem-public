@@ -24,7 +24,8 @@ type ChangeField = typeof fields[number];
 const SpeedBoardSetup = lazy<React.ComponentType>(() => import('./SpeedBoardSetup')
   .catch(() => ({ default: () => 'Refresh ECO to load Speed Board.' })));
 
-export function PersonalDetails({ dispatcherTarget }: { dispatcherTarget: HTMLDivElement | null }) {
+export function PersonalDetails({ dispatcherTarget, setup }: { dispatcherTarget: HTMLDivElement | null;
+  setup?: { groups: string[]; action: React.ReactNode } }) {
   const { user: realUser } = useAccess();
   const { dataMode } = useTestWorkspace();
   const { requests, loading, error: loadError, busy, submitRequest, submitDetail, offices, refresh } = usePhoneChangeRequests();
@@ -93,7 +94,9 @@ export function PersonalDetails({ dispatcherTarget }: { dispatcherTarget: HTMLDi
         {!pending && !field && latest && latest.status !== 'approved' && <p className="personal-phone-status"><strong>{latest.status === 'declined' ? 'Declined' : 'Request superseded'}</strong><span>{latest.requestedPhone}</span></p>}
         {loadError && <div className="personal-phone-error" role="alert"><p>{loadError}</p><button type="button" className="ui-button" disabled={busy} onClick={() => void refresh()}>Refresh</button></div>}
       </dd></div>
-      <WhatsAppRouteDetails key={realUser.id} target={realUser.isSpcTrader ? dispatcherTarget : null} />
+      {setup ? setup.groups.length > 0 && <div><dt>SPC WhatsApp group</dt>
+        {setup.groups.map(group => <dd key={group} data-preserve-case>{group}</dd>)}</div>
+        : <WhatsAppRouteDetails key={realUser.id} target={realUser.isSpcTrader ? dispatcherTarget : null} />}
     </dl>
     {outstanding.filter(request => request.field && request.field !== phoneField).map(request =>
       <p className="personal-phone-status" key={request.id}><strong>{request.field} · Pending</strong>
@@ -123,8 +126,10 @@ export function PersonalDetails({ dispatcherTarget }: { dispatcherTarget: HTMLDi
         <button type="submit" className="ui-button ui-button--primary" disabled={submitting || readOnly || (isPhone && phoneUnavailable)}>{submitting ? 'Submitting…' : 'Submit request'}</button>
       </div>
     </form> : <>
+      <div className="personal-phone-actions">
       <button type="button" className="ui-button" disabled={readOnly || loading}
         onClick={() => edit(fields.find(name => name === phoneField ? !phoneUnavailable : !outstanding.some(r => r.field === name)) ?? null)}>Request change</button>
+      {setup?.action}</div>
     </>}
   </section>;
 }

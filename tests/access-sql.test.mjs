@@ -542,6 +542,45 @@ test('access SQL against isolated native PostgreSQL', async t => {
       } finally {await query('drop trigger fixture_phone_audit_failure on eco_private.access_audit;drop function eco_private.fixture_phone_audit_failure()');}
       assert.equal(JSON.parse(await as(0,phoneReview())).status,'approved');
     });
+    await t.test('account setup is opt-in, identity bound, reset aware and independent of a trading group',async()=>{
+      await seed();
+      const self="select public.eco_current_user()";
+      const roster="select public.eco_account_setup_roster()";
+      const start=i=>"select public.eco_account_setup_roster(array['"+ids[i]+"']::uuid[])";
+      const confirm="select public.eco_confirm_account_setup((public.eco_current_user()->>'revision')::bigint,'[]')";
+      await query("insert into eco_private.account_setup(user_id) select id from eco_private.users where id='"+ids[2]+"'");
+      assert.equal(JSON.parse(await as(2,self)).setup,undefined);
+      await assert.rejects(as(2,roster));
+      await assert.rejects(as(2,start(2)));
+      await assert.rejects(as(2,'select * from eco_private.account_setup'));
+      await assert.rejects(as(0,start(1)),/Roster changed/);
+      await as(0,start(2));
+      assert.equal(JSON.parse(await as(2,self)).setup.passwordChanged,false);
+      await as(2,"select public.eco_dismiss_password_prompt()");
+      await assert.rejects(as(2,confirm),/Setup changed/);
+      const event=action=>query("insert into eco_private.access_audit(actor_id,target_id,action) values('"+ids[2]+"','"+ids[2]+"','"+action+"')");
+      await event('change-password');
+      assert.equal(JSON.parse(await as(2,self)).setup.passwordChanged,true);
+      await assert.rejects(as(2,"select public.eco_confirm_account_setup(99,'[]')"),/Setup changed/);
+      await assert.rejects(as(2,"select public.eco_confirm_account_setup(1,'[\"stale\"]')"),/Setup changed/);
+      await as(2,"select public.eco_request_profile_change(gen_random_uuid(),'Name','Changed name')");
+      await assert.rejects(as(2,confirm),/Setup changed/);
+      assert.equal(JSON.parse(await as(0,roster)).items[0].state.pending,true);
+      await query("update eco_private.profile_requests set status='declined',reviewed_at=now(),reviewed_by='"+ids[0]+"' where user_id='"+ids[2]+"'");
+      await as(2,confirm);
+      assert.equal(JSON.parse(await as(2,self)).setup,undefined);
+      assert.equal(JSON.parse(await as(0,roster)).items[0].state.complete,true);
+      await event('reset-password');
+      assert.equal(JSON.parse(await as(2,self)).setup.passwordChanged,false);
+      await query("insert into eco_private.whatsapp_routes(centre,owner_id,group_name,enabled_at) values('singapore','"+ids[2]+"','Single',now())");
+      assert.deepEqual(JSON.parse(await as(2,self)).setup.groups,['Single']);
+      await event('change-password');
+      assert.equal(JSON.parse(await as(2,self)).setup.complete,false);
+      await assert.rejects(as(2,confirm),/Setup changed/);
+      await as(2,`select public.eco_confirm_account_setup((public.eco_current_user()->>'revision')::bigint,'["Single"]')`);
+      assert.equal(JSON.parse(await as(2,self)).setup,undefined);
+    });
+
     await t.test('login throttle remains bounded across concurrent function instances', async () => {
       await seed();
       const results=await Promise.all(Array.from({length:12},()=>query(`set role service_role;select public.eco_consume_login_attempt('${'a'.repeat(64)}')`)));

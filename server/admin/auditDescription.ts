@@ -44,6 +44,7 @@ const actions: Record<string, string> = {
   "activate-whatsapp-intake": "enabled incoming WhatsApp enquiries",
   "whatsapp-test-route-configured": "set up a test destination for WhatsApp enquiries",
   "whatsapp-dispatcher-connected": "connected the WhatsApp dispatcher",
+  "whatsapp-dispatcher-disconnected": "disconnected the WhatsApp dispatcher",
   "feedback-created": "submitted feedback",
   "feedback-triaged": "reviewed feedback",
   "feedback-deleted": "deleted feedback",

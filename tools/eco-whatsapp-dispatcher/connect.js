@@ -1,41 +1,84 @@
 const form = document.querySelector('form');
 const code = document.querySelector('input');
+const pairing = document.querySelector('details');
+const actions = document.querySelector('#actions');
 const pause = document.querySelector('#pause');
-const status = document.querySelector('[role="status"]');
-let paused = false, revision = 0;
+const disconnect = document.querySelector('#disconnect');
+const confirmation = document.querySelector('#confirm');
+const cancel = document.querySelector('#cancel');
+const status = document.querySelector('#status');
+const issue = document.querySelector('#issue');
+let connected, paused = false, revision = 0;
+
+function showConfirmation(show) {
+  actions.hidden = !connected || show;
+  confirmation.hidden = !show;
+  pairing.hidden = show;
+}
+
+function render(result) {
+  if (connected !== result.connected) {
+    connected = result.connected;
+    pairing.open = !connected;
+    showConfirmation(false);
+  }
+  paused = Boolean(result.paused);
+  pause.textContent = paused ? 'RESUME' : 'PAUSE';
+  status.textContent = (result.status || (paused ? 'Paused' : 'Disconnected')).toUpperCase();
+  status.toggleAttribute('data-online', result.status === 'Online');
+  issue.textContent = (result.lastIssue || '').toUpperCase();
+}
 
 async function apply(command) {
   const current = ++revision;
+  const change = command.type !== 'state';
+  const controls = document.querySelectorAll('button, input');
+  if (change) for (const control of controls) control.disabled = true;
   try {
     const result = await chrome.runtime.sendMessage(command);
     if (current !== revision) return;
     if (!result?.ok) throw new Error(result?.message || 'ECO CONNECTION UNAVAILABLE.');
-    if (result.connected && command.type === 'configure') code.value = '';
-    pause.hidden = !result.connected;
-    paused = Boolean(result.paused);
-    pause.textContent = paused ? 'RESUME' : 'PAUSE';
-    status.textContent = result.connected ?
-      (paused ? 'PAUSED' : [result.status, result.lastIssue].filter(Boolean).join('\n').toUpperCase()) : (result.status || '').toUpperCase();
+    if (command.type === 'disconnect' && result.connected) throw new Error('RELOAD DISPATCHER AND WHATSAPP WEB.');
+    render(result);
+    if (command.type === 'configure' || command.type === 'disconnect') {
+      code.value = '';
+      pairing.open = !connected;
+      showConfirmation(false);
+    }
   } catch (error) {
     if (current !== revision) return;
-    if (command.type === 'pause') await apply({ type: 'state' });
-    if (current === revision || current + 1 === revision) status.textContent = error.message.toUpperCase();
+    const state = change ? await chrome.runtime.sendMessage({ type: 'state' }).catch(() => null) : null;
+    if (current !== revision) return;
+    if (change) showConfirmation(false);
+    if (state?.ok) render(state);
+    else {
+      status.removeAttribute('data-online');
+      status.textContent = 'OFFLINE';
+    }
+    const message = error.message.toUpperCase();
+    if (!state?.ok || !issue.textContent.includes(message)) {
+      issue.textContent = [message, state?.lastIssue].filter(Boolean).join('\n').toUpperCase();
+    }
+  } finally {
+    if (change) for (const control of controls) control.disabled = false;
   }
 }
 
-form.addEventListener('submit', async event => {
+form.addEventListener('submit', event => {
   event.preventDefault();
-  const button = form.querySelector('button');
-  button.disabled = true;
-  try { await apply({ type: 'configure', code: code.value.trim() }); }
-  finally { button.disabled = false; }
+  void apply({ type: 'configure', code: code.value.trim() });
 });
-pause.addEventListener('click', async () => {
-  pause.disabled = true;
-  try { await apply({ type: 'pause', paused: !paused }); }
-  finally { pause.disabled = false; }
+pause.addEventListener('click', () => void apply({ type: 'pause', paused: !paused }));
+disconnect.addEventListener('click', () => {
+  showConfirmation(true);
+  cancel.focus();
 });
+cancel.addEventListener('click', () => {
+  showConfirmation(false);
+  disconnect.focus();
+});
+document.querySelector('#remove').addEventListener('click', () => void apply({ type: 'disconnect' }));
 void apply({ type: 'state' });
 setInterval(() => {
-  if (!pause.disabled && !pause.hidden && !code.value && !paused && !form.querySelector('button').disabled) void apply({ type: 'state' });
+  if (!pause.disabled && confirmation.hidden && !code.value) void apply({ type: 'state' });
 }, 3000);

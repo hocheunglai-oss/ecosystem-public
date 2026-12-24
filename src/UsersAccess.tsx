@@ -1,3 +1,4 @@
+import { SetupRosterButton } from './SetupRosterButton';
 import { Fragment, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { normalizeAccessPhone, roleLabel, type AccessOffice, type AccessUser, type PhoneChangeRequest } from '../shared/access';
 import { accessRequest, useAccess } from './auth';
@@ -260,6 +261,7 @@ export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: 
       <label className="sr-only" htmlFor="access-user-search">Search users</label>
       <input id="access-user-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search users" disabled={locked} />
       <button type="button" className="button secondary" disabled={locked || !search} onClick={() => setSearch('')}>Clear</button>
+      <SetupRosterButton disabled={locked || loading} />
       <button className="lime-control" disabled={locked || loading || !offices.length} onClick={() => {
         setCreating(true); setSelected(null); setDraft(newDraft(officeId)); setResetting(false); setDeleting(false); setConflict(false); setError(''); setNotice(''); clearCredentials();
       }}>Add user</button>

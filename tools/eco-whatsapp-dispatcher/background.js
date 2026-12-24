@@ -3,7 +3,7 @@ const whatsAppOrigin = 'https://web.whatsapp.com';
 const local = chrome.storage.local;
 const securedStorage = local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 const session = chrome.storage.session;
-let active = false; // The entire paired centre shares one queue, even across tabs.
+let active = false, changing = false, delivering = false; // The entire paired centre shares one queue, even across tabs.
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -228,7 +228,7 @@ async function processQueue(tabId, documentId, reportOnly) {
   let action = 'failed-before-send', lastIssue = '';
   try {
     await checkConnection(token);
-    await session.set({ lastPoll: Date.now(), connectionIssue: '' });
+    await session.set({ lastPoll: Date.now(), lastTab: tabId, connectionIssue: '' });
     renewWake(tabId);
     if (!job) {
       setWarning(Boolean(previousIssue));
@@ -240,6 +240,7 @@ async function processQueue(tabId, documentId, reportOnly) {
       }, 2500);
       return { idle: true };
     }
+    delivering = true;
     await send(tabId, documentId, token, job, () => { action = 'review'; });
     action = 'sent';
   } catch (error) {
@@ -255,7 +256,7 @@ async function processQueue(tabId, documentId, reportOnly) {
 const alarmName = 'check-dispatcher';
 const stale = last => !last || Date.now() - last >= 15000 || Date.now() < last;
 async function checkPolling() {
-  if (active) return;
+  if (active || changing) return;
   const { token, paused } = await credential();
   if (!token || paused) return;
   const { lastPoll } = await session.get('lastPoll');
@@ -264,7 +265,7 @@ async function checkPolling() {
   // Only ask an existing content script to check readiness. No navigation,
   // activation, direct claims, or selection between multiple sessions.
   const tabs = await chrome.tabs.query({ url: whatsAppOrigin + '/*' });
-  if (tabs.length === 1 && !active) {
+  if (tabs.length === 1 && !active && !changing) {
     await chrome.tabs.sendMessage(tabs[0].id, { type: 'check-poll' }, { frameId: 0 }).catch(() => {});
   }
 }
@@ -278,21 +279,55 @@ if (chrome.alarms) {
   }).catch(() => {}); // Normal polling works independently.
 }
 
-async function popup(input) {
+async function disconnect() {
+  // Let an idle queue check finish. Never interrupt a delivery or discard a
+  // pending receipt, even if the service worker has just restarted.
+  if (active && !delivering) await waitFor([50, 100, 200, 300], () => !active || delivering);
+  const { receipt } = await session.get('receipt');
+  if (active || (receipt && receipt.expires > Date.now())) {
+    throw new DispatcherError('Delivery in progress. Try again shortly.');
+  }
+  const { token } = await credential();
+  if (token) {
+    let result;
+    try {
+      result = await request('disconnect', token, undefined, 6000);
+    } catch {
+      // A 401 has already removed an expired or replaced code. If the result
+      // was lost, stop locally and keep the code only so revocation can retry.
+      if ((await credential()).token) {
+        const message = 'Disconnect unconfirmed. Retry disconnect.';
+        await local.set({ paused: true });
+        releaseWake();
+        setWarning(true);
+        await session.remove('lastPoll');
+        await session.set({ connectionIssue: message });
+        throw new DispatcherError(message);
+      }
+    }
+    if (result?.accepted !== true && (await credential()).token) {
+      throw new DispatcherError('Queue busy. Try again shortly.');
+    }
+  }
+  releaseWake();
+  await local.remove(['token', 'paused']);
+  await session.clear();
+  setWarning(false);
+}
+
+async function control(input) {
+  if (input.type === 'disconnect') return disconnect();
   if (input.type === 'configure') {
     if (!tokenFormat.test(input.code ?? '')) throw new DispatcherError('Check the connection code.');
-    if (active) throw new DispatcherError('Dispatcher busy. Try again shortly.');
-    active = true;
-    try {
-      await securedStorage;
-      await request('heartbeat', input.code);
-      await session.clear();
-      setWarning(false);
-      await local.set({ token: input.code, paused: false });
-    } finally { active = false; }
+    const { receipt } = await session.get('receipt');
+    if (active || (receipt && receipt.expires > Date.now())) throw new DispatcherError('Dispatcher busy. Try again shortly.');
+    await securedStorage;
+    await request('heartbeat', input.code);
+    await session.clear();
+    setWarning(false);
+    await local.set({ token: input.code, paused: false });
   }
   if (input.type === 'pause') {
-    await securedStorage;
     const { token } = await credential();
     if (!token) throw new DispatcherError('Reconnect to ECO.');
     // Stop locally even when the network is down. Resume only after ECO confirms.
@@ -311,13 +346,26 @@ async function popup(input) {
       });
     }
   }
+}
+
+async function popup(input) {
+  if (input.type !== 'state') {
+    if (changing) throw new DispatcherError('Dispatcher busy. Try again shortly.');
+    changing = true;
+    try { await control(input); } finally { changing = false; }
+  }
   const { token, paused } = await credential();
-  if (!token) return { connected: false, status: (await session.get('connectionIssue')).connectionIssue };
-  if (paused) return { connected: true, paused };
-  const { lastPoll, lastIssue, connectionIssue, receipt } = await session.get(['lastPoll','lastIssue','connectionIssue','receipt']);
-  const status = receipt ? 'Updating ECO. Check before resending.' : active ? 'Checking delivery' :
-    connectionIssue || (stale(lastPoll) ? 'Waiting for WhatsApp Web. Check the tab and search box.' : 'Polling ECO');
-  return { connected: true, status, lastIssue };
+  const { lastPoll, lastTab, lastIssue, connectionIssue, receipt } = await session.get(['lastPoll','lastTab','lastIssue','connectionIssue','receipt']);
+  if (!token) return { connected: false, status: 'Disconnected', lastIssue: connectionIssue };
+  const issues = [connectionIssue, lastIssue].filter(Boolean).join('\n');
+  if (paused) return { connected: true, paused, status: 'Paused', lastIssue: issues };
+  if (receipt) return { connected: true, status: 'Updating ECO. Check before resending.', lastIssue };
+  if (delivering) return { connected: true, status: 'Checking delivery' };
+  if (connectionIssue) return { connected: true, status: 'Offline', lastIssue: issues };
+  if (stale(lastPoll)) return { connected: true, status: 'Offline', lastIssue: lastIssue || 'Waiting for WhatsApp Web. Check the tab and search box.' };
+  try { await checkTab(lastTab); }
+  catch { return { connected: true, status: 'Offline', lastIssue: lastIssue || 'Keep one dedicated WhatsApp Web tab open.' }; }
+  return { connected: true, status: 'Online', lastIssue };
 }
 
 chrome.runtime.onMessage.addListener((input, sender, respond) => {
@@ -326,7 +374,7 @@ chrome.runtime.onMessage.addListener((input, sender, respond) => {
     const id = sender.tab?.id;
     if (!['poll', 'report-only'].includes(input.type) || !Number.isInteger(id) || !sender.url || new URL(sender.url).origin !== whatsAppOrigin ||
         sender.frameId !== 0) throw new Error('Invalid dispatcher request.');
-    if (active) return {};
+    if (active || changing) return {};
     active = true;
     try {
       return await processQueue(id, sender.documentId, input.type === 'report-only');
@@ -335,7 +383,7 @@ chrome.runtime.onMessage.addListener((input, sender, respond) => {
       setWarning(true);
       await session.set({ connectionIssue });
       throw error;
-    } finally { active = false; }
+    } finally { delivering = active = false; }
   }
   handle().then(result => respond({ ok: true, ...result })).catch(error => respond({
     ok: false, message: error instanceof DispatcherError ? error.message : 'ECO connection unavailable.',

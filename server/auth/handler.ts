@@ -114,7 +114,20 @@ export async function handleAuth(request: Request, config: AuthConfig, gateway: 
     if (path === '/api/access/phone-requests' && request.method === 'POST') {
       return response({ request: await gateway.requestPhoneChange(phoneChange(body)) });
     }
+    if (path === '/api/access/confirm-setup' && request.method === 'POST') {
+      const { revision, groups } = body;
+      if (Object.keys(body).length !== 2 || typeof revision !== 'number' || !Number.isSafeInteger(revision)
+        || !Array.isArray(groups) || groups.length > 2 || groups.some(g => typeof g !== 'string' || g.length > 512))
+        throw new ApiError(400, 'Invalid details.');
+      return response(await gateway.confirmSetup(revision, groups));
+    }
     if (!user.isAdmin) throw new ApiError(403, 'Access denied.');
+    if (path === '/api/access/setup-roster') {
+      if (request.method === 'GET') return response(await gateway.setupRoster());
+      if (Object.keys(body).length !== 1 || !Array.isArray(body.start) || !body.start.length)
+        throw new ApiError(400, 'Select accounts.');
+      return response(await gateway.setupRoster(body.start.map(value => requestUuid(value))));
+    }
     if (path === '/api/access/phone-requests/review' && request.method === 'POST') {
       return response({ request: await gateway.reviewPhoneChange(phoneChangeReview(body)) });
     }

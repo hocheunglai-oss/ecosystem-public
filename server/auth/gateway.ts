@@ -19,7 +19,7 @@ export interface AuthGateway {
   signOut(): Promise<void>;
   listFixtureHistory(query: FixtureHistoryQuery): Promise<FixtureHistoryPage>;
   readPortFixtures(query: PortFixtureQuery): Promise<PortFixtureReports[PortFixtureQuery['view']]>;
-  confirmSetup(revision: number, groups: string[]): Promise<{confirmed: boolean}>;
+  confirmSetup(revision: number, groups: string[], pending: string[]): Promise<{confirmed: boolean}>;
   setupRoster(start?: string[]): Promise<SetupRoster>;
   listUsers(): Promise<{ users: AccessUser[]; offices: AccessOffice[] }>;
   updateUser(input: UserAccessUpdate): Promise<AccessUser>;
@@ -32,7 +32,7 @@ export interface AuthGateway {
   reviewPhoneChange(input: PhoneChangeReview): Promise<PhoneChangeRequest>;
   activate(tokenHash: string, password: string, type: 'invite' | 'recovery'): Promise<void>;
   dismissPasswordPrompt(): Promise<AccessUser>;
-  changePassword(user: AccessUser, currentPassword: string, newPassword: string): Promise<AccessUser>;
+  changePassword(user: AccessUser, currentPassword: string | null, newPassword: string): Promise<AccessUser>;
 }
 
 export function createAuthGateway(request: Request, config: AuthConfig): AuthGateway & { authenticatedRpc<T>(name: string, args?: Record<string, unknown>): Promise<T> } {
@@ -220,6 +220,9 @@ export function createAuthGateway(request: Request, config: AuthConfig): AuthGat
       // This RPC additionally checks the live provider session, active membership and revocations.
       try {
         const member = await rpc<AccessUser>('eco_current_user');
+        if (member.setup && !/^\/api\/access\/(login|activate|session|logout|password|phone-requests|profile-requests|confirm-setup)$/.test(new URL(request.url).pathname)) {
+          throw new ApiError(403, 'Complete account setup.');
+        }
         if (member.capabilities?.testWorkspace && !config.localStaging) {
           return { ...member, capabilities: { ...member.capabilities, testWorkspace: false } };
         }
@@ -246,7 +249,7 @@ export function createAuthGateway(request: Request, config: AuthConfig): AuthGat
     },
     listFixtureHistory: query => rpc('eco_list_fixture_register', { p_query: query }),
     readPortFixtures: query => rpc('eco_read_port_fixtures', { p_mode: query.view, p_port_id: query.portId, p_search: query.search, p_page: query.page }),
-    confirmSetup: (revision, groups) => rpc('eco_confirm_account_setup', { p_revision: revision, p_groups: groups }),
+    confirmSetup: (revision, groups, pending) => rpc('eco_confirm_account_setup', { p_revision: revision, p_groups: groups, p_pending: pending }),
     setupRoster: start => rpc('eco_account_setup_roster', { p_start: start ?? null }),
     listUsers: () => rpc('eco_list_users'),
     listPhoneRequests: () => rpc('eco_list_profile_requests'),
@@ -292,35 +295,43 @@ export function createAuthGateway(request: Request, config: AuthConfig): AuthGat
     async changePassword(user, currentPassword, newPassword) {
       const incomingId = await incomingSession();
       try {
-      // Reauthenticate against the provider with the account taken from verified membership,
-      // never an email or ID supplied by the form. A fresh session also satisfies secure password change.
-      const { data, error } = await reauthenticate(user.email, currentPassword);
-      if (error) throw new ApiError(400, 'Current password is incorrect.');
-      if (!data.session || data.user?.id !== user.id) throw new ApiError(401, 'Sign in again.');
-      const member = await rpc<AccessUser>('eco_current_user', undefined, true);
-      if (member.id !== user.id) throw new ApiError(401, 'Sign in again.');
-      // This token is the direct authenticated provider response, not unverified request input.
-      const claims = JSON.parse(Buffer.from(data.session.access_token.split('.')[1], 'base64url').toString('utf8'));
-      if (claims.sub !== user.id || typeof claims.session_id !== 'string' || !/^[0-9a-f-]{36}$/i.test(claims.session_id)) {
-        throw new ApiError(401, 'Sign in again.');
+      let changeId = incomingId;
+      if (currentPassword !== null) {
+        // Reauthenticate against the provider with the account taken from verified membership,
+        // never an email or ID supplied by the form. A fresh session also satisfies secure password change.
+        const { data, error } = await reauthenticate(user.email, currentPassword);
+        if (error) throw new ApiError(400, 'Current password is incorrect.');
+        if (!data.session || data.user?.id !== user.id) throw new ApiError(401, 'Sign in again.');
+        const member = await rpc<AccessUser>('eco_current_user', undefined, true);
+        if (member.id !== user.id) throw new ApiError(401, 'Sign in again.');
+        // This token is the direct authenticated provider response, not unverified request input.
+        const claims = JSON.parse(Buffer.from(data.session.access_token.split('.')[1], 'base64url').toString('utf8'));
+        if (claims.sub !== user.id || typeof claims.session_id !== 'string' || !/^[0-9a-f-]{36}$/i.test(claims.session_id)) {
+          throw new ApiError(401, 'Sign in again.');
+        }
+        changeId = claims.session_id;
+      } else if (!user.setup?.started || user.setup.passwordChanged || user.isAdmin) {
+        throw new ApiError(403, 'Sign in again.');
       }
       // Commit revocations before changing the provider credential. If finalization later
       // fails, previously issued app sessions remain blocked instead of being revived.
-      const { error: beginError } = await admin.rpc('eco_begin_password_change_v3', { p_user_id: user.id, p_session_id: claims.session_id, p_origin_session_id: incomingId });
+      const { error: beginError } = currentPassword === null
+        ? await admin.rpc('eco_begin_setup_password', { p_user_id: user.id, p_session_id: incomingId })
+        : await admin.rpc('eco_begin_password_change_v3', { p_user_id: user.id, p_session_id: changeId, p_origin_session_id: incomingId });
       if (beginError) throw new ApiError(beginError.code === '28000' ? 401 : beginError.code === '42501' ? 403 : beginError.code === 'PT409' ? 409 : 503, 'Password change could not start. Sign in again.');
       const { error: updateError } = await admin.auth.admin.updateUserById(user.id, { password: newPassword,
-        app_metadata: { eco_access_change_request: claims.session_id } });
+        app_metadata: { eco_access_change_request: changeId } });
       if (updateError) {
         if (updateError.status && updateError.status >= 400 && updateError.status < 500 && ![408,409].includes(updateError.status)) {
-          await adminRpc('eco_fail_password_change', { p_user_id: user.id, p_session_id: claims.session_id });
+          await adminRpc('eco_fail_password_change', { p_user_id: user.id, p_session_id: changeId });
           throw new ApiError(400, 'Password could not be changed. Check the password requirements and try again.');
         }
         const { data: outcome } = await admin.auth.admin.getUserById(user.id);
-        if (outcome.user?.app_metadata?.eco_access_change_request !== claims.session_id) throw new ApiError(503, 'Password change is pending confirmation. Contact an administrator before trying again.');
+        if (outcome.user?.app_metadata?.eco_access_change_request !== changeId) throw new ApiError(503, 'Password change is pending confirmation. Contact an administrator before trying again.');
       }
       // Server-only finalization prevents clients from forging a successful password-change audit.
       // App revocations close the JWT validity window even before provider refresh sessions are removed.
-      const changed = await finishOwnProviderChange(user.id, user.email, claims.session_id, newPassword);
+      const changed = await finishOwnProviderChange(user.id, user.email, changeId, newPassword);
       const { error: revokeError } = await client.auth.signOut({ scope: 'others' });
       if (revokeError) throw new ApiError(503, 'Password changed. Other ECO sessions are blocked; sign in again.');
       return changed as AccessUser;

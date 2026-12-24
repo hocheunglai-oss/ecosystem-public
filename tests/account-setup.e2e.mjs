@@ -15,17 +15,28 @@ for (const engine of [chromium,webkit]) {
       await installEmptyLiveInbox(ctx);
       await ctx.addInitScript(t=>localStorage.setItem('ecosystem.theme.v1',t),theme);
       const groups=width===320?[]:width===390?['Sample Hong Kong Group','Sample MSC Group']:['Sample Trading Group'];
-      let member={id:'11111111-1111-4111-8111-111111111111',displayName:'Sample Trader',email:'sample.trader@example.test',isAdmin:true,
+      let member={id:'11111111-1111-4111-8111-111111111111',displayName:'Sample Trader',email:'sample.trader@example.test',isAdmin:false,
         officeId:'hk',officeName:'Hong Kong',phone:'+85212345678',isActive:true,activated:true,passwordChangeSuggested:false,revision:1,
         setup:{started:true,passwordChanged:false,pending:false,groups}};
+      const requests=[];
       let session=false, enabled=false;
       await ctx.route('**/api/**',route=>{
         const p=new URL(route.request().url()).pathname;
         let json={items:[],count:0,requests:[],offices:[{id:'hk',name:'Hong Kong'}],users:[member]};
         if(p==='/api/access/session'&&!session)return route.fulfill({status:401,json:{user:null}});
-        if(p==='/api/access/password')member={...member,revision:2,setup:{...member.setup,passwordChanged:true}};
+        if(p==='/api/access/password'){
+          expect(route.request().postDataJSON()).toEqual({newPassword:'Sample1234'});
+          member={...member,revision:2,setup:{...member.setup,passwordChanged:true}};
+        }
+        if(p==='/api/access/phone-requests')json={requests,offices:['Hong Kong','Singapore']};
+        if(['/api/access/phone-requests','/api/access/profile-requests'].includes(p)&&route.request().method()==='POST'){
+          const {requestId,field,value,phone}=route.request().postDataJSON();
+          const request={id:requestId,field,userId:member.id,status:'pending',requestedValue:value,requestedPhone:phone};
+          requests.push(request);json={request};
+        }
         if(p==='/api/access/confirm-setup'){
-          expect(route.request().postDataJSON()).toEqual({revision:2,groups});delete member.setup;json={confirmed:true};
+          expect(route.request().postDataJSON()).toEqual({revision:2,groups,pending:requests.map(r=>r.id).sort()});
+          delete member.setup;member.isAdmin=true;json={confirmed:true};
         }
         if(p==='/api/access/setup-roster'&&route.request().method()==='POST'){
           expect(route.request().postDataJSON()).toEqual({start:['22222222-2222-4222-8222-222222222222']});
@@ -50,15 +61,36 @@ for (const engine of [chromium,webkit]) {
       await shot('login');
       await page.locator('.entry-submit').click();
       await page.locator('.setup-content .password-settings').waitFor();await shot('password');
-      await page.getByLabel('Current password').fill('Sample1234');
-      await page.getByLabel('New password',{exact:true}).fill('Fixture54321');
-      await page.getByLabel('Confirm password',{exact:true}).fill('Fixture54321');
-      await btn('Change password').click();
+      await expect(page.getByLabel('Current password')).toHaveCount(0);
+      await expect(btn('Close dialog')).toHaveCount(0);
+      await page.keyboard.press('Escape');await page.mouse.click(1,1);
+      await expect(page.locator('.setup-content')).toBeVisible();
+      await expect(btn('Settings')).toHaveCount(0);
+      const password=page.getByLabel('New password',{exact:true});
+      await password.fill('Sample1234');
+      await btn('Show password').click();
+      await expect(password).toHaveAttribute('type','text');
+      await expect(password).toHaveCSS('text-transform','none');
+      await password.fill('Sample1234');
+      await expect(password).toHaveValue('Sample1234');
+      await btn('Hide password').click();
+      await expect(password).toHaveAttribute('type','password');
+      await page.getByLabel('Confirm password',{exact:true}).fill('Sample1234');
+      await btn('Save password').click();
       await btn('Confirm details').waitFor();
       await expect(page.locator('.setup-content dt').filter({hasText:/spc whatsapp group/i})).toHaveCount(groups.length?1:0);
       await shot('profile');
-      await btn('Request change').click();await page.locator('.personal-phone-form').waitFor();await shot('request');await btn('Cancel').click();
-      await btn('Confirm details').click();await btn('Continue').click();
+      await btn('Request change').click();await page.locator('.personal-phone-form').waitFor();await shot('request');
+      if(width===390){
+        await page.getByLabel('Name',{exact:true}).fill('New name');
+        await page.getByLabel('WhatsApp phone',{exact:true}).fill('+852 8765 4321');
+        await btn('Submit request').click();await btn('Confirm other details').waitFor();
+        expect(requests.map(r=>r.requestedValue||r.requestedPhone)).toEqual(['NEW NAME','+85287654321']);
+        await shot('pending');await btn('Confirm other details').click();
+      } else {
+        await btn('Cancel').click();await btn('Confirm details').click();
+      }
+      await btn('Continue').click();
       await page.reload();await btn('Settings').click();await btn('User Management').click();
       await btn('Account setup').click();await page.locator('.setup-list > div').first().waitFor();await shot('admin');
       await btn('Review rollout (1)').click();await expect(page.locator('.setup-list > div')).toHaveCount(1);

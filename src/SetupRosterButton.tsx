@@ -22,7 +22,7 @@ function Roster({ close }: { close: () => void }) {
   const ready = items.filter(i => !i.state.started);
   const waiting = items.filter(i => i.state.started && !i.state.complete && !i.state.pending);
   const complete = items.filter(i => i.state.complete);
-  const pending = items.filter(i => i.state.started && i.state.pending);
+  const pending = items.filter(i => i.state.started && !i.state.complete && i.state.pending);
   async function load(start?: string[]) {
     setBusy(true);
     setNotice('');
@@ -63,8 +63,8 @@ function Roster({ close }: { close: () => void }) {
       {notice && <p role="status">{notice}</p>}
       <div className="setup-list users-access-list">{(review ? ready : items).map(({id, name, email, state}) =>
         <div key={id} className="users-access-actions users-access-editor-title users-access-message"><div className="users-access-identity"><strong>{name}</strong><small data-email-value>{email}</small></div>
-          <span>Password · {state.passwordChanged ? 'Changed' : 'Pending'}</span>
-          <strong>{!state.started ? 'Ready' : state.complete ? 'Complete' : state.pending ? 'Pending approval'
+          <span>Password · {state.passwordChanged ? 'Confirmed' : 'Pending'}</span>
+          <strong>{!state.started ? 'Ready' : state.complete ? (state.pending ? 'Complete · Pending approval' : 'Complete') : state.pending ? 'Pending approval'
             : state.passwordChanged ? 'Confirm details' : 'Change password'}</strong></div>)}</div>
     </div>
   </Modal>;

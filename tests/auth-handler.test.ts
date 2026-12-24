@@ -488,6 +488,17 @@ test('port reports enforce the active session and use bounded, non-cacheable req
   }
 });
 
+test('only enrolled traders may save an initial password without current password', async () => {
+  const setup = {started:true,passwordChanged:false,complete:false,pending:false,groups:[]};
+  const initial = {...user, isAdmin:false, setup};
+  const body = {newPassword:'Example1234'};
+  const save = (member:AccessUser) => handleAuth(request('password',body),config,fixture(member).gateway);
+  assert.equal((await save(initial)).status,200);
+  assert.equal((await save(user)).status,400);
+  assert.equal((await save({...initial,isAdmin:true})).status,400);
+  assert.equal((await save({...initial,setup:{...setup,passwordChanged:true}})).status,400);
+});
+
 test('setup confirmation accepts no group, rejects target substitution and protects the rollout roster', async () => {
   const member = fixture(), admin = fixture({...user, isAdmin:true});
   const call = (f: ReturnType<typeof fixture>, path:string, value?:unknown) => handleAuth(request(path,value),config,f.gateway);
@@ -496,6 +507,8 @@ test('setup confirmation accepts no group, rejects target substitution and prote
   assert.equal((await call(member,'setup-roster')).status,403);
   assert.equal((await call(member,'setup-roster',{start:[user.id]})).status,403);
   assert.deepEqual(member.calls,['confirm-setup']);
+  assert.equal((await call(member,'confirm-setup',{revision:1,groups:[],pending:[user.id]})).status,200);
+  assert.equal((await call(member,'confirm-setup',{revision:1,groups:[],pending:['bad']})).status,400);
   assert.equal((await call(admin,'setup-roster',{start:[]})).status,400);
   assert.equal((await call(admin,'setup-roster',{start:[user.id]})).status,200);
   assert.equal((await call(admin,'setup-roster')).status,200);

@@ -171,7 +171,7 @@ export function Modal({
   title: string;
   kicker?: string;
   children: ReactNode;
-  onClose: () => void;
+  onClose?: () => void;
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -203,7 +203,7 @@ export function Modal({
       data-window-size={expanded ? "expanded" : "compact"}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        onClose?.();
       }}
       onKeyDown={trapDialogFocus}
       onClick={(e) => {
@@ -215,7 +215,7 @@ export function Modal({
             e.clientY < r.top ||
             e.clientY > r.bottom
           )
-            onClose();
+            onClose?.();
         }
       }}
     >
@@ -229,9 +229,9 @@ export function Modal({
             title={expanded ? "Shrink window" : "Expand window"} onClick={() => setExpanded(value => !value)}>
             {expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
           </button>
-          <button type="button" className="icon-button" aria-label="Close dialog" onClick={onClose}>
+          {onClose && <button type="button" className="icon-button" aria-label="Close dialog" onClick={onClose}>
             <X size={20} />
-          </button>
+          </button>}
         </div>
       </div>
       {children}

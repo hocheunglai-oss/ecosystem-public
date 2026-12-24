@@ -3,6 +3,15 @@ function whatsappPage() {
   const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
   const groupKey = value => clean(String(value ?? '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')).normalize('NFC').toLowerCase();
   const messageKey = value => clean(String(value ?? '').replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069*]/g, ''));
+  // A collapsed line break could merge two vessels into a single enquiry.
+  // Keep the line boundaries in addition to the full-message comparison.
+  const lines = value => String(value).split(/\r\n?|\n/).map(messageKey).filter(Boolean);
+  function matchesDraft(element, message) {
+    const text = element.innerText || element.textContent;
+    if (messageKey(text) !== messageKey(message)) return false;
+    const actual = lines(text), expected = lines(message);
+    return actual.length === expected.length && actual.every((line, i) => line === expected[i]);
+  }
   const visible = element => {
     if (!element) return false;
     const rect = element.getBoundingClientRect();
@@ -176,9 +185,16 @@ function whatsappPage() {
     },
     stage: (name, message) => {
       const element = composer(name);
-      return Boolean(element && !blocked() && !shown('[role="menu"]').length && plainComposer(element) &&
-        document.activeElement === element && !clean(fieldText(element)) && !outgoing(name, message) &&
-        document.execCommand('insertText', false, message));
+      if (!element || blocked() || shown('[role="menu"]').length || !plainComposer(element) ||
+          document.activeElement !== element || clean(fieldText(element)) || outgoing(name, message)) return false;
+      if (!/[\r\n]/.test(message)) return document.execCommand('insertText', false, message);
+      // WhatsApp's rich editor can drop line breaks on insertText. Give its
+      // paste handler plain text without reading or changing the clipboard.
+      // Never insert twice. Only the rendered, verified draft can be reserved.
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', message);
+      element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+      return true;
     },
     clearOwnDraft: (name, message) => {
       const element = composer(name);
@@ -187,7 +203,7 @@ function whatsappPage() {
     },
     submission: (name, message, deadline) => {
       const element = composer(name);
-      if (!element || blocked() || shown('[role="menu"]').length || !plainComposer(element) || messageKey(element.innerText || element.textContent) !== messageKey(message) || outgoing(name, message)) return null;
+      if (!element || blocked() || shown('[role="menu"]').length || !plainComposer(element) || !matchesDraft(element, message) || outgoing(name, message)) return null;
       const rect = element.getBoundingClientRect();
       const controls = element.closest('footer') || main();
       const buttons = [...controls.querySelectorAll('button[aria-label="Send"],[role="button"][aria-label="Send"],[data-testid="compose-btn-send"],[data-icon="wds-ic-send-filled"],[data-icon="send"]')]

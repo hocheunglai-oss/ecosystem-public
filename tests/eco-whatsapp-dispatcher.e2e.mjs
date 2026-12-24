@@ -16,7 +16,7 @@ const job = { id: 'example-job', claimToken: 'example-claim', groupName: group, 
 const bundle = Array.from({length:7},(_,i) => 'TEST VESSEL ' + i + ' (9876543) / SG ' + (10+i) + ' JAN / VLSFO 100 MT').join('\n\n');
 
 const shorter = '*AMENDED*\nTEST MERIDIAN (9876543) / SG 20 - 27 NOV / VLSFO 490 MT';
-function fakeWhatsApp({ inputSearch, covered, duplicate, draft, pending, prior, plain, priorPending, slow, changeSearch, retyped, reply, delayedDuplicate, latePending }) {
+function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pending, prior, plain, priorPending, slow, changeSearch, retyped, reply, delayedDuplicate, latePending }) {
   return `<!doctype html><meta charset="utf-8"><style>
     #side { float:left; width:300px } #main { margin-left:310px } [role=row] { margin:6px; padding:12px }
     [role=textbox] { min-height:26px; padding:4px; border:1px solid; white-space:pre-wrap }
@@ -33,6 +33,26 @@ function fakeWhatsApp({ inputSearch, covered, duplicate, draft, pending, prior, 
     <button id="send" aria-label="Send">Send</button></div></div>
   <script>
     const box=document.querySelector('#composer');
+    // The live editor joins lines on insertText. Its plain-text paste handler
+    // owns the native insertion and may finish asynchronously.
+    const editor=${JSON.stringify(richEditor || '')};
+    if(editor){
+      box.addEventListener('input',()=>{
+        if(box.innerText.includes('\\n'))box.innerText=box.innerText.replaceAll('\\n','');
+      });
+      box.addEventListener('paste',e=>{
+        e.preventDefault();
+        const value=e.clipboardData.getData('text/plain');
+        if(editor==='ignore')return;
+        if(editor==='flatten'){box.innerText=value.replaceAll('\\n',' ');return;}
+        setTimeout(()=>{box.innerText=value;},20);
+      });
+    } else {
+      box.addEventListener('paste',e=>{
+        e.preventDefault();
+        document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));
+      });
+    }
     const prior=${JSON.stringify(prior || '')};
     if(prior){
       const row=document.createElement('div');row.className='message-out';
@@ -247,6 +267,10 @@ try {
     await view.close();
   }
   for (const [label, options, expected, extra] of [
+    ['rich editor preserves diagnostic lines', { inputSearch: true, richEditor: 'paste' }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['rich editor preserves seven enquiries', { richEditor: 'paste', bundle }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['ignored paste never gets a permit', { richEditor: 'ignore' }, ['heartbeat','claim','review'], { sends: 0 }],
+    ['flattened paste never gets a permit', { richEditor: 'flatten' }, ['heartbeat','claim','review'], { sends: 0 }],
     ['native search loses its label while filled', { inputSearch: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['covered send button', { covered: true }, ['heartbeat','claim','review'], { sends: 0 }],
     ['exact group and fresh acknowledgement', {}, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
@@ -452,6 +476,7 @@ try {
       else await invoke({ type: 'pause', paused: true }, popup);
       assert.equal(awake, false);
       assert.equal(await page.evaluate(() => window.sends), extra.sends);
+      if (options.richEditor === 'paste') assert.equal(await page.locator('#messages .message-out').textContent(),options.bundle || text);
       if (options.bundle) assert.deepEqual((await page.locator('#messages .message-out').textContent()).split(/\n+/), bundle.split(/\n+/));
       assert.equal(await page.locator('#search').evaluate(el => (el.value ?? el.innerText).trim()), extra.search || '');
       if (extra.draft) assert.equal(await page.locator('#composer').innerText(), extra.draft);

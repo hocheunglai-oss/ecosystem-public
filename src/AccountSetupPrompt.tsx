@@ -29,7 +29,7 @@ function RequiredSetup() {
       <div className="setup-content users-access-editor personal-password">
         {confirmed ? <><strong role="status">Your account is ready</strong>
           <button className="ui-button ui-button--primary" onClick={() => void refresh()}>Continue</button></>
-          : !user.setup.passwordChanged ? <PasswordSettings setup /> : <SetupDetails done={() => setConfirmed(true)} />}
+          : !user.setup.passwordChanged ? <PasswordSettings setup={!user.isAdmin} /> : <SetupDetails done={() => setConfirmed(true)} />}
         {!confirmed && <button className="ui-button" onClick={() => void signOut().catch(() => setError('Sign out failed. Try again.'))}>Sign out</button>}
         {error && <p role="alert">{error}</p>}
       </div>

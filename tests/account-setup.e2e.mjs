@@ -31,7 +31,8 @@ for (const engine of [chromium,webkit]) {
         if(p==='/api/access/phone-requests')json={requests,offices:['Hong Kong','Singapore']};
         if(['/api/access/phone-requests','/api/access/profile-requests'].includes(p)&&route.request().method()==='POST'){
           const {requestId,field,value,phone}=route.request().postDataJSON();
-          const request={id:requestId,field,userId:member.id,status:'pending',requestedValue:value,requestedPhone:phone};
+          const request={id:requestId,field,userId:member.id,requestedAt:new Date().toISOString(),
+            displayName:member.displayName,email:member.email,officeName:member.officeName,status:'pending',requestedValue:value,requestedPhone:phone};
           requests.push(request);json={request};
         }
         if(p==='/api/access/confirm-setup'){
@@ -49,7 +50,7 @@ for (const engine of [chromium,webkit]) {
         return route.fulfill({json});
       });
       const page=await ctx.newPage();page.setDefaultTimeout(6000);
-      const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
       const btn=name=>page.getByRole('button',{name,exact:true});
       const shot=async name=>{
         await page.screenshot({path:out+'/'+[engine.name(),theme,width,name].join('-')+'.png'});

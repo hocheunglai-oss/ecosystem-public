@@ -70,7 +70,7 @@ test('transport checks have fixed text and cannot target normal groups', async (
   const probe = { ...job, event: 'diagnostic', ordinal: 2, groupName: 'Synthetic TEST Group', message: 'PRIVATE' };
   const claim = (value: object) => handleWhatsAppDispatch(post({ action: 'claim' }, auth), config, gateway(), async () => ({ job: value }));
   const result = await claim(probe);
-  assert.equal((await result.json()).job.message, 'ECO DISPATCHER TEST 2 · 90000000\nNO ACTION REQUIRED.');
+  assert.equal((await result.json()).job.message, 'TEST NO ACTION REQUIRED\nECO DISPATCHER 2 · 90000000');
   for (const invalid of [{ ordinal: 0 }, { ordinal: 6 }, { groupName: 'Latest' }, { groupName: 'Trading' }]) {
     assert.equal((await (await claim({ ...probe, ...invalid })).json()).job, null);
   }

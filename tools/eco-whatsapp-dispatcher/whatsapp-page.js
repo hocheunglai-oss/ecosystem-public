@@ -1,4 +1,4 @@
-// Shared between the isolated content script and the fixed debugger expressions.
+// Runs only in the extension’s isolated WhatsApp Web content script.
 function whatsappPage() {
   const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
   const groupKey = value => clean(String(value ?? '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')).normalize('NFC').toLowerCase();
@@ -139,15 +139,16 @@ function whatsappPage() {
     matchingOutgoing: (group, message) => outgoing(group, message),
     groupOpen: name => Boolean(composer(name)),
     acknowledged: (group, message) => outgoing(group, message, true),
-    focusSearch: () => {
+    startSearch: name => {
       const current = screen();
-      return Boolean(current && !current.menu && !clean(current.value) && selectText(current.element));
+      return Boolean(current && !current.menu && !clean(current.value) && point(current.element) &&
+        selectText(current.element) && sameScreen(current, screen()) && document.execCommand('insertText', false, name));
     },
     clearSearch: group => {
       const element = search();
       return Boolean(element && fieldText(element) === group && clearField(element, group, search));
     },
-    openGroup: name => {
+    openGroup: (name, select = false) => {
       if (blocked() || shown('[role="menu"]').length) return null;
       const element = search();
       if (!element) return null;
@@ -156,19 +157,35 @@ function whatsappPage() {
       if (rows.length > 1) return 'duplicate';
       if (!rows.length) return null;
       rows[0].scrollIntoView({ block: 'nearest' });
-      return point(rows[0]);
+      const target = point(rows[0]);
+      if (!target) return null;
+      if (select) {
+        // Open the verified row itself. A reflow cannot redirect a coordinate click.
+        const hit = document.elementFromPoint(target.x, target.y);
+        if (!rows[0].contains(hit)) return null;
+        hit.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, buttons: 1 }));
+        hit.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+        if (hit.isConnected && rows[0].contains(hit) && groupRows(name)[0] === rows[0]) hit.click();
+      }
+      return true;
     },
     focusEmptyComposer: name => {
       const element = composer(name);
       return Boolean(element && !blocked() && !shown('[role="menu"]').length && plainComposer(element) &&
         !clean(element.innerText || element.textContent) && selectText(element));
     },
+    stage: (name, message) => {
+      const element = composer(name);
+      return Boolean(element && !blocked() && !shown('[role="menu"]').length && plainComposer(element) &&
+        document.activeElement === element && !clean(fieldText(element)) && !outgoing(name, message) &&
+        document.execCommand('insertText', false, message));
+    },
     clearOwnDraft: (name, message) => {
       const element = composer(name);
       const locate = () => composer(name) === element && plainComposer(element) ? element : null;
       return Boolean(element && locate() && fieldText(element) === message && clearField(element, message, locate));
     },
-    submission: (name, message) => {
+    submission: (name, message, deadline) => {
       const element = composer(name);
       if (!element || blocked() || shown('[role="menu"]').length || !plainComposer(element) || messageKey(element.innerText || element.textContent) !== messageKey(message) || outgoing(name, message)) return null;
       const rect = element.getBoundingClientRect();
@@ -180,8 +197,12 @@ function whatsappPage() {
         const bounds = button.getBoundingClientRect();
         return bounds.bottom >= rect.top - 20 && bounds.top <= rect.bottom + 40 && bounds.left >= rect.right - 180;
       });
-      if (targets.length !== 1) return null;
-      return point(targets[0]);
+      if (targets.length !== 1 || !point(targets[0])) return null;
+      if (deadline !== undefined) {
+        if (!Number.isFinite(deadline) || Date.now() >= deadline) return null;
+        targets[0].click();
+      }
+      return true;
     },
   };
 }

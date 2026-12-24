@@ -52,7 +52,7 @@ import { IntelligenceProvider } from "./Intelligence";
 import { AccessProvider, useAccess } from './auth';
 import { PhoneChangeRequestsProvider } from './PhoneChangeRequests';
 import { AccessLogin } from './AccessLogin';
-import { PasswordSuggestion } from './PasswordSettings';
+import { AccountSetupPrompt } from './AccountSetupPrompt';
 import { roleLabel } from '../shared/access';
 import Modals from "./Modals";
 import type { ModalSpec, OpenModal } from "./types";
@@ -595,7 +595,7 @@ function AuthenticatedWorkspace() {
       <PhoneChangeRequestsProvider key={viewKey}>
       <InboxProvider>
         <Workspace />
-        {user && <PasswordSuggestion key={user.id} />}
+        {user && <AccountSetupPrompt key={user.id} />}
       </InboxProvider>
       </PhoneChangeRequestsProvider>
       </IntelligenceProvider>

@@ -25,6 +25,8 @@ function fixture(current: AccessUser | null = user) {
     signIn: async () => { calls.push('login'); }, signOut: async () => { calls.push('logout'); },
     listFixtureHistory: async query => { calls.push('fixtures:' + JSON.stringify(query)); return { items: [], total: 0 }; },
     readPortFixtures: async query => { calls.push('port-fixtures:' + JSON.stringify(query)); return { items: [], total: 0, pageSize: 50 }; },
+    confirmSetup: async () => { calls.push('confirm-setup'); return { confirmed:true }; },
+    setupRoster: async () => { calls.push('setup-roster'); return { items:[] }; },
     listUsers: async () => { calls.push('list'); return { users: [user], offices: [{ id: 'hk', name: 'Hong Kong' }] }; },
     updateUser: async input => { calls.push('update'); return { ...user, ...input, revision: 2 }; },
     activate: async () => { calls.push('activate'); },
@@ -484,4 +486,17 @@ test('port reports enforce the active session and use bounded, non-cacheable req
     price.replace('page=2', 'page=-1'), stats.replace('port-singapore', 'port-tokyo')]) {
     assert.equal((await handleAuth(request(query, undefined, live), config, admin.gateway)).status, 400);
   }
+});
+
+test('setup confirmation accepts no group, rejects target substitution and protects the rollout roster', async () => {
+  const member = fixture(), admin = fixture({...user, isAdmin:true});
+  const call = (f: ReturnType<typeof fixture>, path:string, value?:unknown) => handleAuth(request(path,value),config,f.gateway);
+  assert.equal((await call(member,'confirm-setup',{revision:1,groups:[]})).status,200);
+  assert.equal((await call(member,'confirm-setup',{revision:1,groups:[],id:user.id})).status,400);
+  assert.equal((await call(member,'setup-roster')).status,403);
+  assert.equal((await call(member,'setup-roster',{start:[user.id]})).status,403);
+  assert.deepEqual(member.calls,['confirm-setup']);
+  assert.equal((await call(admin,'setup-roster',{start:[]})).status,400);
+  assert.equal((await call(admin,'setup-roster',{start:[user.id]})).status,200);
+  assert.equal((await call(admin,'setup-roster')).status,200);
 });

@@ -1,6 +1,17 @@
 export const spcSpeedBoardInstallPath = '/api/access/spc-speed-board';
 
+export interface AccountSetup {
+  started: boolean;
+  passwordChanged: boolean;
+  pending: boolean;
+  complete: boolean;
+  groups: string[];
+}
+export interface SetupRoster {
+  items: { id: string; name: string; email: string; state: Omit<AccountSetup, 'groups'> }[];
+}
 export interface AccessUser {
+  setup?: AccountSetup;
   id: string;
   email: string;
   displayName: string;

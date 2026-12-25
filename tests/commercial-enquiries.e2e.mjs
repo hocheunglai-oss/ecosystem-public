@@ -33,7 +33,12 @@ async function fixture(context, records=new Map(), operations=new Map()) {
       return route.fulfill({json:{requestId:body.requestId,sourceRevision:body.sourceRevision,sourceHash:'a'.repeat(64),
         parserVersion:body.parserVersion,model:'synthetic-ui-model',warnings:[],suggestions:state.suggestions}});
     }
-    if(url.pathname.startsWith('/api/profile-tabs/'))return route.fulfill({json:{target:{kind:url.searchParams.get('kind'),id:url.searchParams.get('id')},shared:{revision:0,tabs:[]},private:{revision:0,tabs:[]}}});
+    if (url.pathname.startsWith('/api/profile-tabs/')) {
+      const target = { kind: url.searchParams.get('kind'), id: url.searchParams.get('id') };
+      const tabs = target.kind === 'port' && target.id === sg.id
+        ? [{ id: 'a0000000-0000-4000-8000-000000000001', title: 'Private note', visibility: 'private', content: 'Sample note' }] : [];
+      return route.fulfill({ json: { target, shared: { revision: 0, tabs: [] }, private: { revision: tabs.length, tabs } } });
+    }
     if(url.pathname==='/api/enquiries/inbox') {
       const link=[...records.values()].find(item=>item.source.inboxId===receipt.id&&item.ownerId===state.user?.id);
       return route.fulfill({json:{items:state.user?.id===owner.id?[{...receipt,...(link?{enquiryId:link.id}:{})}]:[],nextCursor:null,unreadCount:0}});
@@ -142,6 +147,25 @@ async function checkEnquiryTabs(dialog) {
       await expect(dialog.locator('.center-sidebar')).toBeHidden();
       assert.equal((await panel.boundingBox()).width, (await dialog.locator('.enquiry-center').boundingBox()).width,
         'The port profile still spans the full workspace');
+      const page = dialog.page(), original = page.viewportSize();
+      if (original.width < 760) {
+        await page.setViewportSize({ width: original.width, height: original.width === 320 ? 568 : 640 });
+        const strip = panel.locator('.profile-tabs-bar'), content = panel.locator('.knowledge-content');
+        await expect(content).toBeVisible();
+        await expect(strip.getByRole('tab').first()).toContainText(/Private note/i);
+        await expect(strip.getByRole('tab', { selected: true })).toBeInViewport({ ratio: .99 });
+        const frame = await dialog.boundingBox();
+        assert.ok((await tabs.boundingBox()).height <= 60 && (await strip.boundingBox()).height <= 64,
+          'Section tabs and profile tools each use one row');
+        assert.ok(frame.y + frame.height - (await content.boundingBox()).y >= frame.height / 3,
+          'Port details are readable on a short phone before scrolling');
+        assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'No sideways workspace scroll');
+        await dialog.getByRole('switch', { name: 'Dark mode' }).scrollIntoViewIfNeeded();
+        await expect(tabs).not.toBeInViewport();
+        await expect(dialog.getByRole('button', { name: 'Close workspace' })).toBeInViewport();
+        await expect(dialog.getByRole('button', { name: 'Feedback for ecosystem' })).toBeInViewport();
+        await page.setViewportSize(original);
+      }
     }
     assert.deepEqual(await positions(), expected, `The enquiry tabs moved on ${name}`);
   }

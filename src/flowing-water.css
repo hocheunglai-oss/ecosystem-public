@@ -186,7 +186,7 @@
 
 #root .immersive-app[data-design="flowing-water"] .flowing-footer { display: flex; align-items: center; justify-content: space-between; gap: 15px 24px; flex-wrap: wrap; padding: 14px 42px 24px; color: var(--flow-footer); }
 #root .immersive-app[data-design="flowing-water"] .world-controls { position: static; order: 0; width: auto; max-width: none; margin: 0; padding: 0; color: inherit; font-size: 10px; letter-spacing: .06em; text-shadow: none; }
-#root .immersive-app[data-design="flowing-water"] .home-display-controls { position: static; order: 0; width: auto; max-width: none; margin: 0; padding: 0; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px 18px; }
+#root .immersive-app[data-design="flowing-water"] .home-display-controls { z-index: 3; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 18px; }
 #root .immersive-app[data-design="flowing-water"] .home-display-controls :is(.theme-toggle,.test-workspace-control) { min-height: 44px; padding: 6px 0; background: transparent; border: 0; box-shadow: none; color: var(--flow-footer); font-size: var(--ui-text-action); border-radius: 6px; }
 #root .immersive-app[data-design="flowing-water"] .home-display-controls button.ecosystem-feedback { min-height: 44px; padding: var(--ui-control-padding); font-size: var(--ui-text-action); border-radius: var(--ui-radius-action); }
 #root .immersive-app[data-design="flowing-water"] :is(.home-display-controls, .window-foot-actions) button.ecosystem-feedback { background: var(--ui-contribution); border: 1px solid var(--ui-contribution-border); color: var(--ui-contribution-ink); }
@@ -222,7 +222,7 @@
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .launcher-expansion { position: static; margin-top: 0; }
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .is-open .launcher-expansion { margin-top: 8px; }
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .flowing-footer { padding: 12px max(22px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left)); gap: 14px; }
-:root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .home-display-controls { gap: 0 16px; justify-content: center; }
+:root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .home-display-controls { gap: 14px 16px; justify-content: center; }
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .home-display-controls .ecosystem-feedback { flex-basis: auto; margin: 0; }
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .entry-screen { min-height: 0; padding: 60px 24px 48px; gap: 35px; }
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .entry-brand { width: min(100%,360px); }

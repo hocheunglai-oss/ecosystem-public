@@ -243,6 +243,12 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
       await translucent(page.locator('.trader-hud[data-trader-hud], .world-launcher button.launcher-toggle'));
       const contributionTier = page.locator('.hud-resource-activity > .contribution-tier');
       await expect(contributionTier).toHaveCount(0);
+      if (mobile) {
+        const feedback = await page.locator('.home-display-controls .ecosystem-feedback').boundingBox();
+        const toggle = await home.boundingBox();
+        assert.ok(Math.max(toggle.y - feedback.y - feedback.height, toggle.x - feedback.x - feedback.width) >= 12,
+          'Leave a distinct gap between Feedback and the phone theme switch, even when wrapped');
+      }
       for (const name of ['Enquiries', 'Countries & Ports', 'Supplier Profiles', 'Settings']) {
         const workspace = await openWorkspace(page, name), control = controlIn(workspace.locator('.window-foot'));
         await mode(page, theme); await usable(page, control);

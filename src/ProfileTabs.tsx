@@ -24,9 +24,17 @@ export function ProfileTabs({ tabs, activeId, onSelect, onManage, label = 'Profi
   useLayoutEffect(() => {
     const strip = list.current, button = refs.current.get(activeId);
     if (!strip || !button) return;
-    const bounds = strip.getBoundingClientRect(), active = button.getBoundingClientRect();
-    if (active.left < bounds.left) strip.scrollLeft -= bounds.left - active.left;
-    else if (active.right > bounds.right) strip.scrollLeft += active.right - bounds.right;
+    // An enquiry can load a profile while its panel is still hidden.
+    const revealActive = () => {
+      const bounds = strip.getBoundingClientRect(), active = button.getBoundingClientRect();
+      if (!bounds.width) return;
+      if (active.left < bounds.left || active.width > bounds.width) strip.scrollLeft += active.left - bounds.left;
+      else if (active.right > bounds.right) strip.scrollLeft += active.right - bounds.right;
+    };
+    revealActive();
+    const observer = new ResizeObserver(revealActive);
+    observer.observe(strip);
+    return () => observer.disconnect();
   }, [activeId, tabIds]);
   return <div className="profile-tabs-bar"><div ref={list} role="tablist" aria-label={label} className="profile-tabs-list">{tabs.map((tab, index) => <button type="button" key={tab.id} data-visibility={tab.visibility} role="tab" id={`${idPrefix}-${tab.id}`} aria-controls={`${idPrefix}-panel`} aria-selected={activeId === tab.id} tabIndex={activeId === tab.id ? 0 : -1} ref={node => { if (node) refs.current.set(tab.id, node); else refs.current.delete(tab.id); }} onClick={() => onSelect(tab.id)} onKeyDown={event => {
     const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;

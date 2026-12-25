@@ -29,6 +29,50 @@
   .knowledge-fixed-layout { display: block; overflow-y: auto; }
 }
 
+/* On phones use one scroll surface from the section tabs to the footer.
+   Only the workspace controls stay in view while reading port details. */
+:root[data-interface="mobile"] .workspace-window[data-workspace="enquiry"]:has(.enquiry-center-intelligence) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 60px;
+}
+:root[data-interface="mobile"] .workspace-window[data-workspace="enquiry"]:has(.enquiry-center-intelligence) .window-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+:root[data-interface="mobile"] .workspace-window[data-workspace="enquiry"]:has(.enquiry-center-intelligence) .window-content {
+  display: block;
+  flex: 1 0 auto;
+  overflow: visible;
+}
+:root[data-interface="mobile"] .enquiry-center-intelligence .center-intelligence-panel {
+  container-type: inline-size;
+}
+:root[data-interface="mobile"] .enquiry-center-intelligence,
+:root[data-interface="mobile"] .enquiry-center-intelligence :is(.knowledge-fixed-layout, .knowledge-layout, .knowledge-content) {
+  display: block;
+  overflow: visible;
+}
+:root[data-interface="mobile"] .enquiry-center-intelligence .knowledge-location-header {
+  padding: 6px;
+  gap: 4px;
+}
+:root[data-interface="mobile"] .enquiry-center-intelligence .profile-tabs-bar {
+  flex-wrap: nowrap;
+  padding-block: 6px;
+  gap: 6px;
+  --ui-control-padding: 3px 8px;
+}
+@media (max-width: 480px) {
+  .enquiry-center-intelligence .profile-tabs-manage {
+    width: 84px;
+    white-space: normal;
+    text-align: center;
+  }
+  #root .enquiry-center-intelligence .profile-tabs-manage > svg { display: none; }
+}
+
 /* Keep existing key-info revision comparisons readable on narrow screens. */
 .intelligence-amendment table { min-width: 0; width: 100%; table-layout: fixed; }
 .intelligence-amendment :is(th, td) { white-space: normal; overflow-wrap: anywhere; padding: 10px 8px; vertical-align: top; }

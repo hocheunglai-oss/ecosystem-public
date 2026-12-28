@@ -272,6 +272,8 @@ function WorkspaceWindow({
     if (active) {
       setVisited((ids) => (ids.includes(active) ? ids : [...ids, active]));
       if (!dialog?.open) dialog?.showModal();
+      // Phone port profiles scroll the dialog itself, including its footer.
+      if (dialog) dialog.scrollTop = 0;
       if (contentRef.current) contentRef.current.scrollTop = 0;
       titleRef.current?.focus({ preventScroll: true });
     } else dialog?.close();

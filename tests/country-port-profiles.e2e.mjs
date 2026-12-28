@@ -172,7 +172,7 @@ async function verifyCombinedSources(page, workspace, state, shot) {
   for (const [source, title, target] of [['COUNTRY', privateTitles[0], countryTarget], ['PORT', privateTitles[1], portTarget]]) {
     await chooseTab(profile, title);
     await expect(profile.locator('.profile-tab-content')).toContainText(`PRIVATE ${source} BODY`);
-    await btn(profile.locator('.profile-tab-content'), 'EDIT').click();
+    await btn(profile.locator('.knowledge-header'), 'EDIT').click();
     await profile.getByLabel('Block 1 text', { exact: true }).fill(`PRIVATE ${source} EDITED`);
     await btn(profile.locator('.knowledge-editor'), /^SAVE$/i).click();
     await expect(profile.locator('.knowledge-editor')).toHaveCount(0);
@@ -186,7 +186,7 @@ async function verifyCombinedSources(page, workspace, state, shot) {
     const body = await profile.locator('.profile-tab-content').textContent();
     const source = body.includes('PRIVATE COUNTRY DUPLICATE BODY') ? 'COUNTRY' : 'PORT';
     await expect(profile.locator('.profile-tab-content')).toContainText(`PRIVATE ${source} DUPLICATE BODY`);
-    await btn(profile.locator('.profile-tab-content'), 'EDIT').click();
+    await btn(profile.locator('.knowledge-header'), 'EDIT').click();
     await profile.getByLabel('Block 1 text', { exact: true }).fill(`PRIVATE ${source} DUPLICATE EDITED`);
     await btn(profile.locator('.knowledge-editor'), /^SAVE$/i).click();
     await expect(profile.locator('.knowledge-editor')).toHaveCount(0);
@@ -308,7 +308,7 @@ async function verifyPrivacy(page, workspace, state, shot) {
   };
   let profile = await openFromIndex(workspace, 'country', 'Netherlands');
   await chooseTab(profile, privateTitles[0]);
-  await btn(profile.locator('.profile-tab-content'), 'EDIT').click();
+  await btn(profile.locator('.knowledge-header'), 'EDIT').click();
   await profile.getByLabel('Block 1 text').fill('UNSAVED INHERITED SECRET');
   const before = state.requests.length;
   state.user = { ...user, id: '10000000-0000-4000-8000-000000000002', displayName: 'OTHER LOCATION ADMIN' };

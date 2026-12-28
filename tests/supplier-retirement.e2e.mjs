@@ -110,7 +110,14 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]){
    await attachments.getByRole('button',{name:'Close dialog',exact:true}).click();await ports.getByRole('button',{name:'Close workspace',exact:true}).click();
    if(enrichedRecord){
     const directory=await open(page,'Ports & Suppliers','Supplier Profiles');await directory.getByLabel('Search suppliers',{exact:true}).fill(enrichedRecord.shortName);await directory.locator(`[data-supplier-id="${enrichedRecord.id}"]`).click();await expect(directory.getByRole('heading',{name:enrichedRecord.legalName,exact:true})).toBeVisible();
-    const background=directory.locator('.shared-supplier-background');await expect(background).toBeVisible();await expect(background).not.toContainText('Registered address');await shot('enriched-profile-top');await background.scrollIntoViewIfNeeded();await shot('enriched-profile-background');await directory.getByRole('tab',{name:'Documents and Links',exact:true}).click();for(const source of enrichedRecord.sources.filter(source=>source.type!=='spc'))await expect(directory.getByText(source.title,{exact:true})).toHaveCount(1);await shot('enriched-profile-sources');await directory.getByRole('button',{name:'Close workspace',exact:true}).click();
+    await expect(directory.getByRole('tabpanel')).not.toContainText('Registered address');
+    await expect(directory.getByRole('heading',{name:'Company background',exact:true})).toHaveCount(0);
+    await shot('enriched-profile-top');
+    await directory.getByRole('tab',{name:'Documents and Links',exact:true}).click();
+    for(const source of enrichedRecord.sources.filter(source=>!['spc','user'].includes(source.type)&&source.url)){
+      await expect(directory.locator('.profile-references a').filter({hasText:source.title})).toHaveCount(1);
+    }
+    await shot('enriched-profile-sources');await directory.getByRole('button',{name:'Close workspace',exact:true}).click();
    }
    const liveCenter=await open(page,'Trading','Enquiries');
    await expect(liveCenter.locator('[data-enquiry-id="retirement-enquiry-success"]')).toHaveCount(0);

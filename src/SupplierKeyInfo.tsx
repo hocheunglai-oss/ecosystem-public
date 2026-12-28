@@ -1,24 +1,59 @@
-import { CalendarDays, ClipboardCheck, FileText, Fuel, UserRound } from 'lucide-react';
 import type { SupplierInfo } from '../shared/suppliers';
 import { supplierGrades } from './lib/supplierPresentation';
+import { supplierPicChoices } from './lib/supplierPicSelection';
 import './supplier-key-info.css';
 
-const fields = [
-  ['paymentTerms', 'PAYMENT TERMS', CalendarDays],
-  ['qualityClaimBar', 'QUALITY CLAIM BAR', ClipboardCheck],
-  ['supplierTrader', 'SUPPLIER TRADER', UserRound],
-  ['availableGrade', 'AVAILABLE GRADES', Fuel],
-  ['foBdn', 'FO BDN', FileText],
-  ['goBdn', 'GO BDN', FileText],
+export const infoFields = [
+  ['paymentTerms', 'Payment terms'], ['qualityClaimBar', 'Quality claim bar'],
+  ['supplierTrader', 'Supplier trader'], ['availableGrade', 'Available grades'],
+  ['foBdn', 'FO BDN'], ['goBdn', 'GO BDN'],
 ] as const;
 
-export default function SupplierKeyInfo({ info }: { info: SupplierInfo }) {
-  return <dl className="supplier-key-info">{fields.map(([key, label, Icon]) => <div key={key}>
-    <dt><Icon size={15} aria-hidden="true" />{label}</dt>
-    <dd className={key === 'paymentTerms' || key === 'qualityClaimBar' ? 'supplier-key-term' : ''}>
-      {key === 'availableGrade' ? <span className="supplier-key-grades">{supplierGrades(info[key]).map(grade => <span key={grade} data-grade={grade}>{grade}</span>)}{!info[key].trim() && '—'}</span>
-        : key === 'paymentTerms' || key === 'qualityClaimBar' ? (info[key].trim() || '—').split(/(\d+(?:\.\d+)?)/).map((part, index) => /^\d/.test(part) && Number(part) !== 30 ? <span className="supplier-key-exception" key={index}>{part}</span> : part)
-          : info[key] || '—'}
+interface Editor {
+  saving: boolean;
+  originalGrades: string;
+  pic?: { options: string[]; disabled: boolean };
+  change: (key: keyof SupplierInfo, value: string) => void;
+}
+
+function GradeButtons({ value, editor }: { value: string; editor: Editor }) {
+  const grades = supplierGrades(value);
+  const choices = [...new Set(['HSFO', 'VLSFO', 'LSMGO', ...supplierGrades(editor.originalGrades)])];
+  function toggle(grade: string, selected: boolean) {
+    const next = choices.filter(option => option === grade ? !selected : grades.includes(option));
+    const original = supplierGrades(editor.originalGrades);
+    return next.length === original.length && original.every(option => next.includes(option)) ? editor.originalGrades : next.join(', ');
+  }
+  return <div className="supplier-key-grades" role="group" aria-label="Available grades">
+    {choices.map(grade => {
+      const selected = grades.includes(grade);
+      return <button type="button" className="button secondary" key={grade} disabled={editor.saving}
+        data-grade={grade} aria-pressed={selected} onClick={() => editor.change('availableGrade',
+          toggle(grade, selected))}>{grade}</button>;
+    })}
+  </div>;
+}
+
+function readValue(key: keyof SupplierInfo, value: string) {
+  if (key === 'availableGrade') return <span className="supplier-key-grades">
+    {supplierGrades(value).map(grade => <span key={grade} data-grade={grade}>{grade}</span>)}{!value.trim() && '—'}
+  </span>;
+  if (key === 'paymentTerms' || key === 'qualityClaimBar') return (value.trim() || '—').split(/(\d+(?:\.\d+)?)/)
+    .map((part, index) => /^\d/.test(part) && Number(part) !== 30 ? <span className="supplier-key-exception" key={index}>{part}</span> : part);
+  return value || '—';
+}
+
+export default function SupplierKeyInfo({ info, editor }: { info: SupplierInfo; editor?: Editor }) {
+  return <dl className="supplier-key-info">{infoFields.map(([key, label]) => <div key={key}>
+    <dt>{label}</dt>
+    <dd>{!editor ? readValue(key, info[key])
+      : key === 'availableGrade' ? <GradeButtons value={info[key]} editor={editor} />
+      : key === 'supplierTrader' && editor.pic ? <select aria-label={label} value={info[key]} disabled={editor.saving || editor.pic.disabled}
+        onChange={event => editor.change(key, event.target.value)}>
+        {supplierPicChoices(editor.pic.options, info[key]).map(option =>
+          <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
+      </select>
+      : <input aria-label={label} value={info[key]} maxLength={2000} disabled={editor.saving} onChange={event => editor.change(key, event.target.value)} />}
     </dd>
   </div>)}</dl>;
 }

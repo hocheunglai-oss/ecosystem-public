@@ -56,7 +56,7 @@ export default function SpeedBoardSetup() {
   const action = store ? copies.has(store) ? 'View in Chrome Web Store' : 'Install Speed Board'
     : !release ? 'Get Speed Board' : current ? 'Download again'
     : (installed && latest ? 'Download update' : 'Download ZIP') + (latest ? ' · ' + latest : '');
-  return <div className="personal-board">
+  return <>
     <div role="status">
       {release === undefined ? 'Checking…' : installed &&
         <span>{current && !warning ? 'Up to date' : 'Installed'} · {[...copies.values()].join(' / ')}</span>}
@@ -64,5 +64,5 @@ export default function SpeedBoardSetup() {
     </div>
     {release !== undefined && copies.size <= 1 &&
       <a className="ui-button" href={spcSpeedBoardInstallPath} target="_blank" rel="noopener noreferrer">{action}</a>}
-  </div>;
+  </>;
 }

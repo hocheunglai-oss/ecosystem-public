@@ -273,6 +273,12 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
       for (const name of ['Enquiries', 'Countries & Ports', 'Supplier Profiles', 'Settings']) {
         const workspace = await openWorkspace(page, name), control = controlIn(workspace.locator('.window-foot'));
         if (mobile && name === 'Countries & Ports') await phonePortReading(page, workspace, control);
+        if (mobile && (name === 'Settings' || name === 'Enquiries')) {
+          await expect(control).not.toBeInViewport();
+          await expect(workspace.locator('.window-content')).toHaveCSS('overflow-y', 'visible');
+          await control.scrollIntoViewIfNeeded();
+          await expect(workspace.getByRole('button', { name: 'Close workspace' })).toBeInViewport();
+        }
         await mode(page, theme); await usable(page, control);
         const before = await geometry(page);
         await activateHalf(page, control, 'left', mobile); theme = opposite(theme); await mode(page, theme);

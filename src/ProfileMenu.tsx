@@ -137,7 +137,7 @@ export function SpcTools({ setDispatcherTarget }: { setDispatcherTarget: (target
   if (dataMode !== 'live' || !realUser?.isActive || !realUser.isSpcTrader) return null;
   return <section className="personal-spc" aria-labelledby="board-heading">
     <h2 id="board-heading">Speed Board for Chrome</h2>
-    <Suspense fallback={null}><SpeedBoardSetup /></Suspense>
+    <div className="personal-board"><Suspense fallback={null}><SpeedBoardSetup /></Suspense></div>
     <div className="dispatcher-setup" ref={setDispatcherTarget} />
   </section>;
 }

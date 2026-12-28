@@ -1,9 +1,10 @@
 (() => {
   const page = whatsappPage();
   const idleMs = 15000;
+  const navigationIdleMs = 5000;
   let timer, busy = false, dispatching = false;
   let editing = false, pressed = false;
-  let observed, unchangedSince, offered, lastActivity = -Infinity;
+  let observed, unchangedSince, offered, lastActivity = -Infinity, lastEdit = -Infinity;
 
   function activity(event) {
     // Only our synchronous native edits generate trusted input. Even a pointer
@@ -11,6 +12,7 @@
     if (!event.isTrusted || (editing && event.type === 'input')) return;
     dispatching = false;
     lastActivity = performance.now();
+    if (event.type !== 'pointerdown' && event.type !== 'wheel') lastEdit = lastActivity;
     observed = offered = undefined;
   }
   for (const type of ['keydown', 'pointerdown', 'wheel', 'input', 'paste', 'compositionstart']) {
@@ -29,7 +31,9 @@
       observed = current;
       unchangedSince = now;
     }
-    if (!current || now - lastActivity < idleMs) return;
+    // A click or scroll alone need not exhaust ECO's 15-second readiness
+    // window. Preserve the full quiet period for edits, searches and menus.
+    if (!current || now - lastActivity < navigationIdleMs || now - lastEdit < idleMs) return;
     if ((current.menu || current.value.trim()) && now - unchangedSince < idleMs) return;
     return current;
   }
@@ -43,14 +47,17 @@
       if (navigator.onLine) {
         offered = inspect();
         // A pending receipt can be reported even when a screen blocks new work.
-        const result = await chrome.runtime.sendMessage({ type: offered ? 'poll' : 'report-only' });
-        // Accelerate only a confirmed send or a healthy, idle queue.
+        const reportOnly = !offered;
+        const result = await chrome.runtime.sendMessage({ type: reportOnly ? 'report-only' : 'poll' });
+        // A blocked screen is rechecked locally without claiming any work.
         if (result?.ok && result.sent) delay = 0;
-        else if (result?.ok && result.idle) delay = 2000;
+        else if (result?.ok && (result.idle || reportOnly)) delay = 2000;
       }
     } catch {
       // The server lease determines whether an interrupted job can retry.
     } finally {
+      if (pressed) page.clearReceipt();
+      pressed = false;
       offered = undefined;
       busy = dispatching = false;
       timer = setTimeout(poll, delay);
@@ -82,7 +89,7 @@
           if (pressed) return respond({ ready: false });
           result = edit(() => page[step](...args));
           break;
-        case 'openGroup': case 'groupOpen': case 'matchingDraft': case 'matchingOutgoing':
+        case 'openGroup': case 'groupOpen': case 'matchingDraft':
         case 'focusEmptyComposer': case 'acknowledged':
           result = page[step](...args);
           break;

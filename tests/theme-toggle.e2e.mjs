@@ -206,6 +206,27 @@ async function openWorkspace(page, name) {
   }
   const workspace = page.getByRole('dialog', { name, exact: true }); await expect(workspace).toBeVisible(); return workspace;
 }
+async function phonePortReading(page, workspace, control) {
+  // Browser bars can leave only 540px for the entire standalone workspace.
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: viewport.width, height: 540 });
+  const content = workspace.locator('.location-workspace-profile .knowledge-content');
+  await expect(content).toBeVisible();
+  const bounds = await workspace.boundingBox(), info = await content.boundingBox();
+  const visible = Math.min(info.y + info.height, bounds.y + bounds.height) - info.y;
+  assert.ok(visible >= bounds.height * .4, 'Show port details on opening, not a sliver below the controls');
+  assert.ok(await workspace.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'No sideways workspace scroll');
+  await expect(control).not.toBeInViewport();
+  await control.scrollIntoViewIfNeeded();
+  await expect(control).toBeInViewport();
+  const close = workspace.getByRole('button', { name: 'Close workspace' });
+  await expect(close).toBeInViewport();
+  await expect(workspace.locator('.location-workspace-profile .knowledge-location-header')).not.toBeInViewport();
+  await close.click();
+  await openWorkspace(page, 'Countries & Ports');
+  await expect.poll(() => workspace.evaluate(el => el.scrollTop)).toBe(0);
+  await page.setViewportSize(viewport);
+}
 for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
   if (process.env.ECO_TEST_ENGINE && process.env.ECO_TEST_ENGINE !== engine) continue;
   const executablePath = process.env[engine === 'chromium' ? 'ECO_CHROMIUM_EXECUTABLE' : 'ECO_WEBKIT_EXECUTABLE']
@@ -251,6 +272,7 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
       }
       for (const name of ['Enquiries', 'Countries & Ports', 'Supplier Profiles', 'Settings']) {
         const workspace = await openWorkspace(page, name), control = controlIn(workspace.locator('.window-foot'));
+        if (mobile && name === 'Countries & Ports') await phonePortReading(page, workspace, control);
         await mode(page, theme); await usable(page, control);
         const before = await geometry(page);
         await activateHalf(page, control, 'left', mobile); theme = opposite(theme); await mode(page, theme);

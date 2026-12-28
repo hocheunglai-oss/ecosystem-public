@@ -16,7 +16,7 @@ const job = { id: 'example-job', claimToken: 'example-claim', groupName: group, 
 const bundle = Array.from({length:7},(_,i) => 'TEST VESSEL ' + i + ' (9876543) / SG ' + (10+i) + ' JAN / VLSFO 100 MT').join('\n\n');
 
 const shorter = '*AMENDED*\nTEST MERIDIAN (9876543) / SG 20 - 27 NOV / VLSFO 490 MT';
-function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pending, prior, plain, priorPending, slow, changeSearch, retyped, reply, delayedDuplicate, latePending }) {
+function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pending, prior, plain, priorPending, slow, changeSearch, retyped, reply, delayedDuplicate, latePending, redraw, noBubble, recycle, wrongBody }) {
   return `<!doctype html><meta charset="utf-8"><style>
     #side { float:left; width:300px } #main { margin-left:310px } [role=row] { margin:6px; padding:12px }
     [role=textbox] { min-height:26px; padding:4px; border:1px solid; white-space:pre-wrap }
@@ -58,7 +58,15 @@ function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pend
       const row=document.createElement('div');row.className='message-out';
       const body=document.createElement('span');body.className=${JSON.stringify(plain ? '' : 'selectable-text')};body.innerText=prior.replaceAll('*','');
       const stamp=document.createElement('span');stamp.textContent=' 12:26 PM';stamp.setAttribute('aria-label','${priorPending ? 'Pending' : 'Sent'}');
-      row.append(body,stamp);document.querySelector('#messages').append(row);
+      row.append(body,stamp);
+      if(${Boolean(recycle)}) {
+        const wrapper=document.createElement('div');wrapper.dataset.id='previous';
+        row.removeAttribute('class');row.dataset.testid='msg-container';body.setAttribute('aria-label','You:');
+        wrapper.append(row);messages.append(wrapper);
+      }else if(${Boolean(redraw)}){
+        const wrapper=document.createElement('div');wrapper.dataset.id='true_previous';
+        row.dataset.testid='msg-container';wrapper.append(row);messages.append(wrapper);
+      }else messages.append(row);
     }
     const slow=${JSON.stringify(slow || '')};
     search.addEventListener('input',()=>{
@@ -85,7 +93,22 @@ function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pend
     send.addEventListener('click',()=>{window.sends++;const row=document.createElement('div');row.className='message-out';row.textContent=box.innerText;
       const receipt=document.createElement('span');receipt.setAttribute('aria-label','${pending ? 'Pending' : 'Sent'}');row.append(receipt);
       if(slow==='tick'){receipt.setAttribute('aria-label','Pending');setTimeout(()=>receipt.setAttribute('aria-label','Sent'),1100);}
-      document.querySelector('#messages').append(row);box.replaceChildren();
+      if(${Boolean(redraw)}){
+        const old=messages.firstElementChild;
+        const copy=old.cloneNode(true);
+        copy.querySelector('[aria-label]').setAttribute('aria-label','Sent');
+        old.replaceWith(copy);
+      }
+      if(${Boolean(recycle)}){
+        // The chat may only keep a fixed number of messages mounted.
+        const wrapper=document.createElement('div');wrapper.dataset.id='latest';
+        row.removeAttribute('class');row.dataset.testid='msg-container';
+        const owner=document.createElement('span');owner.setAttribute('aria-label','You:');row.prepend(owner);
+        receipt.setAttribute('aria-label','12:01 PM Read ');
+        wrapper.append(row);messages.replaceChildren(wrapper);
+      }else if(!${Boolean(noBubble)})messages.append(row);
+      if(${Boolean(wrongBody)})row.append(' / LSMGO 75 MT');
+      box.replaceChildren();
       if(${Boolean(retyped)})box.innerText=${JSON.stringify(text)};
     });
   </script>`;
@@ -190,6 +213,28 @@ const content = await readFile(new URL('content.js', directory), 'utf8');
   assert.doesNotMatch(JSON.stringify(requests), /abandoned query/);
   assert.deepEqual(ready, [false,false,false,true,true,false]);
   assert.equal(prepared, 1);
+  // A single navigation gesture on an otherwise ready screen should
+  // recover before ECO's 15-second offline threshold. Edits still take priority.
+  claimed = false;
+  clock += 15000;
+  current.value = '';
+  for (const type of ['pointerdown','wheel']) {
+    events[type]({ type, isTrusted: true });
+    clock += 4999;
+    await events.online();
+    clock++;
+    await events.online();
+    assert.deepEqual(requests.slice(-2).map(r => r.type), ['report-only','poll']);
+  }
+  events.input({ type:'input', isTrusted:true });
+  clock += 2000;
+  events.wheel({ type:'wheel', isTrusted:true });
+  clock += 12999;
+  await events.online();
+  clock++;
+  await events.online();
+  assert.deepEqual(requests.slice(-2).map(r => r.type), ['report-only','poll']);
+  console.log('PASS dispatcher · navigation recovers early, edits keep the full idle window');
   console.log('PASS dispatcher · stale search waits for idle and a job, typing invalidates the claim');
 }
 
@@ -311,8 +356,16 @@ try {
     ['exact group and fresh acknowledgement', {}, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['seven enquiries, one group message', { bundle }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['shorter amendment with an earlier two-grade message', { prior: shorter+' / LSMGO 210-260 MT' }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
-    ['exact prior amendment still requires review', { prior: shorter }, ['heartbeat','claim','review'], { sends: 0 }],
-    ['exact prior message with only a time footer', { prior: shorter, plain: true }, ['heartbeat','claim','review'], { sends: 0 }],
+    ['resend a previously sent amendment', { prior: shorter, backup: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['resend a previous message with only a time footer', { prior: shorter, plain: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['new receipt in a fixed-size chat window', { prior: shorter, recycle: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['wrong new body with an older exact tick', { prior: shorter, wrongBody: true }, ['heartbeat','claim','reserve','review'], { sends: 1 }],
+    ['resend an identical batch', { bundle, prior: bundle, richEditor: 'paste' }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['old tick cannot confirm pending resend', { prior: shorter, pending: true }, ['heartbeat','claim','reserve','review'], { sends: 1 }],
+    ['old tick cannot confirm missing resend', { prior: shorter, noBubble: true }, ['heartbeat','claim','reserve','review'], { sends: 1 }],
+    ['redrawn old tick without a new row', { prior: shorter, priorPending: true, redraw: true, noBubble: true }, ['heartbeat','claim','reserve','review'], { sends: 1 }],
+    ['old pending receipt redrawn with a tick', { prior: shorter, priorPending: true, redraw: true, pending: true }, ['heartbeat','claim','reserve','review'], { sends: 1 }],
+    ['history arrives while reserving', { duringReserve: true, pending: true }, ['heartbeat','claim','reserve','review'], { sends: 1 }],
     ['same-name duplicate', { duplicate: true }, ['heartbeat','claim','failed-before-send'], { sends: 0 }],
     ['existing draft', { draft: 'Existing draft' }, ['heartbeat','claim','failed-before-send'], { sends: 0, draft: 'Existing draft' }],
     ['matching saved draft', { draft: text }, ['heartbeat','claim','review'], { sends: 0, draft: text }],
@@ -321,7 +374,7 @@ try {
     ['second tab after reserve', { secondTab: true }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
     ['pending receipt stays uncertain', { pending: true }, ['heartbeat','claim','reserve','review'], { sends: 1 }],
     ...['search','open','button','tick'].map(slow => ['slow ' + slow, { slow }, ['heartbeat','claim','reserve','sent'], { sends: 1 }]),
-    ['exact prior message still pending', { prior: shorter, priorPending: true }, ['heartbeat','claim','review'], { sends: 0 }],
+    ['resend while earlier copy is pending', { prior: shorter, priorPending: true, dark: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['operator took over search', { changeSearch: true }, ['heartbeat','claim','failed-before-send'], { sends: 0, search: 'Another search' }],
     ['identical draft typed after click', { retyped: true }, ['heartbeat','claim','reserve','sent'], { sends: 1, draft: text }],
     ['two lost sent responses', { losses: 2 }, ['heartbeat','claim','reserve','sent','sent','sent'], { sends: 1 }],
@@ -332,7 +385,7 @@ try {
     ['sent report refused', { deny: 'sent' }, ['heartbeat','claim','reserve','sent'], { sends: 1, unconfirmed: true }],
     ['group changes after reserve', { changed: true }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
     ['concurrent polls and duplicate tabs', { concurrent: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
-    ['pending message rendered with history', { latePending: true }, ['heartbeat','claim','review'], { sends: 0 }],
+    ['pending history loads before a new send', { latePending: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['reply in progress', { reply: true }, ['heartbeat','claim','failed-before-send'], { sends: 0 }],
     ['second result arrives late', { delayedDuplicate: true }, ['heartbeat','claim','failed-before-send'], { sends: 0 }],
     ['expired send permit', { expires: true }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
@@ -343,7 +396,7 @@ try {
     ['healthy empty queue', { idle: true }, ['heartbeat','claim'], { sends: 0 }],
     ['expired connection', { revoked: true }, ['heartbeat','claim'], { sends: 0 }],
   ]) {
-    const context = await browser.newContext();
+    const context = await browser.newContext({ colorScheme: options.dark ? 'dark' : 'light' });
     try {
       await context.route(waUrl + '**', route => route.fulfill({ contentType: 'text/html', body: fakeWhatsApp(options) }));
       const page = await context.newPage(); await page.goto(waUrl);
@@ -380,7 +433,7 @@ try {
             query: async () => secondTab ? [{ id: 10 }, { id: 12 }] : [{ id: 10 }],
             sendMessage: async (id, input, opts) => {
               assert.equal(id, 10);
-              if (options.idle && opts.documentId) assert.equal(opts.documentId,'leased-tab');
+              if ((options.idle || options.backup) && opts.documentId) assert.equal(opts.documentId,'leased-tab');
               else assert.equal(opts.frameId, 0);
               if (input.type === 'check-poll') { nudges++; return; }
               if (input.type === 'prepare' && options.interrupted) await page.keyboard.press('Escape');
@@ -414,6 +467,15 @@ try {
           if (input.action === 'claim' && (options.serverPaused || options.idle))
             return { ok: true, json: async () => ({job:null, paused: Boolean(options.serverPaused)}) };
           if (options.revoked && input.action === 'claim') return { ok: false, status: 401 };
+          if (input.action === 'reserve' && options.duringReserve) {
+            await page.locator('#messages').evaluate((list, value) => {
+              const row = document.createElement('div');
+              row.className = 'message-out';
+              row.innerText = value;
+              row.insertAdjacentHTML('beforeend','<span aria-label="Sent"></span>');
+              list.append(row);
+            },text);
+          }
           if (input.action === 'reserve' && options.expires) elapsed = 10000;
           if (input.action === 'reserve' && options.secondTab) secondTab = true;
           if (input.action === 'reserve' && options.pause) state.paused = true;
@@ -424,12 +486,12 @@ try {
           return { ok: true, json: async () => input.action === 'claim' ? { job: { ...job, message: options.bundle || (options.prior ? shorter : text) } } :
             input.action === 'reserve' ? { accepted: true, sendWindowMs: 10000 } : { accepted: true } };
         },
-        setTimeout: (fn, ms) => { if (options.idle && ms === 2500) { backupPoll = fn; return; } if (ms === 25000) { expireWake = fn; return; } return setTimeout(fn, Math.max(35,ms/12)); },
+        setTimeout: (fn, ms) => { if ((options.idle || options.backup) && ms === 2500) { backupPoll = fn; return; } if (ms === 25000) { expireWake = fn; return; } return setTimeout(fn, Math.max(35,ms/12)); },
         clearTimeout, AbortSignal, JSON, URL, performance: { now: () => performance.now() + elapsed },
       };
       runInNewContext(background, scope);
       const invoke = (input, sender) => new Promise(resolve => listener(input, sender, resolve));
-      const popup = { url: chromeUrl }, whatsapp = { url: waUrl, tab: { id: 10 }, frameId: 0, documentId: options.idle ? 'leased-tab' : undefined };
+      const popup = { url: chromeUrl }, whatsapp = { url: waUrl, tab: { id: 10 }, frameId: 0, documentId: options.idle || options.backup ? 'leased-tab' : undefined };
       assert.equal((await invoke({ type: 'state' }, whatsapp)).ok, false);
       assert.equal((await invoke({ type: 'poll' }, { ...whatsapp, url: 'https://example.test/' })).ok, false);
       const checkAlarm = async () => { alarm({ name: 'check-dispatcher' }); await new Promise(resolve => setImmediate(resolve)); };
@@ -475,6 +537,16 @@ try {
         result = await invoke({ type: 'report-only' }, whatsapp);
       }
       assert.deepEqual(actions, expected, JSON.stringify(result));
+      if (options.backup) {
+        // A throttled tab must be nudged after both a send and a blocked screen.
+        assert.equal(typeof backupPoll, 'function');
+        backupPoll();
+        assert.equal(nudges, 2);
+        backupPoll = undefined;
+        await invoke({type:'report-only'},whatsapp);
+        assert.equal(typeof backupPoll, 'function');
+        assert.deepEqual(actions,expected);
+      }
       if (options.idle || options.serverPaused) {
         const info = await invoke({ type: 'state' }, popup);
         if (options.idle) {
@@ -538,16 +610,16 @@ try {
       }
       assert.equal(badge, result.sent ? '' : '!');
       await checkAlarm();
-      assert.equal(nudges, 1);
+      assert.equal(nudges, options.backup ? 2 : 1);
       const health = await invoke({ type: 'state' }, popup);
       assert.equal(memory.receipt, undefined);
       assert.doesNotMatch(JSON.stringify([health, memory]), /example-claim|example-job|Test Group|Synthetic report|a{43}/);
       if (result.sent) assert.equal(health.status, 'Online');
-      if (options.pending) assert.match(health.lastIssue, /No tick/);
+      if (options.pending || options.noBubble) assert.match(health.lastIssue, /No tick/);
       if (extra.unconfirmed) assert.match(health.lastIssue, /unconfirmed/);
       memory.lastPoll -= 25000;
       await checkAlarm();
-      assert.equal(nudges, options.pause ? 1 : 2);
+      assert.equal(nudges, options.pause ? 1 : options.backup ? 3 : 2);
       assert.equal(badge, '!');
       assert.equal(result.sent === true, !extra.unconfirmed && expected.at(-1) === 'sent');
       if (options.restart) expireWake();
@@ -560,8 +632,8 @@ try {
       else await invoke({ type: 'pause', paused: true }, popup);
       assert.equal(awake, false);
       assert.equal(await page.evaluate(() => window.sends), extra.sends);
-      if (options.richEditor === 'paste') assert.equal(await page.locator('#messages .message-out').textContent(),options.bundle || text);
-      if (options.bundle) assert.deepEqual((await page.locator('#messages .message-out').textContent()).split(/\n+/), bundle.split(/\n+/));
+      if (options.richEditor === 'paste') assert.equal(await page.locator('#messages .message-out').last().textContent(),options.bundle || text);
+      if (options.bundle) assert.deepEqual((await page.locator('#messages .message-out').last().textContent()).split(/\n+/), bundle.split(/\n+/));
       assert.equal(await page.locator('#search').evaluate(el => (el.value ?? el.innerText).trim()), extra.search || '');
       if (extra.draft) assert.equal(await page.locator('#composer').innerText(), extra.draft);
       console.log('PASS dispatcher · ' + label);

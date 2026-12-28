@@ -174,6 +174,7 @@ for (const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       await expect(workspace.getByRole('link',{name:/fuel rules/i})).toHaveAttribute('href','https://example.test/Fuel-Rules');
       await workspace.getByRole('link',{name:/port guide/i}).scrollIntoViewIfNeeded();await shot('named-source');
       await workspace.getByRole('tab',{name:'Documents and Links',exact:true}).click();
+      await expect(workspace.getByRole('heading',{name:'LINKS',exact:true})).toBeVisible();
       await expect(workspace.locator('.profile-references a')).toHaveCount(2);
       await expect(workspace.getByRole('link',{name:/port guide/i})).toHaveAttribute('href',referenceUrl);
       await shot('reference-list');

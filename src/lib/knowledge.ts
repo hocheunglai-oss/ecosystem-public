@@ -141,7 +141,7 @@ export const countryKnowledgeSections = [
 
 const supplierFixturesSection = { id: "supplier-fixtures", title: "Fixtures", role: "supplier-fixtures" } as const;
 
-function supplierFixturesTitle(sections: KnowledgeSection[]): string {
+export function supplierFixturesTitle(sections: readonly Pick<KnowledgeSection, 'title'>[]): string {
   const titles = new Set(sections.map(section => section.title.trim().toLocaleLowerCase("en-US")));
   if (!titles.has("fixtures")) return "Fixtures";
   const label = "Fixtures (records)";

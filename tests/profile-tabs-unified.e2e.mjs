@@ -211,8 +211,8 @@ async function verifyProfile(page, state, kind, width, shot) {
   await expect(await tab(profile, newName)).toBeVisible();
   await (await tab(profile, privateTitle(kind))).click();
   const content = profile.locator('.profile-tab-content');
-  await expect(button(content, 'EDIT')).not.toHaveAttribute('aria-description', 'CONTRIBUTION +1');
-  await button(content, 'EDIT').click();
+  await expect(button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT')).not.toHaveAttribute('aria-description', 'CONTRIBUTION +1');
+  await button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT').click();
   const editor = profile.locator('.knowledge-editor').first();
   await expect(button(editor, /^SAVE$/i)).not.toHaveAttribute('aria-description', 'CONTRIBUTION +1');
   await expect(editor).toBeVisible();
@@ -246,7 +246,7 @@ async function verifyProfile(page, state, kind, width, shot) {
 
 async function verifyEditorTabSwitch(page, profile, kind) {
   const content = profile.locator('.profile-tab-content');
-  await button(content, 'EDIT').click();
+  await button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT').click();
   const editor = profile.locator('.knowledge-editor');
   await expect(editor.getByLabel('Edit tab', { exact: true })).toHaveCount(0);
   await expect(button(editor, 'Manage tabs')).toHaveCount(0);
@@ -254,7 +254,7 @@ async function verifyEditorTabSwitch(page, profile, kind) {
   await (await tab(profile, secondTitle(kind))).click();
   await expect(editor).toHaveCount(0);
   await expect(content).toContainText('UNCHANGED PRIVATE SIBLING');
-  await button(content, 'EDIT').click();
+  await button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT').click();
   await editor.getByLabel('Block 1 text', { exact: true }).fill('UNSAVED SWITCH DRAFT');
   page.once('dialog', dialog => dialog.dismiss());
   await (await tab(profile, privateTitle(kind))).click();
@@ -270,7 +270,7 @@ async function verifyEditorTabSwitch(page, profile, kind) {
 
 async function verifyRetryAndCancel(page, state, profile, kind) {
   const content = profile.locator('.profile-tab-content'), editor = profile.locator('.knowledge-editor').first();
-  await button(content, 'EDIT').click();
+  await button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT').click();
   await editor.getByRole('button', { name: 'Edit Text 1', exact: true }).click();
   const text = editor.getByLabel('Block 1 text', { exact: true });
   await text.fill(`${privateText(kind)} CONFLICT DRAFT`);
@@ -284,7 +284,7 @@ async function verifyRetryAndCancel(page, state, profile, kind) {
   await (await tab(profile, privateTitle(kind))).click();
   await expect(content).toContainText(`${privateText(kind)} EDITED`);
   await expect(content).not.toContainText('CONFLICT DRAFT');
-  await button(content, 'EDIT').click();
+  await button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT').click();
   await editor.getByRole('button', { name: 'Edit Text 1', exact: true }).click();
   await text.fill('THIS CANCELLED TEXT MUST NOT BE SAVED');
   const prior = JSON.stringify([...state.private.entries()]);
@@ -292,7 +292,7 @@ async function verifyRetryAndCancel(page, state, profile, kind) {
   await button(editor, 'Cancel').click();
   await expect(editor).toHaveCount(0);
   assert.equal(JSON.stringify([...state.private.entries()]), prior, 'Cancel preserves the saved collection');
-  await button(content, 'EDIT').click();
+  await button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT').click();
   await editor.getByRole('button', { name: 'Edit Text 1', exact: true }).click();
   await text.fill(`${privateText(kind)} RETRIED`);
   state.dropResponse = true;
@@ -407,7 +407,7 @@ async function verifyNavigationDiscard(page, state, shot) {
     await (await tab(profile, visibility === 'private' ? privateTitle('country') : sharedTitles[0])).click();
     const before = sharedLocations(page).snapshot().knowledgeRecords;
     const requests = state.requests.length;
-    if (visibility === 'private') await button(profile.locator('.profile-tab-content'), 'EDIT').click();
+    if (visibility === 'private') await button(profile.locator('.knowledge-header'), 'EDIT').click();
     else await button(profile.locator('.knowledge-content-toolbar'), 'EDIT').click();
     const editor = profile.locator('.knowledge-editor'), text = editor.getByLabel('Block 1 text', { exact: true });
     await text.fill(`UNSAVED ${visibility.toUpperCase()} NAVIGATION DRAFT`);
@@ -457,7 +457,7 @@ async function verifyGates(page, state, shot) {
   };
   let profile = await singaporeProfile();
   await (await tab(profile, privateTitle('port'))).click();
-  await button(profile.locator('.profile-tab-content'), 'EDIT').click();
+  await button(profile.locator('.knowledge-header'), 'EDIT').click();
   await profile.getByLabel('Block 1 text').fill('UNSAVED OWNER SECRET');
   const beforeWrites = state.requests.length + state.supplierWrites.length;
   state.user = { ...user, capabilities: { testWorkspace: false, appearancePreview: false }, id: '10000000-0000-4000-8000-000000000002', email: 'another@example.test', displayName: 'OTHER ADMIN' };

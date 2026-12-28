@@ -180,6 +180,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       await expect.poll(() => page.evaluate(() => Object.values(localStorage).some(value => value.includes('SYNTHETIC SUPPLIER') || value.includes('CANONICAL SUPPLIER')))).toBe(false);
       await button(attachments, 'Close dialog').click();
       await dialog.getByRole('tab', { name: 'Documents and Links', exact: true }).click();
+      await expect(dialog.getByRole('heading', { name: 'UPLOADED DOCUMENTS', exact: true })).toBeVisible();
       await button(dialog, documentName).click();
       const preview = page.getByRole('dialog', { name: documentName, exact: true });
       await expect(preview.getByRole('link', { name: 'Open link' })).toHaveAttribute('href', 'https://example.test/Synthetic-Refinery-Guide.pdf');

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import KnowledgeUpdateButton from './KnowledgeUpdateButton';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, LockKeyhole, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
@@ -110,6 +111,7 @@ export interface ProfileTabEditorNavigation {
   onSelectEditorTab?: (id: string) => void;
   onManageTabs?: () => void;
   initialEditing?: boolean;
+  editSlot?: HTMLElement | null;
 }
 function ProfileContentBlockView({ block }: { block: ProfileContentBlock }) {
   const [page, setPage] = useState(0);
@@ -122,14 +124,17 @@ function ProfileContentBlockView({ block }: { block: ProfileContentBlock }) {
     </div>{block.rows.length > 50 && <div className="knowledge-pagination"><button type="button" disabled={!index} onClick={() => setPage(index - 1)}>Previous</button><span>{index * 50 + 1}–{Math.min(index * 50 + 50, block.rows.length)} / {block.rows.length}</span><button type="button" disabled={(index + 1) * 50 >= block.rows.length} onClick={() => setPage(index + 1)}>Next</button></div>}
   </article>;
 }
-export function ProfileTabContent({ tab, canEdit, onSave, onDirtyChange, initialEditing = false, ...navigation }: ProfileTabEditorNavigation & {
+export function ProfileTabContent({ tab, canEdit, onSave, onDirtyChange, initialEditing = false, editSlot, ...navigation }: ProfileTabEditorNavigation & {
   tab: ProfileTabDescriptor; canEdit: boolean; onSave: (content: string) => Promise<void>; onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [editing, setEditing] = useState(initialEditing);
   const editable = useRef(canEdit); editable.current = canEdit;
   useEffect(() => { if (!canEdit) { setEditing(false); onDirtyChange?.(false); } }, [canEdit, onDirtyChange]);
   const content = decodeProfileTabContent(tab.content, tab.title);
-  return <section className="profile-tab-content"><header><h3>{tab.title}</h3>{canEdit && !editing && <KnowledgeUpdateButton contribution={tab.visibility === 'shared'} onClick={() => setEditing(true)} />}</header>
+  const edit = canEdit && !editing && <KnowledgeUpdateButton contribution={tab.visibility === 'shared'} onClick={() => setEditing(true)} />;
+  return <section className="profile-tab-content"><header><h3>{tab.title}</h3>
+    {editSlot === undefined ? edit : editSlot && createPortal(edit, editSlot)}
+  </header>
     {editing && canEdit ? <KnowledgeEditor embedded readOnlyNames target={{ kind: 'supplier', id: tab.id }} initial={profileTabDocument(tab)} initialSection={tab.id}
       {...navigation} onDirtyChange={onDirtyChange} saveLabel="SAVE" contribution={tab.visibility === 'shared'}
       onCommit={async document => { if (!editable.current) throw new Error('Tab editing unavailable.'); await onSave(encodeProfileTabContent(document.sections[0].blocks)); }}

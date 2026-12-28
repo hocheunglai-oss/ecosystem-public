@@ -72,7 +72,11 @@ test('sent email batches check owner, LIVE mode and exact revision lists before 
    assert.equal((await submit({...body,action},f)).status,200);
    assert.deepEqual(f.calls,[{name:'eco_sent_email_batch',args:{p_input:{...body,action}}}]);
  }
- for(const change of [{items:[]},{items:[item,item]},{items:[{...item,expectedRevision:0}]},{items:[{...item,vessel:'EDIT'}]},
+ const explicit={...body,items:[{...item,unconfirmed:true}]};
+ const unconfirmed=fixture();
+ assert.equal((await submit(explicit,unconfirmed)).status,200);
+ assert.deepEqual(unconfirmed.calls,[{name:'eco_sent_email_batch',args:{p_input:explicit}}]);
+ for(const change of [{...explicit,action:'cancel-batch'},{items:[{...item,unconfirmed:false}]},{items:[]},{items:[item,item]},{items:[{...item,expectedRevision:0}]},{items:[{...item,vessel:'EDIT'}]},
    {action:'confirm-batch'},{action:'lost'},{batchId:randomUUID()},{dataMode:'test'},{ownerId:user.id}]){
    const f=fixture();
    assert.equal((await submit({...body,...change},f)).status,400);

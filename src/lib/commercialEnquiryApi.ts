@@ -39,6 +39,7 @@ function summary(value: unknown, owner: string): CommercialEnquirySummary {
   if (uuid(value.batchId) && Number.isSafeInteger(value.batchSize) && Number.isSafeInteger(value.batchPosition)
     && Number(value.batchPosition) >= 1 && Number(value.batchPosition) <= Number(value.batchSize) && Number(value.batchSize) <= 60) {
     item.batchId = value.batchId;
+    item.batchCanResend = value.batchCanResend === true;
     item.batchSize = Number(value.batchSize);
     item.batchPosition = Number(value.batchPosition);
   }
@@ -118,9 +119,10 @@ export const commercialEnquiryApi = {
       const item = summary(row, owner);
       if (!record(row) || typeof row.canResend !== 'boolean' || item.batchId !== sentBatch
         || !item.batchPosition || item.batchPosition <= position || item.status !== 'confirmed' || item.fixture || item.outcome
-        || !item.queue?.delivery || row.canResend && item.queue.delivery !== 'failed_before_send') throw unavailable();
+        || !item.queue?.delivery || row.canResend && item.queue.delivery !== 'failed_before_send'
+        || row.canResendUnconfirmed && item.queue.delivery !== 'manual_review') throw unavailable();
       position = item.batchPosition;
-      return { ...item, canResend: row.canResend };
+      return { ...item, canResend: row.canResend || row.canResendUnconfirmed === true };
     });
   },
   writeBatch: async (input: EmailBatchWrite | SentBatchWrite, signal?: AbortSignal) => {

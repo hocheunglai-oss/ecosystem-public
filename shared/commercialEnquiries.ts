@@ -65,14 +65,14 @@ function deliveryStatus(queue: CommercialQueue): string {
   if (!queue.delivery) return 'Awaiting connection';
   if (queue.delivery === 'sent') return 'Sent to WhatsApp';
   const attempts = queue.attempts ? ' · ' + queue.attempts + (queue.attempts === 1 ? ' attempt' : ' attempts') : '';
-  if (queue.delivery === 'manual_review') return 'Delivery needs review' + attempts;
+  if (queue.delivery === 'manual_review') return 'Delivery unconfirmed' + attempts;
   if (queue.delivery === 'failed_before_send') return 'Failed to send' + (queue.outage ? ' · Dispatcher ' + queue.outage : '') + attempts;
   if (queue.delivery === 'queued' && queue.retry) return 'WhatsApp retry queued';
   return queue.delivery === 'queued' ? 'Queued for WhatsApp' : 'Sending to WhatsApp' + attempts;
 }
 /** Safe projection used by both lists; never contains source, buyer or private notes. */
 export interface CommercialEnquirySummary {
-  batchId?: string; batchSize?: number; batchPosition?: number;
+  batchId?: string; batchSize?: number; batchPosition?: number; batchCanResend?: boolean;
   id: string; reference: string; ownerId: string; ownerName: string; revision: number;
   status: CommercialEnquiryStatus; vessel: string; imo: string; eta: string;
   products: CommercialProduct[]; port: CommercialPort | null; queue: CommercialQueue | null;
@@ -90,9 +90,9 @@ export interface CommercialEnquiryMutation {
   workingText?: string;
 }
 export type CommercialEnquiryDecision = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> &
-  ({ action: 'cancel' | 'postpone' | 'confirm-not-sent' } | { action: 'lost'; lostReason: BuyerLostReason });
+  ({ action: 'cancel' | 'postpone' } | { action: 'lost'; lostReason: BuyerLostReason });
 export type DispatchAlert = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> & { action: 'alert-dispatch' };
-export type CommercialDeliveryRetry = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> & { action: 'retry-delivery' };
+export type CommercialDeliveryRetry = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> & { action: 'retry-delivery' | 'resend-unconfirmed' | 'confirm-not-sent' };
 export interface CommercialEnquiryMutationResult { requestId: string; item: CommercialEnquiry }
 export interface EmailBatchRow { inboxId: string; rawText: string; receivedAt: string; record: CommercialEnquiry | null }
 export interface EmailBatchWrite {
@@ -102,7 +102,7 @@ export interface EmailBatchWrite {
 export interface SentBatchRow extends CommercialEnquirySummary { canResend: boolean }
 export interface SentBatchWrite {
   dataMode: 'live'; requestId: string; batchId: string; action: 'retry-batch' | 'cancel-batch';
-  items: Pick<CommercialEnquiryMutation, 'id' | 'expectedRevision'>[];
+  items: (Pick<CommercialEnquiryMutation, 'id' | 'expectedRevision'> & { unconfirmed?: true })[];
 }
 export const emailBatchBytes = 2_000_000;
 export type CommercialEnquiryQuery = { dataMode: 'live'; id: string } | { dataMode: 'live'; inboxId: string } | { dataMode: 'live'; scope: CommercialEnquiryScope; limit: number; cursor?: string; search?: string; ids?: string[] };

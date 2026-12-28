@@ -71,11 +71,11 @@ async function fixture(context, records=new Map(), operations=new Map()) {
             prior.queue.alert={email:'pending',whatsapp:'pending',automatic:false};
             return route.fulfill({json:{state:'pending',whatsapp:'pending',phone:'+12025550100'}});
           }
-          if (body.action === 'retry-delivery' || body.action === 'confirm-not-sent') {
+          if (body.action === 'retry-delivery' || body.action === 'resend-unconfirmed') {
             assert.equal(prior.ownerId, state.user.id);
-            const review = body.action === 'confirm-not-sent';
+            const review = body.action === 'resend-unconfirmed';
             assert.equal(prior.queue.delivery, review ? 'manual_review' : 'failed_before_send');
-            const item = { ...prior, revision: prior.revision + 1, queue: { ...prior.queue, delivery: review ? 'failed_before_send' : 'queued' } };
+            const item = { ...prior, revision: prior.revision + 1, queue: { ...prior.queue, delivery: 'queued' } };
             records.set(item.id, item);
             return route.fulfill({ json: { requestId: body.requestId, item } });
           }
@@ -229,7 +229,7 @@ async function exercisePagedReports(page, shot) {
     await expect(dialog.getByText('Queued for WhatsApp',{exact:true}).last()).toBeVisible();
     await expect(card(1)).toHaveAttribute('data-delivery','sent',{timeout:15000});
     await expect(dialog.getByText('Sent to WhatsApp',{exact:true})).toBeVisible();
-    await expect(card(26).getByRole('button',{name:'RETRY'})).toBeVisible();
+    await expect(card(26).getByRole('button',{name:'RESEND'})).toBeVisible();
     assert.deepEqual(polls,[[row(1).id,row(26).id]]);
     await expect(dialog.locator('[data-commercial-id]')).toHaveCount(50);
     await shot('delivery-refresh');
@@ -376,7 +376,8 @@ async function exerciseBatch(page, shot, dual) {
       id,reference:'SAMPLE-'+i,ownerId:owner.id,ownerName:owner.displayName,revision:2,status:'confirmed',
       vessel:reviewed.vessel,imo:reviewed.imo,eta:reviewed.eta,products:reviewed.products,port:sg,
       createdAt:stamp,confirmedAt:stamp,updatedAt:stamp,batchId,batchPosition:i+1,batchSize:3,
-      queue:{status:'awaiting_connection',queuedAt:stamp,delivery:i===1?'sent':'failed_before_send'},canResend:i!==1,
+      queue:{status:'awaiting_connection',queuedAt:stamp,delivery:i===1?'sent':dual&&i===2?'manual_review':'failed_before_send'},
+      canResend:i===0||!dual&&i===2,canResendUnconfirmed:dual&&i===2,batchCanResend:true,
     }));
     // Simulate a page boundary. The last member is visible only in bulk review.
     await page.route('**/api/enquiries/records?scope=workbench*',r=>r.fulfill({json:{
@@ -392,10 +393,12 @@ async function exerciseBatch(page, shot, dual) {
       assert.equal(input.dataMode,'live');
       assert.equal(input.batchId,batchId);
       const selection=retry?[confirmed[0],confirmed[2]]:[confirmed[1]];
-      assert.deepEqual(input.items,selection.map(({id,revision})=>({id,expectedRevision:revision})));
+      assert.deepEqual(input.items,selection.map(({id,revision,canResendUnconfirmed})=>({id,expectedRevision:revision,
+        ...(canResendUnconfirmed && {unconfirmed:true})})));
+      for(const item of confirmed)item.batchCanResend=false;
       for(const item of selection){
         item.revision++;
-        if(retry){item.canResend=false;item.queue.delivery='sent';}
+        if(retry){item.canResend=false;item.canResendUnconfirmed=false;item.queue.delivery='sent';}
         else item.outcome='cancelled';
       }
       return r.fulfill({json:{requestId:input.requestId,ids:selection.map(v=>v.id)}});
@@ -547,11 +550,23 @@ async function exerciseBatch(page, shot, dual) {
   const bulk=list.getByRole('button',{name:'BULK REVIEW',exact:true});
   const individual=list.locator('[data-commercial-id="'+sent.items[0].id+'"]');
   for(const action of ['AMEND','STEM','LOST','POSTPONE'])await expect(individual.getByRole('button',{name:action,exact:true})).toHaveCount(1);
-  await bulk.click();
+  const bar=list.locator('.email-batch-bar');
+  const resend=bar.getByRole('button',{name:'RESEND',exact:true});
+  await expect(resend).toBeVisible();
+  await bar.locator('.email-batch-toggle').click();
+  await expect(individual).toHaveCount(0);
+  await bar.scrollIntoViewIfNeeded();
+  assert.ok(await bar.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await shot('group-resend');
+  await resend.click();
   const review=page.locator('.sent-batch');
+  await expect(review.getByRole('button',{name:'CONFIRM RESEND (2)'})).toBeEnabled();
+  await expect(review).not.toContainText('SAMPLE BAY');
+  if(dual)await expect(review).toContainText('Delivery unconfirmed');
+  await review.getByRole('button',{name:'BACK'}).click();
   await expect(review.locator('.sent-batch-row')).toHaveCount(3);
-  await expect(review.locator('[data-delivery="failed_before_send"]')).toHaveCount(2);
-  await expect(review.getByRole('button',{name:'BULK CANCEL (3)'})).toBeEnabled();
+  await expect(review.locator('[data-delivery="failed_before_send"]')).toHaveCount(dual?1:2);
+  await expect(review.getByRole('button',{name:dual?'BULK CANCEL (2)':'BULK CANCEL (3)'})).toBeEnabled();
   await expect(review.getByRole('button',{name:/AMEND|STEM|LOST|POSTPONE/})).toHaveCount(0);
   assert.ok(await review.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await shot('sent-batch');
@@ -561,7 +576,10 @@ async function exerciseBatch(page, shot, dual) {
   await shot('bulk-resend');
   await review.getByRole('button',{name:'CONFIRM RESEND (2)'}).click();
   await expect(review).toHaveCount(0);
+  await expect(resend).toHaveCount(0);
+  await bar.locator('.email-batch-toggle').click();
   await expect(individual).toHaveAttribute('data-delivery','sent');
+  await expect(list.getByRole('button',{name:'RESEND',exact:true})).toHaveCount(0);
   await bulk.click();
   await expect(review.getByRole('button',{name:'BULK RESEND (0)'})).toBeDisabled();
   await review.getByRole('button',{name:'BULK CANCEL (3)'}).click();
@@ -767,8 +785,8 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       const ownCard = dialog.locator(`[data-commercial-id="${id}"]`);
       state.records.get(id).queue.delivery = 'manual_review';
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-      await expect(ownCard).toContainText('Delivery needs review');
-      await expect(ownCard.getByRole('button',{name:'RETRY',exact:true})).toHaveCount(0);
+      await expect(ownCard).toContainText('Delivery unconfirmed');
+      await expect(ownCard.getByRole('button',{name:'RESEND',exact:true})).toBeEnabled();
       await expect(ownCard.getByRole('button',{name:/alert administrator/i})).toHaveCount(0);
       Object.assign(state.records.get(id).queue, {delivery:'failed_before_send',attempts:2});
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
@@ -788,7 +806,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await shot('paused');
       delete state.records.get(id).queue.outage;
       delete state.records.get(id).queue.alert;
-      await ownCard.getByRole('button',{name:'RETRY',exact:true}).click();
+      await ownCard.getByRole('button',{name:'RESEND',exact:true}).click();
       await expect(ownCard).toContainText('Queued for WhatsApp');
       state.records.get(id).queue.delivery = 'sent';
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
@@ -878,15 +896,11 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       state.records.set(reviewId,{...confirmed,id:reviewId,vessel:'SAMPLE REVIEW',queue:{...confirmed.queue,delivery:'manual_review'}});
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
       const reviewCard = sentQueue.locator(`[data-commercial-id="${reviewId}"]`);
-      await expect(reviewCard.getByRole('button',{name:'RETRY',exact:true})).toHaveCount(0);
-      await reviewCard.getByRole('button',{name:'REVIEW DELIVERY',exact:true}).click();
-      const review = page.getByRole('dialog',{name:'REVIEW DELIVERY',exact:true});
-      await expect(review).toContainText('CHECK THE ORIGINAL WHATSAPP GROUP');
-      await review.getByRole('button',{name:'CONFIRM NOT SENT',exact:true}).click();
-      await expect(reviewCard).toContainText('Failed to send');
-      assert.equal(state.writes.at(-1).action,'confirm-not-sent');
-      await reviewCard.getByRole('button',{name:'RETRY',exact:true}).click();
+      await expect(reviewCard.getByRole('button',{name:'REVIEW DELIVERY',exact:true})).toHaveCount(0);
+      await reviewCard.getByRole('button',{name:'RESEND',exact:true}).click();
       await expect(reviewCard).toContainText('Queued for WhatsApp');
+      await expect(reviewCard.getByRole('button',{name:'RESEND',exact:true})).toHaveCount(0);
+      assert.equal(state.writes.at(-1).action,'resend-unconfirmed');
       state.records.delete(reviewId);
       await savedDraft.getByRole('button',{name:'CANCEL',exact:true}).click();
       const cancel=page.getByRole('dialog',{name:'CANCEL ENQUIRY',exact:true});

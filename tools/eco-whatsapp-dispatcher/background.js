@@ -129,13 +129,9 @@ async function send(tabId, documentId, token, job, beforeUncertainDelivery) {
     }
     await evaluate('clearSearch', groupName);
     searched = false;
-    // Allow an existing draft or outgoing message to render with the conversation.
+    // Allow a saved draft to render with the conversation.
     await wait(300);
     await checkSession();
-    if (await evaluate('matchingOutgoing', groupName, message)) {
-      beforeUncertainDelivery();
-      throw new DispatcherError('Matching message found. Check the group.');
-    }
     if (await evaluate('matchingDraft', groupName, message)) {
       beforeUncertainDelivery();
       throw new DispatcherError('Matching draft found. Check the group.');
@@ -232,12 +228,6 @@ async function processQueue(tabId, documentId, reportOnly) {
     renewWake(tabId);
     if (!job) {
       setWarning(Boolean(previousIssue));
-      // A hidden page's timer can be deferred. Nudge that same document only
-      // if the normal two-second poll hasn't already cancelled this fallback.
-      if (documentId) pollTimer = setTimeout(() => {
-        if (active || awakeTab !== tabId) return;
-        void chrome.tabs.sendMessage(tabId, { type: 'check-poll' }, { documentId }).catch(() => {});
-      }, 2500);
       return { idle: true };
     }
     delivering = true;
@@ -376,14 +366,27 @@ chrome.runtime.onMessage.addListener((input, sender, respond) => {
         sender.frameId !== 0) throw new Error('Invalid dispatcher request.');
     if (active || changing) return {};
     active = true;
+    const reportOnly = input.type === 'report-only';
+    let delay = 5500;
     try {
-      return await processQueue(id, sender.documentId, input.type === 'report-only');
+      const result = await processQueue(id, sender.documentId, reportOnly);
+      if (reportOnly || result?.idle || result?.sent) delay = 2500;
+      return result;
     } catch (error) {
       const connectionIssue = error instanceof DispatcherError ? error.message : 'ECO unavailable. Check the connection.';
       setWarning(true);
       await session.set({ connectionIssue });
       throw error;
-    } finally { delivering = active = false; }
+    } finally {
+      delivering = active = false;
+      // Chrome may defer the page timer after a delivery or a blocked screen
+      // as well as an idle claim. Only nudge the same paired, awake document.
+      const { documentId } = sender;
+      if (documentId && awakeTab === id) pollTimer = setTimeout(() => {
+        if (active || changing || awakeTab !== id) return;
+        void chrome.tabs.sendMessage(id, { type: 'check-poll' }, { documentId }).catch(() => {});
+      }, delay);
+    }
   }
   handle().then(result => respond({ ok: true, ...result })).catch(error => respond({
     ok: false, message: error instanceof DispatcherError ? error.message : 'ECO connection unavailable.',

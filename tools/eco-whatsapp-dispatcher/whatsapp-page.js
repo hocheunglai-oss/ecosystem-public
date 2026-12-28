@@ -103,28 +103,42 @@ function whatsappPage() {
       .filter(row => row && pane.contains(row) && visible(row));
     return [...new Set(rows)].filter(row => !rows.some(other => other !== row && other.contains(row)));
   }
-  function outgoing(group, message, requireTick = false) {
-    if (!composer(group)) return false;
-    const expected = messageKey(message);
-    const rows = [...main().querySelectorAll('[data-testid="msg-container"], .message-out, [data-id^="true_"]')];
-    // Check the newest message first and stop at the first complete match.
-    return rows.reverse().some(row => {
+  // A resend can have the same text as an earlier send. Snapshot row identities
+  // just before the click, including pending messages that may get a tick later.
+  let beforeClick;
+  function messageRows() {
+    const rows = main().querySelectorAll('[data-testid="msg-container"], .message-out, [data-id^="true_"]');
+    return [...new Set([...rows].map(row => row.closest('[data-id^="true_"]') || row.closest('.message-out') || row))];
+  }
+  // Some versions put the identifier on the wrapper of the labelled bubble.
+  const messageId = row => row.closest('[data-id]')?.dataset.id;
+  function matchesBody(row, expected) {
+    // A later amendment can remove the final grade. Never accept a prefix of the earlier message.
+    const bodies = row.querySelectorAll('[data-testid="msg-text"], .selectable-text, [data-pre-plain-text]');
+    if (!bodies.length) {
+      const line = messageKey(row.innerText);
+      return line === expected || line.replace(/\s+\d{1,2}:\d{2}(?:\s*[ap]m)?$/i, '') === expected;
+    }
+    return [...bodies].some(body =>
+      !body.closest('[data-testid="quoted-message"], [data-testid="quoted-msg"]') &&
+      messageKey(body.innerText) === expected);
+  }
+  function acknowledged(group, message) {
+    if (!beforeClick || !composer(group)) return false;
+    const rows = messageRows();
+    // Only the newest outgoing row can confirm this click. Older ticks, including
+    // a remounted row with the same WhatsApp ID, never confirm a pending resend.
+    for (const row of rows.reverse()) {
+      if (!visible(row) || row.closest('[data-testid="quoted-message"], [data-testid="quoted-msg"]')) continue;
       const labels = [...row.querySelectorAll('[aria-label]')].map(element => clean(element.getAttribute('aria-label')).toLowerCase());
-      const owns = row.closest('.message-out,[data-id^="true_"]') || labels.some(label => /^(you|你|您):?$/.test(label));
-      if (!owns || !visible(row)) return false;
-      const acknowledged = !requireTick || labels.some(label => /^(?:\d{1,2}:\d{2}\s*(?:[ap]m)?\s*)?(sent|delivered|read|已发送|已傳送|已送达|已送達|已读|已讀)$/.test(label)) ||
-        row.querySelector('[data-icon="msg-check"],[data-icon="msg-dblcheck"],[data-icon="msg-dblcheck-ack"],[data-icon="wds-ic-read"],[data-testid="msg-check"],[aria-label="wds-ic-read"]');
-      if (!acknowledged) return false;
-      // A later amendment can remove the final grade. Never accept a prefix of the earlier message.
-      const bodies = row.querySelectorAll('[data-testid="msg-text"], .selectable-text, [data-pre-plain-text]');
-      if (!bodies.length) {
-        const line = messageKey(row.innerText);
-        return line === expected || line.replace(/\s+\d{1,2}:\d{2}(?:\s*[ap]m)?$/i, '') === expected;
-      }
-      return [...bodies].some(body =>
-        !body.closest('[data-testid="quoted-message"], [data-testid="quoted-msg"]') &&
-        messageKey(body.innerText) === expected);
-    });
+      if (!row.matches('.message-out,[data-id^="true_"]') && !labels.some(label => /^(you|你|您):?$/.test(label))) continue;
+      const id = messageId(row);
+      if (beforeClick.nodes.has(row) || (id ? beforeClick.ids.has(id) : rows.length <= beforeClick.count)) return false;
+      if (!matchesBody(row, messageKey(message))) return false;
+      return Boolean(labels.some(label => /^(?:\d{1,2}:\d{2}\s*(?:[ap]m)?\s*)?(sent|delivered|read|已发送|已傳送|已送达|已送達|已读|已讀)$/.test(label)) ||
+        row.querySelector('[data-icon="msg-check"],[data-icon="msg-dblcheck"],[data-icon="msg-dblcheck-ack"],[data-icon="wds-ic-read"],[data-testid="msg-check"],[aria-label="wds-ic-read"]'));
+    }
+    return false;
   }
   function selectText(element) {
     element.focus();
@@ -145,9 +159,9 @@ function whatsappPage() {
       const element = composer(name);
       return Boolean(element && messageKey(element.innerText || element.textContent) === messageKey(message));
     },
-    matchingOutgoing: (group, message) => outgoing(group, message),
     groupOpen: name => Boolean(composer(name)),
-    acknowledged: (group, message) => outgoing(group, message, true),
+    acknowledged,
+    clearReceipt: () => { beforeClick = undefined; },
     startSearch: name => {
       const current = screen();
       return Boolean(current && !current.menu && !clean(current.value) && point(current.element) &&
@@ -186,7 +200,7 @@ function whatsappPage() {
     stage: (name, message) => {
       const element = composer(name);
       if (!element || blocked() || shown('[role="menu"]').length || !plainComposer(element) ||
-          document.activeElement !== element || clean(fieldText(element)) || outgoing(name, message)) return false;
+          document.activeElement !== element || clean(fieldText(element))) return false;
       if (!/[\r\n]/.test(message)) return document.execCommand('insertText', false, message);
       // WhatsApp's rich editor can drop line breaks on insertText. Give its
       // paste handler plain text without reading or changing the clipboard.
@@ -203,7 +217,7 @@ function whatsappPage() {
     },
     submission: (name, message, deadline) => {
       const element = composer(name);
-      if (!element || blocked() || shown('[role="menu"]').length || !plainComposer(element) || !matchesDraft(element, message) || outgoing(name, message)) return null;
+      if (!element || blocked() || shown('[role="menu"]').length || !plainComposer(element) || !matchesDraft(element, message)) return null;
       const rect = element.getBoundingClientRect();
       const controls = element.closest('footer') || main();
       const buttons = [...controls.querySelectorAll('button[aria-label="Send"],[role="button"][aria-label="Send"],[data-testid="compose-btn-send"],[data-icon="wds-ic-send-filled"],[data-icon="send"]')]
@@ -215,6 +229,8 @@ function whatsappPage() {
       });
       if (targets.length !== 1 || !point(targets[0])) return null;
       if (deadline !== undefined) {
+        const rows = messageRows();
+        beforeClick = { nodes: new WeakSet(rows), ids: new Set(rows.map(messageId).filter(Boolean)), count: rows.length };
         if (!Number.isFinite(deadline) || Date.now() >= deadline) return null;
         targets[0].click();
       }

@@ -29,6 +29,13 @@ async function mock(context, mode = 'admin') {
       assert.equal(route.request().headers()['x-eco-data-mode'],'live');
       if(params.get('view')==='supplierCounts') return route.fulfill({json:{[record.id]:1}});
       if(state.fixtureFailure) return route.fulfill({status:503,json:{}});
+      if(params.get('view')==='supplierStatistics'){
+        assert.equal(params.get('portId'),'port-singapore');
+        assert.equal(params.get('supplierId'),record.id);
+        const series=scale=>Array.from({length:12},(_,i)=>({month:i+1,current:i<11?(i%5+2)*scale:0,previous:(6-i%4)*scale}));
+        return route.fulfill({json:{year:2026,through:'2026-11-30',monthly:series(175),stems:series(1),
+          totalStems:13,totalVolume:2275,volumeRank:1,stemRank:2,suppliers:8,cancelled:1,estimated:false}});
+      }
       return route.fulfill({json:params.get('supplierId')===record.id?[{id:'booking',vessel:'SHARED VESSEL',date:'2026-11-10',
         lines:[{grade:'VLSFO',quantity:'150',price:510,recordedPrice:null},{grade:'LSMGO',quantity:'25',price:null,recordedPrice:'1.37 / liter'}]}]:[]});
     }
@@ -178,6 +185,19 @@ for (const [engine,browserType] of [['chromium',chromium],['webkit',webkit]]) {
             await report.getByLabel('Search fixtures').fill('');
             await expect(report.locator('tbody tr')).toHaveCount(2);
             await screenshot(page,`${prefix}-profile-fixtures`,width);
+            await workspace.getByRole('tab',{name:'Supplier statistics',exact:true}).click();
+            const stats=workspace.getByRole('region',{name:'Supplier statistics'});
+            await expect(stats).toContainText('2 / 8');
+            await expect(stats).toContainText('1 / 8');
+            await expect(stats.locator('li')).toHaveCount(24);
+            await expect(workspace.getByRole('button',{name:'EDIT',exact:true})).toHaveCount(0);
+            await screenshot(page,`${prefix}-profile-statistics`,width);
+            state.fixtureFailure=true;
+            await stats.getByRole('button',{name:'REFRESH'}).click();
+            await expect(stats.getByRole('alert')).toBeVisible();
+            state.fixtureFailure=false;
+            await stats.getByRole('button',{name:'REFRESH'}).click();
+            await expect(stats.locator('li')).toHaveCount(24);
             await workspace.getByRole('button',{name:'Supplier results',exact:true}).click();
           }else await quick.getByRole('button',{name:'Close dialog',exact:true}).click();
           await expect(table).toBeVisible();

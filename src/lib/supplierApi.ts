@@ -1,3 +1,5 @@
+import { normalizeAccessPhone } from '../../shared/access';
+import { applicableInfo } from '../../shared/suppliers';
 import { assertLiveDataWritable } from './testWorkspaceGuard';
 import { useCallback, useEffect, useState } from 'react';
 import type { SupplierRecord, SupplierUpdate, SupplierCreate, SupplierArchive, SupplierListQuery } from '../../shared/suppliers';
@@ -24,13 +26,17 @@ async function request<T>(path: string, body?: unknown, signal?: AbortSignal): P
   if (!response.ok) throw Object.assign(new Error(result.message ?? 'Supplier request failed.'), { status: response.status });
   return result as T;
 }
+function profile({ item }: { item: SupplierRecord }) {
+  return { item: { ...item, info: applicableInfo(item.info), contacts: item.contacts.map(contact =>
+    ({ ...contact, phone: normalizeAccessPhone(contact.phone) })) } };
+}
 export const supplierApi = {
   picOptions: (signal?: AbortSignal) => request<{ options: string[] }>('pic-options', undefined, signal),
   list: (query: SupplierQuery = {}, signal?: AbortSignal) => request<SupplierPage>(`list${supplierQuery(query)}`, undefined, signal),
-  detail: (id: string, signal?: AbortSignal) => request<{ item: SupplierRecord }>(`detail?id=${encodeURIComponent(id)}`, undefined, signal),
+  detail: (id: string, signal?: AbortSignal) => request<{ item: SupplierRecord }>(`detail?id=${encodeURIComponent(id)}`, undefined, signal).then(profile),
   create: (input: SupplierCreate) => request<{ item: SupplierRecord }>('create', input),
   archive: (input: SupplierArchive) => request<{ id: string; revision: number; archivedAt: string }>('archive', input),
-  update: (input: SupplierUpdate) => request<{ item: SupplierRecord }>('update', input),
+  update: (input: SupplierUpdate) => request<{ item: SupplierRecord }>('update', input).then(profile),
 };
 export function announceSupplierUpdate(): void { window.dispatchEvent(new Event('eco-suppliers-updated')); }
 

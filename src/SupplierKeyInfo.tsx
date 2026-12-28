@@ -1,4 +1,4 @@
-import type { SupplierInfo } from '../shared/suppliers';
+import { bdnEnabled, type SupplierInfo } from '../shared/suppliers';
 import { supplierGrades } from './lib/supplierPresentation';
 import { supplierPicChoices } from './lib/supplierPicSelection';
 import './supplier-key-info.css';
@@ -44,16 +44,17 @@ function readValue(key: keyof SupplierInfo, value: string) {
 }
 
 export default function SupplierKeyInfo({ info, editor }: { info: SupplierInfo; editor?: Editor }) {
+  const disabled = (key: keyof SupplierInfo) => (key === 'foBdn' || key === 'goBdn') && !bdnEnabled(info.availableGrade, key);
   return <dl className="supplier-key-info">{infoFields.map(([key, label]) => <div key={key}>
     <dt>{label}</dt>
-    <dd>{!editor ? readValue(key, info[key])
+    <dd>{!editor ? readValue(key, disabled(key) ? '' : info[key])
       : key === 'availableGrade' ? <GradeButtons value={info[key]} editor={editor} />
       : key === 'supplierTrader' && editor.pic ? <select aria-label={label} value={info[key]} disabled={editor.saving || editor.pic.disabled}
         onChange={event => editor.change(key, event.target.value)}>
         {supplierPicChoices(editor.pic.options, info[key]).map(option =>
           <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
       </select>
-      : <input aria-label={label} value={info[key]} maxLength={2000} disabled={editor.saving} onChange={event => editor.change(key, event.target.value)} />}
+      : <input aria-label={label} value={disabled(key) ? '' : info[key]} maxLength={2000} disabled={editor.saving || disabled(key)} onChange={event => editor.change(key, event.target.value)} />}
     </dd>
   </div>)}</dl>;
 }

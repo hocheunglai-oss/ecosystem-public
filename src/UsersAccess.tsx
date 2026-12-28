@@ -299,8 +299,7 @@ export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: 
         <form onSubmit={save}>
           <label>Name<input value={draft.displayName} onChange={event => editDraft('displayName', event.target.value)} maxLength={120} required disabled={locked || resetting || deleting} /></label>
           <label>Email<input type="email" value={draft.email} onChange={event => editDraft('email', event.target.value)} readOnly={!creating} required disabled={locked || resetting || deleting} autoComplete="off" /></label>
-          <label>WhatsApp phone<input type="tel" value={draft.phone} onChange={event => editDraft('phone', event.target.value)}
-            onBlur={() => { const phone = normalizeAccessPhone(draft.phone); if (phone !== draft.phone) editDraft('phone', phone); }}
+          <label>WhatsApp phone<input type="tel" value={draft.phone} onChange={event => editDraft('phone', normalizeAccessPhone(event.target.value))}
             maxLength={64} title="International phone number beginning with +" disabled={locked || resetting || deleting} autoComplete="off" /></label>
           <label>Office<span className="users-access-select"><select aria-label="Office" value={draft.officeId} onChange={event => editDraft('officeId', event.target.value)} disabled={locked || resetting || deleting} required>
             {offices.map(office => <option value={office.id} key={office.id}>{office.name}</option>)}</select></span></label>

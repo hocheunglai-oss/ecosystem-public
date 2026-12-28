@@ -2,6 +2,15 @@
 export const supplierContractVersion = 1 as const;
 export const supplierInfoKeys = ['paymentTerms','qualityClaimBar','supplierTrader','availableGrade','foBdn','goBdn'] as const;
 export type SupplierInfo = Record<typeof supplierInfoKeys[number], string>;
+export const supplierGrades = (value: string): string[] => [...new Set(value.split(/[,/·]/).map(item => item.trim().toUpperCase()).filter(Boolean))];
+export function bdnEnabled(available: string, key: 'foBdn' | 'goBdn') {
+  const grades = supplierGrades(available);
+  return key === 'goBdn' ? grades.includes('LSMGO') : grades.includes('HSFO') || grades.includes('VLSFO');
+}
+export function applicableInfo(info: SupplierInfo): SupplierInfo {
+  return { ...info, foBdn: bdnEnabled(info.availableGrade, 'foBdn') ? info.foBdn : '',
+    goBdn: bdnEnabled(info.availableGrade, 'goBdn') ? info.goBdn : '' };
+}
 export interface SupplierSource { id:string; type:'mpa'|'spc'|'infospectrum'|'website'|'user'; title:string; url:string; documentDate:string; retrievedAt:string; page?:string; reference?:string }
 export interface SupplierContact { id:string; role:'sales'|'ops'|'general'; name:string; phone:string; email:string; sourceId:string }
 export interface SupplierBarge { id:string; name:string; imo:string; grade:string; capacity:string; sourceId:string }

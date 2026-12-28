@@ -1,5 +1,5 @@
 import type { SupplierSummary, SupplierRecord, SupplierContact, SupplierSource } from '../../shared/suppliers';
-export const supplierGrades = (value: string): string[] => [...new Set(value.split(/[,/·]/).map(item => item.trim().toUpperCase()).filter(Boolean))];
+export { supplierGrades } from '../../shared/suppliers';
 export const normalizeSupplierName = (value: string): string => value.replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
 export function supplierName(record: Pick<SupplierSummary, 'legalName' | 'shortName'>): string { return normalizeSupplierName(record.legalName.trim() || record.shortName); }
 export function supplierShortName(record: Pick<SupplierSummary, 'legalName' | 'shortName'>): string { return normalizeSupplierName(record.shortName.trim() || record.legalName); }

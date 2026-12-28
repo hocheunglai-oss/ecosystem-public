@@ -121,3 +121,6 @@
   .port-stat-stack thead th:first-child { width: auto; }
   #root .port-stat-stack thead th { font-size: 11px; }
 }
+.port-stat-stack > .port-stat-grid { margin: 0; }
+.port-report-card > .port-report-toolbar { padding: 10px; margin: 0; font-variant-numeric: tabular-nums; }
+.port-report-card > .port-report-toolbar strong { font-size: var(--ui-text-title); }

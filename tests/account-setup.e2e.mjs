@@ -99,6 +99,7 @@ for (const engine of [chromium,webkit]) {
       if(width!==320){
         await page.getByLabel('Name',{exact:true}).fill('New name');
         await page.getByLabel('WhatsApp phone',{exact:true}).fill('+852 8765 4321');
+        await expect(page.getByLabel('WhatsApp phone',{exact:true})).toHaveValue('+85287654321');
         await btn('Submit request').click();await btn('Confirm other details').waitFor();
         expect(requests.map(r=>r.requestedValue||r.requestedPhone)).toEqual(['NEW NAME','+85287654321']);
         await shot('pending');

@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 const exec=promisify(execFile),lit=v=>`'${String(v).replaceAll("'","''")}'`,json=v=>`${lit(JSON.stringify(v))}::jsonb`;
 const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333'];
 const sessions=['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','cccccccc-cccc-4ccc-8ccc-cccccccccccc'];
-const info={paymentTerms:'30 days',qualityClaimBar:'30 days',supplierTrader:'Otto',availableGrade:'VLSFO',foBdn:'FO',goBdn:'GO'};
+const info={paymentTerms:'30 days',qualityClaimBar:'30 days',supplierTrader:'Otto',availableGrade:'VLSFO, LSMGO',foBdn:'FO',goBdn:'GO'};
 const record=extra=>({id:randomUUID(),legacyIds:['legacy-'+randomUUID()],sourceKey:'spc:'+randomUUID(),legalName:'Fixture Maritime Pte Ltd',shortName:'FIXTURE',aliases:['Fixture'],countryCode:'SG',countryName:'Singapore',portName:'Singapore',nameStatus:'verified',legalNameSourceId:'mpa',info,contacts:[{id:'contact',role:'sales',name:'Fixture contact',phone:'+6590000000',email:'sales@example.test',sourceId:'spc'}],barges:[{id:'barge',name:'Fixture Barge',imo:'1234567',grade:'VLSFO',capacity:'5000',sourceId:'spc'}],facts:[{label:'Licence',value:'Listed',sourceId:'mpa'}],sources:[{id:'mpa',type:'mpa',title:'Synthetic authority source',url:'https://example.test/list.pdf',documentDate:'2026-09-04',retrievedAt:'2026-10-14T00:00:00Z',page:'1'},{id:'spc',type:'spc',title:'Synthetic operational source',url:'https://example.test/suppliers',documentDate:'',retrievedAt:'2026-10-14T00:00:00Z'}],...extra});
 const batch=records=>({requestId:randomUUID(),operatorId:ids[0],sourceHash:'a'.repeat(64),records});
 const page=extra=>({search:'',country:'',grade:'',trader:'',page:1,limit:50,...extra});
@@ -83,6 +83,8 @@ test('suppliers SQL against isolated native PostgreSQL',async t=>{
   await query(`update eco_private.users set display_name=case id when ${lit(ids[0])} then 'Admin Only' when ${lit(ids[1])} then 'Active SPC' else 'Ordinary' end,is_spc_trader=id=${lit(ids[1])}`);
   const supplier=record({info:{...info,supplierTrader:'Retired PIC'}});await service('eco_import_suppliers',batch([supplier]));
   const count=async()=>Number(await query(`select count(*) from eco_private.supplier_contributions where supplier_id=${lit(supplier.id)}::uuid`));
+  await assert.rejects(call(0,'eco_update_supplier',{...update(supplier),info:{...supplier.info,availableGrade:'VLSFO'}}),/matching grade/);
+  await assert.rejects(call(0,'eco_update_supplier',{...update(supplier),contacts:supplier.contacts.map(c=>({...c,phone:'+65-90000000'}))}),/phone number/);
   const unchanged=await call(0,'eco_update_supplier',update(supplier));assert.equal(unchanged.info.supplierTrader,'Retired PIC');assert.equal(await count(),1);
   for(const name of ['Admin Only','Ordinary','Unknown Person','Retired PIC 2']){
    await assert.rejects(call(0,'eco_update_supplier',{...update(unchanged),info:{...unchanged.info,supplierTrader:name}}),/active SPC trader/);
@@ -116,7 +118,7 @@ test('suppliers SQL against isolated native PostgreSQL',async t=>{
   await assert.rejects(service('eco_import_suppliers',batch([record({sources:[{id:'mpa',type:'mpa',title:'Source',url:'javascript:alert(1)',documentDate:'',retrievedAt:'2026'}]})])),/Invalid source/);
  });
  await t.test('list searches legal/short/aliases and filters with stable bounded pagination; legacy resolves same UUID',async()=>{
-  await seed();const a=record({legalName:'Alpha Name',shortName:'ALPHA',aliases:['Old Alpha'],contacts:[{id:'unnamed',role:'general',name:'',phone:'+6590000000',email:'',sourceId:'spc'}]}),b=record({legalName:'Beta Name',shortName:'BETA',countryCode:'KR',countryName:'Korea',portName:'Busan',info:{...info,availableGrade:'LSMGO',supplierTrader:'Lee'}});await service('eco_import_suppliers',batch([a,b]));
+  await seed();const a=record({legalName:'Alpha Name',shortName:'ALPHA',aliases:['Old Alpha'],contacts:[{id:'unnamed',role:'general',name:'',phone:'+6590000000',email:'',sourceId:'spc'}]}),b=record({legalName:'Beta Name',shortName:'BETA',countryCode:'KR',countryName:'Korea',portName:'Busan',info:{...info,availableGrade:'LSMGO',foBdn:'',supplierTrader:'Lee'}});await service('eco_import_suppliers',batch([a,b]));
   assert.equal((await call(1,'eco_list_suppliers',page())).total,2);const first=await call(1,'eco_list_suppliers',page({limit:1}));const second=await call(1,'eco_list_suppliers',page({limit:1,page:2}));assert.equal(first.items[0].id,a.id);assert.equal(second.items[0].id,b.id);assert.equal(first.items[0].contacts,undefined);assert.equal(first.items[0].contactCount,1);
   for(const filter of [{search:'Old Alpha'},{country:'SG'},{grade:'VLSFO'},{trader:'Otto'}])assert.deepEqual((await call(1,'eco_list_suppliers',page(filter))).items.map(x=>x.id),[a.id]);
   assert.equal((await call(1,'eco_list_suppliers',page({search:'%'}))).total,0);

@@ -68,6 +68,9 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       const dialog=await openEnquiry(page);
       await expect(dialog.getByRole('button',{name:'CHECK IMO',exact:true})).toBeDisabled();
       const eta=dialog.getByLabel('ETA',{exact:true});
+      await dialog.getByLabel('Raw enquiry',{exact:true}).fill('Vessel: SAMPLE MARINER\nPort: Singapore\nDATE : 30 DEC–05 JAN, 2027\nVLSFO: 500 MT');
+      await expect(eta).toHaveValue('30 DEC - 5 JAN');
+      await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue('SAMPLE MARINER / SG 30 DEC - 5 JAN / VLSFO 500 MT');
       await dialog.getByLabel('Raw enquiry',{exact:true}).fill('Sent: 8 Dec 2026 09:00\nVessel: SAMPLE MARINER\nPort: Singapore\nETA\n25 DEC 2026 - 10 JAN 2027\nVLSFO: 500 MT');
       await expect(eta).toHaveValue('25 DEC - 10 JAN');
       await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue('SAMPLE MARINER / SG 25 DEC - 10 JAN / VLSFO 500 MT');

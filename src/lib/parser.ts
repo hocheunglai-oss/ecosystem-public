@@ -208,6 +208,13 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number, re
   if (incompleteEnd.test(context)) warnings.push('The delivery date range is incomplete. Enter the month at both ends.')
   const named = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${monthToken})(?:\\s*,?\\s*([1-9]\\d{3}))?\\b`, 'gi')
   const namedEndpoints = Array.from(context.matchAll(named), match => namedEndpoint(match[1], match[2], match[3]))
+  // A trailing January year anchors the immediately preceding December.
+  // Do not join separate schedule fields or alternative dates.
+  if (namedEndpoints.length === 2 && !namedEndpoints[0].year && namedEndpoints[0].month === 12
+    && namedEndpoints[1].month === 1 && namedEndpoints[1].year && namedEndpoints[1].year > 1000
+    && /\bdec(?:ember)?[ \t]*(?:-|~|to)[ \t]*\d{1,2}(?:st|nd|rd|th)?\s*jan(?:uary)?\b/i.test(context)) {
+    namedEndpoints[0].year = namedEndpoints[1].year - 1
+  }
   const dates = [...namedEndpoints]
   const namedRange = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|/|to|~)\\s*(\\d{1,2})(?:st|nd|rd|th)?\\s*(${monthToken})(?:\\s*,?\\s*([1-9]\\d{3}))?\\b`, 'gi')
   for (const match of context.matchAll(namedRange)) {

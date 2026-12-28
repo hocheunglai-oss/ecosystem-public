@@ -95,7 +95,7 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
         if (latest.size) setRows(current => current.map(row => {
           const update = latest.get(row.id);
           return pendingDelivery(row) && update?.ownerId === owner && update.revision === row.revision && update.queue
-            ? { ...row, queue: update.queue } : row;
+            ? { ...row, queue: update.queue, batchCanResend: update.batchCanResend } : row;
         }));
       } finally {
         polling = false;
@@ -115,7 +115,9 @@ export function useCommercialEnquiries(owner: string, enabled: boolean, scope: C
     if (active.current.scope === 'singapore' && !item.queue) return;
     setRows(current => {
       if (current.some(row => row.id === item.id && row.revision > item.revision)) return current;
-      const rows = current.filter(row => row.id !== item.id);
+      const rows = current.filter(row => row.id !== item.id).map(row =>
+        item.batchId && row.batchId === item.batchId && item.status === 'confirmed'
+          ? { ...row, batchCanResend: item.batchCanResend } : row);
       const active = item.outcome !== 'lost' && item.outcome !== 'cancelled';
       return (scope === 'lost' ? item.outcome === 'lost' : active) ? [item, ...rows] : rows;
     });

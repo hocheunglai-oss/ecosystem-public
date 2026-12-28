@@ -207,7 +207,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   const [linked, setLinked] = useState<Record<string, string>>({});
   const buyerCreditAvailable = useBuyerCreditAvailable();
   const { items, selected, select, clearSelection, retry: refreshInbox } = useInbox();
-  const [batch, setBatch] = useState<{ id: string; sent: boolean } | null>(
+  const [batch, setBatch] = useState<{ id: string; sent: boolean; resend?: boolean } | null>(
     liveEnabled && canTrade(actor) && context?.emailBatchId && selected?.batchId === context.emailBatchId
       ? { id: context.emailBatchId, sent: false } : null);
   const batchLookups = useMemo<BatchLookups>(() => ({ results: new Map(), starts: [] }), [actor.id, liveEnabled]);
@@ -387,10 +387,10 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   function newEnquiry() {
     void navigate({ kind: 'new', id: uid('draft') });
   }
-  async function reviewBatch(id: string, sent = false) {
+  async function reviewBatch(id: string, sent = false, resend = false) {
     if (selectionPending.current || !liveEnabled || !canTrade(actor)) return;
     if (flushDraft.current && !await flushDraft.current()) return;
-    setBatch({id, sent});
+    setBatch({id, sent, resend});
   }
   function sentBatchComplete(write: Omit<SentBatchWrite, 'requestId'>) {
     setBatch(null);
@@ -440,9 +440,9 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const sending = item.queue?.delivery === 'sending';
     const isDraft = item.status === 'draft';
     const canDecide = liveEnabled && !sending && (isDraft || singapore);
-    const needsDeliveryReview = item.queue?.delivery === 'manual_review';
-    const canAmend = canDecide && singapore && !needsDeliveryReview;
-    const canRetry = canDecide && open && item.queue?.delivery === 'failed_before_send'
+    const unconfirmed = item.queue?.delivery === 'manual_review';
+    const canAmend = canDecide && singapore && !unconfirmed;
+    const canRetry = canDecide && open && (unconfirmed || item.queue?.delivery === 'failed_before_send')
       && hasEnquiryImo(item.imo) && Boolean(item.vessel.trim() && reviewEnquiryEta(item.eta).eta && item.products.length)
       && item.products.every(product => Boolean(parseProductQuantity(product.quantityText)));
     const label = item.queue ? deliveryLabel(item.queue, item.outcome || (singapore && item.queue.delivery === 'sent' ? '(SENT TO SPC)' : undefined))
@@ -456,11 +456,10 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       data-commercial-id={item.id} data-delivery={item.queue?.delivery}>
       <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{summary}</button>
       {canDecide && <div className="center-lifecycle" aria-label={name + ' actions'}>
-        {canRetry && <button type="button" disabled={retrying} onClick={() => void retryDelivery(item)}>RETRY</button>}
-        {open && (needsDeliveryReview || item.queue?.delivery === 'failed_before_send') &&
+        {canRetry && <button type="button" disabled={retrying} onClick={() => void retryDelivery(item)}>RESEND</button>}
+        {open && (unconfirmed || item.queue?.delivery === 'failed_before_send') &&
           (item.queue?.alert || (item.queue?.attempts ?? 0) >= 2 || (item.queue?.userRetries ?? 0) > 0) &&
           <DispatchAlertButton key={item.revision} item={item} refresh={() => void commercial.reload()} />}
-        {open && needsDeliveryReview && <button type="button" onClick={() => void openDecision(item, 'confirm-not-sent')}>REVIEW DELIVERY</button>}
         {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>AMEND</button>}
         {singapore && open && <>
           <button type="button" onClick={() => setHandoff(item)}>STEM</button>
@@ -476,7 +475,8 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     if (retrying) return;
     setRetrying(true);
     try {
-      const result = await commercialEnquiryApi.mutate(actor.id, { action: 'retry-delivery', dataMode: 'live',
+      const result = await commercialEnquiryApi.mutate(actor.id, {
+        action: item.queue?.delivery === 'manual_review' ? 'resend-unconfirmed' : 'retry-delivery', dataMode: 'live',
         id: item.id, expectedRevision: item.revision, requestId: crypto.randomUUID() });
       sharedSaved(result.item);
     } catch (error) {
@@ -593,14 +593,18 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       const prefix = members[0].name.trim().split(/\s+/)[0]?.toUpperCase();
       const label = prefix && members.every(m => m.name.trim().split(/\s+/)[0]?.toUpperCase() === prefix)
         ? prefix : 'EMAIL';
+      const canResend = sent && members.some(({item}) => 'batchCanResend' in item && item.batchCanResend);
       return <div key={id} className="email-batch-group">
         <div className="email-batch-bar">
           <button type="button" className="email-batch-toggle" aria-expanded={expanded}
             onClick={() => setBatchOpen(current => ({ ...current, [groupKey]: !expanded }))}>
             <ChevronRight size={16} /><strong>{label} - {count}</strong>
           </button>
-          {canTrade(actor) && <button type="button" className="button secondary" onClick={() => void reviewBatch(id, sent)}>
-            BULK REVIEW</button>}
+          {canTrade(actor) && <div className="email-batch-actions">
+            {canResend && <button type="button" className="button primary" disabled={retrying}
+              onClick={() => void reviewBatch(id, true, true)}>RESEND</button>}
+            <button type="button" className="button secondary" onClick={() => void reviewBatch(id, sent)}>BULK REVIEW</button>
+          </div>}
         </div>
         {expanded && members.sort((a,b) => (a.item.batchPosition ?? 0) - (b.item.batchPosition ?? 0)).map(render)}
       </div>;
@@ -610,7 +614,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     <div className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
       {batch && liveEnabled && <Suspense fallback={<p role="status">Loading batch...</p>}>
         <EmailBatchDialog key={batch.id} batchId={batch.id} onClose={() => setBatch(null)}
-          {...batch.sent ? {owner: actor.id, onComplete: sentBatchComplete} : {lookups: batchLookups, spcGroups: commercial.spcGroups, onComplete: batchComplete}} />
+          {...batch.sent ? {owner: actor.id, resend: batch.resend, onComplete: sentBatchComplete} : {lookups: batchLookups, spcGroups: commercial.spcGroups, onComplete: batchComplete}} />
       </Suspense>}
       {decision && <EnquiryDecisionDialog enquiry={decision.enquiry} action={decision.action}
         onClose={() => setDecision(undefined)} onSaved={finishDecision} />}

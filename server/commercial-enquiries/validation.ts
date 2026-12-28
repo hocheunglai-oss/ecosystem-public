@@ -25,10 +25,11 @@ export function sentBatchWrite(value: unknown, batchId: string): SentBatchWrite 
   if (v.batchId !== batchId || v.dataMode !== 'live' || (v.action !== 'retry-batch' && v.action !== 'cancel-batch')
     || !Array.isArray(v.items) || !v.items.length || v.items.length > 60) return fail();
   const items = v.items.map(value => {
-    const row = object(value, ['id', 'expectedRevision']);
+    const unconfirmed = v.action === 'retry-batch' && value?.unconfirmed === true;
+    const row = object(value, unconfirmed ? ['id', 'expectedRevision', 'unconfirmed'] : ['id', 'expectedRevision']);
     const revision = row.expectedRevision;
     if (typeof revision !== 'number' || !Number.isInteger(revision) || revision < 1 || revision > 2147483646) return fail();
-    return { id: uuid(row.id), expectedRevision: revision };
+    return { id: uuid(row.id), expectedRevision: revision, ...(unconfirmed && { unconfirmed: true as const }) };
   });
   if (new Set(items.map(row => row.id)).size !== items.length) return fail();
   return { dataMode: 'live', requestId: uuid(v.requestId), action: v.action, batchId, items };
@@ -109,7 +110,7 @@ export function commercialMutation(value: unknown): CommercialEnquiryMutation {
 }
 export function commercialWrite(value: unknown): DispatchAlert | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry {
   if (!value || typeof value !== 'object' || !('action' in value)
-    || !['lost', 'postpone', 'cancel', 'retry-delivery', 'confirm-not-sent', 'alert-dispatch'].includes(String(value.action))) return commercialMutation(value);
+    || !['lost', 'postpone', 'cancel', 'retry-delivery', 'resend-unconfirmed', 'confirm-not-sent', 'alert-dispatch'].includes(String(value.action))) return commercialMutation(value);
 
   const action = value.action as 'alert-dispatch' | CommercialEnquiryDecision['action'] | CommercialDeliveryRetry['action'];
   const v = object(value, ['dataMode','requestId','id','expectedRevision','action', ...(action === 'lost' ? ['lostReason'] : [])]);

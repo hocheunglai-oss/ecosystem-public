@@ -8,6 +8,7 @@
   border-inline-start: 3px solid var(--ui-focus); border-radius: var(--ui-radius-control);
   padding: 6px 8px; margin-bottom: 6px;
 }
+.email-batch-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
 .email-batch-toggle {
   flex: 1 1 135px; justify-content: flex-start; border: none; background: transparent;
   color: var(--ui-ink); text-align: left; font-size: var(--ui-text-label);

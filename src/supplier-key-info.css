@@ -37,6 +37,7 @@
 .supplier-lists table { width: 100%; border-collapse: collapse; }
 .supplier-lists table :is(th, td) { text-align: left; padding: 8px 12px; vertical-align: middle; font-size: var(--ui-text-body); overflow-wrap: anywhere; }
 .supplier-lists table th { font-size: var(--ui-text-label); color: var(--muted); letter-spacing: normal; }
+.supplier-lists td:is([data-label="ROLE"], [data-label="PHONE"], [data-label="IMO"]) { overflow-wrap: normal; }
 .supplier-lists tbody tr + tr { border-top: 1px solid var(--line); }
 .supplier-lists td:has(button) { width: 1%; }
 .supplier-lists table:has(input) td { padding: 6px; }

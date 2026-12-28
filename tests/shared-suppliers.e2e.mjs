@@ -88,6 +88,14 @@ try { for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]){
      const [contacts,fleet]=await workspace.locator('.supplier-lists > section').evaluateAll(items=>items.map(el=>el.getBoundingClientRect()));
      assert.ok(contacts.right < fleet.left && contacts.top === fleet.top);
    }
+   const contactTable=workspace.getByRole('table',{name:'Contacts',exact:true});
+   await expect(contactTable.locator('tbody tr')).toHaveCount(2);
+   assert.ok(await contactTable.evaluate(table=>table.scrollWidth<=table.parentElement.clientWidth+1 &&
+     [...table.querySelectorAll('tbody td:not(:first-child)')].every(cell=>{
+       const range=document.createRange();
+       range.selectNodeContents(cell);
+       return range.getClientRects().length===1;
+     })), 'Contact roles and phone numbers fit on one line');
    await shot('profile-contacts');
    await expect(workspace.getByRole('button',{name:'EDIT',exact:true})).toHaveCount(1);await expect(workspace.getByRole('button',{name:'EDIT',exact:true})).not.toHaveAttribute('aria-description', /.+/);await workspace.getByRole('button',{name:'EDIT',exact:true}).click();await expect(workspace.getByRole('button',{name:'EDIT',exact:true})).toHaveCount(0);await expect(workspace.getByRole('button',{name:'SAVE',exact:true})).not.toHaveAttribute('aria-description', /.+/);await workspace.getByLabel('Contact 1 phone').fill('+6599991111');await workspace.getByRole('button',{name:'SAVE',exact:true}).click();await expect(workspace.getByRole('status')).toContainText('SAVED');await expect(workspace.getByRole('tabpanel')).toContainText('+6599991111');assert.equal(state.records[0].contacts.find(contact=>contact.id==='contact-mpa').email,'mpa@example.test');
    await expect(workspace.getByRole('tab',{name:/^(Contacts|Barge fleet)/i})).toHaveCount(0);

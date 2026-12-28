@@ -93,7 +93,7 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
   const openedSection = useRef<SupplierTab | null>(null);
   useEffect(() => {
     if (!loading && sectionLink.current && openedSection.current !== initialTab) {
-      sectionLink.current.scrollIntoView({ block: 'nearest' });
+      sectionLink.current.scrollIntoView({ block: 'start' });
       openedSection.current = initialTab;
     }
   }, [initialTab, loading]);

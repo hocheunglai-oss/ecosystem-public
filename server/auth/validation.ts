@@ -34,7 +34,7 @@ export function update(value: Record<string, unknown>): UserAccessUpdate {
 export function contactPhone(value: unknown): string {
   if (typeof value !== 'string' || value.length > 128) throw new ApiError(400, 'Enter an international phone number beginning with +.');
   const normalized = normalizeAccessPhone(value);
-  if (normalized !== '' && !/^\+[1-9][0-9]{6,14}$/.test(normalized)) throw new ApiError(400, 'Enter an international phone number beginning with +.');
+  if (value.trim() && !/^\+[1-9][0-9]{6,14}$/.test(normalized)) throw new ApiError(400, 'Enter an international phone number beginning with +.');
   return normalized;
 }
 export function uuid(value: unknown): string {

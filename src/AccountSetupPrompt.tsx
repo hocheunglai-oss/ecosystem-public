@@ -102,7 +102,7 @@ function SetupDetails({ done, exit }: { done: () => void; exit: ReactNode }) {
           </select> : <input type={f === phone ? 'tel' : f === 'Email' ? 'email' : 'text'}
             data-preserve-case={f === group || undefined} autoComplete="off" disabled={blocked}
             required={!!details[f]} maxLength={f === 'Name' ? 120 : 254} value={value(f)}
-            onChange={e => update(e.target.value)} />}
+            onChange={e => update(f === phone ? normalizeAccessPhone(e.target.value) : e.target.value)} />}
         </label>;
       })}
       <div className="setup-actions">

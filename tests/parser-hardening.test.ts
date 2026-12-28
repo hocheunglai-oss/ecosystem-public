@@ -264,6 +264,17 @@ test('explicit slash day range stays supported and narrative specification years
   assert.equal(parse(source + '\nNotes: report issued in December 2025').eta, '15 - 17 oct');
 });
 
+test('a January end year anchors December, preserving the full dates for confirmation', () => {
+  for (const eta of ['30 DEC–05 JAN, 2027', '30 December - 5 January 2027']) {
+    const parsed = parse(source.replace('ETA: 15-17 October', 'DATE : ' + eta));
+    assert.equal(parsed.eta, '30 dec 2026 - 5 jan 2027');
+    assert.equal(reviewEnquiryEta(eta).display, '30 DEC - 5 JAN');
+    assert.deepEqual(reviewEnquiryEta(eta).warnings, []);
+  }
+  assert.equal(reviewEnquiryEta('32 DEC - 05 JAN 2027').eta, '');
+  assert.equal(reviewEnquiryEta('30 NOV - 05 JAN 2027').eta, '');
+});
+
 test('year ordering and partially specified cross-year windows require review', () => {
   for (const eta of ['31 December 2026 - 2 January 2026', '31 December 2026 - 2 January', '2027-01-10 - 2026-12-25']) {
     const actual = parse(source.replace('15-17 October', eta));

@@ -470,6 +470,10 @@ test('port reports enforce the active session and use bounded, non-cacheable req
   const stats = 'port-fixtures?view=statistics&portId=port-singapore';
   const supplier = 'port-fixtures?view=supplier&portId=port-singapore';
   const linked = supplier + '&supplierId=90000000-0000-4000-8000-000000000001';
+  const supplierStats = linked.replace('supplier&','supplierStatistics&');
+  assert.equal((await handleAuth(request(supplierStats, undefined, live), config, fixture(user).gateway)).status, 200);
+  assert.equal((await handleAuth(request(supplierStats, undefined, live), config, fixture(null).gateway)).status, 401);
+  assert.equal((await handleAuth(request(supplierStats.split('&supplierId')[0], undefined, live), config, fixture(user).gateway)).status, 400);
   assert.equal((await handleAuth(request(linked, undefined, live), config, fixture(user).gateway)).status, 200);
   assert.equal((await handleAuth(request(linked, undefined, live), config, fixture(null).gateway)).status, 401);
   for (const invalid of [supplier, supplier + '&supplierId=Name', linked + '&supplierId=other', linked.replace('supplier&','supplierCounts&')]) {

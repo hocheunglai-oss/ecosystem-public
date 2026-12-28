@@ -60,3 +60,16 @@ test('supplier creation and archive accept only explicit bounded fields and real
  assert.throws(()=>supplierArchive({requestId:id,id,revision:0}));assert.equal(supplierUpdate({...input(),legalName:'New name',background:'New context'}).legalName,'New name');
  for(const [path,body,rpc] of [['create',create,'eco_create_supplier'],['archive',{requestId:id,id,revision:1},'eco_archive_supplier']] as const){const {g,calls}=gateway({authorized:false,spc:true});assert.equal((await handleSuppliers(request('/api/suppliers/'+path,body),config,g)).status,200);assert.equal(calls[0].name,rpc);}
 });
+
+test('supplier phone and grade rules apply on the server',()=>{
+ const contact={id:'test',role:'sales',name:'Contact',phone:'+65–55550101',email:'',sourceId:''};
+ const parse=(phone:string)=>supplierUpdate({...input(),contacts:[{...contact,phone}]}).contacts[0].phone;
+ assert.equal(parse(contact.phone),'+6555550101');
+ assert.equal(parse('+81 90-0000-0000'),'+819000000000');
+ for(const invalid of ['---','6555550101','+6500x12','+01 23456789','+123','++6555550101']) assert.throws(()=>parse(invalid));
+ const bdn=(availableGrade:string,foBdn:string,goBdn:string)=>supplierUpdate({...input(),info:{...input().info,availableGrade,foBdn,goBdn}});
+ for(const grade of ['HSFO','VLSFO']) {assert.ok(bdn(grade,'FO',''));assert.throws(()=>bdn(grade,'FO','GO'));}
+ assert.ok(bdn('LSMGO','','GO'));
+ assert.throws(()=>bdn('LSMGO','FO','GO'));
+ assert.throws(()=>bdn('','FO',''));
+});

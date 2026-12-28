@@ -14,6 +14,8 @@ Fixture history uses the SPC column order and links to existing ECO users and su
 
 Closed suppliers retain their ECO identity and fixture links. Mark their status CLOSED in the supplier profile, show it in the ordinary supplier directory, and exclude closed suppliers from SPC VIEW before filtering results and pagination. Historical imports can use the same closed supplier identity.
 
+Supplier profiles offer an owner-only Private Remarks tab by default. Supplier Statistics compares monthly stems and volume with the previous year and ranks suppliers at the same port over 90 days. Count distinct non-cancelled bookings and sum eligible grade quantities. FO BDN requires HSFO or VLSFO. GO BDN requires LSMGO. Store phone fields in international format with a leading plus and digits only.
+
 ### Fixture workflow
 
 Reconcile and import the latest reviewed SPC sheet entries before implementing the new fixture workflow. Record the real signed-in buyer trader on the enquiry. At STEM, the buyer selects only the supplier trader. Use the enquiry’s Hong Kong creation date and carry over the reviewed ETA, including both ends of a range. After a successful assignment remove the enquiry from SENT ENQUIRIES and keep the original linked record. Group POSTPONED ENQUIRIES below ongoing SENT ENQUIRIES and move reoffers back into the ongoing list. Pin pending bookings above a divider in FIXTURES and show PENDING as inline amber text at the same row height as confirmed bookings. The buyer can select the supplier trader’s name there to reassign, cancel or reinstate a pending booking. Record who confirms the fixture.

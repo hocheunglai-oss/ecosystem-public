@@ -562,6 +562,23 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.deepEqual(await reports(actor,'statistics'),await reports(0,'statistics'));
    }
    const report = JSON.parse(await query("select eco_private.spc_port_statistics(u,"+port+",'2026-11-25') from eco_private.users u where u.id="+lit(users[0])));
+   const stat = async (id,through) => JSON.parse(await query("select eco_private.supplier_statistics(u,"+port+","+lit(id)+","+lit(through)+") from eco_private.users u where u.id="+lit(users[0])));
+   const sample=await stat(supplier,'2026-11-25');
+   assert.equal(sample.monthly[10].current,125);
+   assert.equal(sample.stems[10].current,1);
+   assert.equal(sample.stems.length,12);
+   assert.equal(sample.estimated,true);
+   assert.equal(sample.cancelled,1);
+   assert.deepEqual([sample.totalStems,sample.totalVolume,sample.stemRank,sample.volumeRank,sample.suppliers],[1,125,1,1,2]);
+   const other=await stat(closed,'2026-11-25');
+   assert.deepEqual([other.stemRank,other.volumeRank],[1,2]);
+   const later=await stat(supplier,'2027-03-01');
+   assert.equal(later.stems[10].previous,1);
+   assert.deepEqual([later.totalStems,later.stemRank,later.volumeRank],[0,null,null]);
+   const liveStats="select public.eco_supplier_statistics('port-singapore',"+lit(supplier)+")";
+   assert.deepEqual(JSON.parse(await as(1,liveStats)),JSON.parse(await as(0,liveStats)));
+   await assert.rejects(query('set role anon; '+liveStats),/permission denied/);
+   await assert.rejects(stat(tokyo,'2026-11-25'),/Invalid supplier or port/);
    assert.equal(report.monthly[10].current,180);
    assert.equal(report.estimated,true);
    assert.equal(report.cancelled,1);

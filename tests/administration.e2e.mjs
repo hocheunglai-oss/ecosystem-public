@@ -444,6 +444,7 @@ for (const [engine, type] of [
           const saveUser = editor.getByRole("button", { name: "Save changes", exact: true });
           await expect(saveUser).toBeDisabled();
           await editor.getByLabel("WhatsApp phone").fill("+65 9181-5902");
+          await expect(editor.getByLabel("WhatsApp phone")).toHaveValue("+6591815902");
           await editor.getByLabel("Name", {exact:true}).fill(user.displayName + " ");
           await expect(saveUser).toBeDisabled();
           await editor.getByLabel("Name", {exact:true}).fill("NEW NAME");

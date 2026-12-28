@@ -1,7 +1,7 @@
 import type { SupplierUpdate, SupplierContact, SupplierBarge, SupplierListQuery, SupplierInfo, SupplierCreate, SupplierArchive } from '../../shared/suppliers.ts';
-import { supplierInfoKeys } from '../../shared/suppliers.ts';
+import { bdnEnabled, supplierInfoKeys } from '../../shared/suppliers.ts';
 import { supplierPortById } from '../../shared/supplierPorts.ts';
-import { ApiError } from '../auth/validation.ts';
+import { ApiError, contactPhone } from '../auth/validation.ts';
 const invalid = ():never => {throw new ApiError(400,'Invalid supplier information.');};
 function object(value:unknown,keys:readonly string[]):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!keys.includes(key)))return invalid();return value as Record<string,unknown>;}
 function text(value:unknown,max:number,min=0):string{if(typeof value!=='string'||value.trim().length<min||value.trim().length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value))return invalid();return value.trim();}
@@ -10,9 +10,11 @@ function number(value:unknown,max:number):number{if(typeof value!=='number'||!Nu
 function rows<T>(value:unknown,max:number,parse:(v:unknown)=>T):T[]{if(!Array.isArray(value)||value.length>max)return invalid();const out=value.map(parse),ids=out.map(x=>(x as {id:string}).id);if(new Set(ids).size!==ids.length)return invalid();return out;}
 export function supplierUpdate(value:unknown):SupplierUpdate{
  const v=object(value,['requestId','id','revision','info','contacts','barges','legalName','shortName','background','isClosed']),info=object(v.info,supplierInfoKeys);
+ const details=Object.fromEntries(supplierInfoKeys.map(key=>[key,text(info[key],2000)])) as SupplierInfo;
+ for(const key of ['foBdn','goBdn'] as const) if(details[key]&&!bdnEnabled(details.availableGrade,key))return invalid();
  if(v.isClosed!==undefined&&typeof v.isClosed!=='boolean')return invalid();
- return {...(v.legalName===undefined?{}:{legalName:text(v.legalName,300,1)}),...(v.shortName===undefined?{}:{shortName:text(v.shortName,160,1)}),...(v.background===undefined?{}:{background:text(v.background,8000)}),...(v.isClosed===undefined?{}:{isClosed:v.isClosed}),requestId:uuid(v.requestId),id:uuid(v.id),revision:number(v.revision,2147483647),info:Object.fromEntries(supplierInfoKeys.map(key=>[key,text(info[key],2000)])) as SupplierInfo,
- contacts:rows<SupplierContact>(v.contacts,100,row=>{const c=object(row,['id','role','name','phone','email','sourceId']);if(!['sales','ops','general'].includes(String(c.role)))return invalid();if(![c.name,c.phone,c.email].some(value=>typeof value==='string'&&value.trim()))return invalid();return {id:text(c.id,100,1),role:c.role as SupplierContact['role'],name:text(c.name,300),phone:text(c.phone,500),email:text(c.email,500),sourceId:text(c.sourceId,160)};}),
+ return {...(v.legalName===undefined?{}:{legalName:text(v.legalName,300,1)}),...(v.shortName===undefined?{}:{shortName:text(v.shortName,160,1)}),...(v.background===undefined?{}:{background:text(v.background,8000)}),...(v.isClosed===undefined?{}:{isClosed:v.isClosed}),requestId:uuid(v.requestId),id:uuid(v.id),revision:number(v.revision,2147483647),info:details,
+ contacts:rows<SupplierContact>(v.contacts,100,row=>{const c=object(row,['id','role','name','phone','email','sourceId']);if(!['sales','ops','general'].includes(String(c.role)))return invalid();if(![c.name,c.phone,c.email].some(value=>typeof value==='string'&&value.trim()))return invalid();return {id:text(c.id,100,1),role:c.role as SupplierContact['role'],name:text(c.name,300),phone:contactPhone(c.phone),email:text(c.email,500),sourceId:text(c.sourceId,160)};}),
  barges:rows<SupplierBarge>(v.barges,200,row=>{const b=object(row,['id','name','imo','grade','capacity','sourceId']);return {id:text(b.id,100,1),name:text(b.name,300,1),imo:text(b.imo,100),grade:text(b.grade,300),capacity:text(b.capacity,300),sourceId:text(b.sourceId,160)};})};
 }
 export function supplierListQuery(url:URL):SupplierListQuery {

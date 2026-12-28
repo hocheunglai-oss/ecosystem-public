@@ -7,9 +7,10 @@ import { profileLinks } from './lib/textLinks';
 import TextWithLinks, { ReferenceList } from './TextWithLinks';
 import './knowledge.css';
 import KnowledgeUpdateButton from './KnowledgeUpdateButton';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowUpRight, FileText, Plus, Trash2 } from 'lucide-react';
-import type { SupplierRecord, SupplierUpdate, SupplierInfo } from '../shared/suppliers';
+import { normalizeAccessPhone } from '../shared/access';
+import { applicableInfo, type SupplierRecord, type SupplierUpdate, type SupplierInfo } from '../shared/suppliers';
 import type { SupplierReport } from '../shared/supplierReports';
 import { supplierReportsApi } from './lib/supplierReportsApi';
 import type { ProfileTab, ProfileTabCollection } from '../shared/profileTabs';
@@ -24,6 +25,8 @@ import SupplierFixtures from './SupplierFixtures';
 import SupplierKeyInfo, { infoFields } from './SupplierKeyInfo';
 import { profileTabsApi, useProfileTabs } from './lib/profileTabsApi';
 import { ProfileTabs, ManageProfileTabs, ProfileTabContent } from './ProfileTabs';
+
+const SupplierStatistics = lazy(() => import('./SpcPortStatistics').then(module => ({ default: module.SupplierStatistics })));
 
 // Keep existing profile shortcuts working after consolidating the operational sections.
 export type SupplierTab = 'information' | 'bdn' | 'contacts' | 'barges' | 'sources' | 'fixtures';
@@ -55,6 +58,12 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
   const { user: realUser } = useAccess();
   const { dataMode, developerMode } = useTestWorkspace();
   // A regular shared tab uses the existing editor and is persisted on the first shared save.
+  const [privateRemarks] = useState<ProfileTab>(() => ({
+    id: crypto.randomUUID(), title: 'Private remarks', visibility: 'private', content: '',
+  }));
+  function privateTabs(scope: ProfileTabCollection['private']) {
+    return scope.revision || scope.tabs.length ? scope.tabs : [privateRemarks];
+  }
   const [remarksId] = useState(() => crypto.randomUUID());
   function supplierTabs(scope?: ProfileTabCollection['shared']) {
     // A managed layout already saved since consolidation may have renamed or removed defaults.
@@ -131,6 +140,7 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
     if (!canPrivate || !tabData.data) return;
     setQuery('');
     const base = structuredClone(tabData.data);
+    base.private.tabs = privateTabs(base.private);
     setDraft(null); setTabDirty(false); attempt.current = null; tabAttempts.current = {};
     setTabEditorGeneration(value => value + 1);
     managerProgress.current = structuredClone(base); setManager({ base });
@@ -141,7 +151,10 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
     if (!draft.legalName?.trim() || !draft.shortName?.trim()) { setError(item.countryCode === 'SG' ? 'Enter the supplier name and SPC short name.' : 'Enter the supplier name and short name.'); return; }
     if (supplierContacts({ contacts: draft.contacts, sources: item.sources }).some(contact => ![contact.name, contact.phone].some(value => value.trim()))) { setError('Enter a name or phone for each contact.'); return; }
     const { isClosed, ...fields } = draft;
-    const changes = { ...fields, ...(isClosed === Boolean(item.isClosed) ? {} : { isClosed }) };
+    if (draft.contacts.some(c => c.phone && !/^\+[1-9]\d{6,14}$/.test(c.phone))) {
+      setError('Enter an international phone number beginning with +.'); return;
+    }
+    const changes = { ...fields, info: applicableInfo(fields.info), ...(isClosed === Boolean(item.isClosed) ? {} : { isClosed }) };
     const body = JSON.stringify(changes); if (attempt.current?.body !== body) attempt.current = { body, id: crypto.randomUUID() };
     setSaving(true); setError(''); setMessage(''); setConflict(false);
     try { const result = await supplierApi.update({ ...changes, requestId: attempt.current.id }); if (!alive.current) return; setItem(result.item); setDraft(null); attempt.current = null; setMessage(developerMode ? 'CONTRIBUTION +1' : 'SAVED'); announceSupplierUpdate(); announceFeedbackUpdate(); }
@@ -171,7 +184,7 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
     for (const visibility of ['private', 'shared'] as const) {
       if (visibility === 'shared' ? !canEdit : !canPrivate) continue;
       const base: ProfileTabCollection = managerProgress.current;
-      const previous = visibility === 'shared' ? supplierTabs(base.shared) : base.private.tabs;
+      const previous = visibility === 'shared' ? supplierTabs(base.shared) : privateTabs(base.private);
       const next = tabs.filter(entry => entry.visibility === visibility);
       if (sameTabs(previous, next)) continue;
       try {
@@ -191,9 +204,11 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
   // Fixture reports are read-only and never part of a saved shared or private document.
   const fixturePort = supplierPorts.find(port => port.countryCode === item?.countryCode
     && port.portName.toLowerCase() === item.portName.trim().toLowerCase());
-  const profileTabs = [...sharedTabs, ...(canPrivate ? tabData.data?.private.tabs ?? [] : [])];
+  const profileTabs = [...sharedTabs, ...(canPrivate && tabData.data ? privateTabs(tabData.data.private) : [])];
   const fixtureEntry = { id: 'builtin:fixtures', title: supplierFixturesTitle(profileTabs), visibility: 'shared', builtin: 'fixtures' } as const;
-  const visibleTabs = [...profileTabs, fixtureEntry];
+  const statisticsEntry = { id: 'builtin:statistics', title: 'Supplier statistics', visibility: 'shared', builtin: 'statistics' } as const;
+  const reportsTabs = fixturePort && dataMode === 'live' ? [fixtureEntry, statisticsEntry] : [fixtureEntry];
+  const visibleTabs = [...profileTabs, ...reportsTabs];
   const active = visibleTabs.find(entry => entry.id === tab) ?? visibleTabs[0];
   const value = draft ?? item, contacts = value && item ? supplierContacts({ contacts: value.contacts, sources: item.sources }) : [];
   const sources = item?.sources.filter(source => source.type !== 'spc' && source.type !== 'user') ?? [];
@@ -209,13 +224,14 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
       section: [source.type, (source.documentDate || source.retrievedAt) && supplierDate(source.documentDate || source.retrievedAt), source.reference].filter(Boolean).join(' · '),
     })),
   ) : [];
-  const results = searching && item ? [...sharedTabs, fixtureEntry].filter(entry => {
+  const results = searching && item ? [...sharedTabs, ...reportsTabs].filter(entry => {
     if (matchesKnowledgeSearch(query, entry.title)) return true;
     switch (entry.builtin) {
       case 'information': return matchesKnowledgeSearch(query, 'Key info', supplierName(item), infospectrumSummary?.text,
         'Contacts', 'Barge fleet', ...infoFields.flatMap(([key, label]) => [label, item.info[key]]))
         || contacts.some(contact => matchesKnowledgeSearch(query, contact.name, contact.phone, contact.role))
         || item.barges.some(barge => matchesKnowledgeSearch(query, barge.name, barge.imo, barge.grade, barge.capacity));
+      case 'statistics':
       case 'fixtures': return false;
       case 'sources': return reports.some(report => matchesKnowledgeSearch(query, report.fileName)) || sources.some(source => matchesKnowledgeSearch(query, source.title, supplierSourceUrl(source.url)))
         || references.some(link => matchesKnowledgeSearch(query, link.name, link.href));
@@ -292,8 +308,8 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
                       <option value="sales">Sales</option><option value="ops">Operation</option>
                       {contact.role === 'general' && <option value="general">General</option>}
                     </select> : contact.role === 'ops' ? 'OPERATION' : contact.role.toUpperCase()}</td>
-                    <td data-label="PHONE">{draft ? <input aria-label={`Contact ${index + 1} phone`} value={contact.phone} maxLength={200} disabled={saving}
-                      onChange={event => change({ phone: event.target.value })} /> : contact.phone || '—'}</td>
+                    <td data-label="PHONE">{draft ? <input aria-label={`Contact ${index + 1} phone`} type="tel" value={contact.phone} maxLength={128} disabled={saving}
+                      onChange={event => change({ phone: normalizeAccessPhone(event.target.value) })} /> : contact.phone || '—'}</td>
                     {draft && <td><button type="button" className="icon-button" aria-label={`Remove contact ${contact.name || contact.id}`} disabled={saving}
                       onClick={() => setDraft({ ...draft, contacts: draft.contacts.filter(row => row.id !== contact.id) })}><Trash2 size={14} /></button></td>}
                   </tr>;
@@ -318,6 +334,7 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
               </table></div> : <p className="shared-supplier-empty">No barges recorded.</p>}
             </section>
           </div>}
+          {active?.builtin === 'statistics' && fixturePort && <Suspense fallback={<p className="knowledge-empty" role="status">LOADING STATISTICS…</p>}><SupplierStatistics supplierId={item.id} portId={fixturePort.id} /></Suspense>}
           {active?.builtin === 'fixtures' && <SupplierFixtures supplierId={item.id} portId={fixturePort?.id} />}
           {active?.builtin === 'sources' && <>
             <ReferenceList links={references} catalogView />
@@ -325,7 +342,7 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
               reports={reports.length ? reports.map(report => <ReportDownload key={report.id} report={report} showName />) : undefined} />
             {reportError && <div role="alert" className="shared-supplier-message">{reportError}<button type="button" className="button secondary" onClick={() => setReportGeneration(value => value + 1)}>Retry</button></div>}
           </>}
-          {active && !active.builtin && tabData.data && <ProfileTabContent key={`${active.id}-${generation}-${tabEditorGeneration}`} editSlot={editSlot} tab={active} onDirtyChange={setTabDirty} canEdit={active.visibility === 'private' ? canPrivate : canEdit} editorTabs={profileTabs.filter(entry => entry.builtin !== 'sources')} editorTabId={active.id} initialEditing={inlineEditorTab === active.id} onSelectEditorTab={selectEditorTab} onManageTabs={canPrivate && tabData.data ? prepareManager : undefined} onSave={async content => { try { await saveTabs(active.visibility, (active.visibility === 'shared' ? sharedTabs : tabData.data!.private.tabs).map(entry => entry.id === active.id ? { ...entry, content } : entry), tabData.data!); } catch (failure) { if ((failure as { status?: number }).status === 409) { setError((failure as Error).message); setConflict(true); } throw failure; } }} />}
+          {active && !active.builtin && tabData.data && <ProfileTabContent key={`${active.id}-${generation}-${tabEditorGeneration}`} editSlot={editSlot} tab={active} onDirtyChange={setTabDirty} canEdit={active.visibility === 'private' ? canPrivate : canEdit} editorTabs={profileTabs.filter(entry => entry.builtin !== 'sources')} editorTabId={active.id} initialEditing={inlineEditorTab === active.id} onSelectEditorTab={selectEditorTab} onManageTabs={canPrivate && tabData.data ? prepareManager : undefined} onSave={async content => { try { await saveTabs(active.visibility, (active.visibility === 'shared' ? sharedTabs : privateTabs(tabData.data!.private)).map(entry => entry.id === active.id ? { ...entry, content } : entry), tabData.data!); } catch (failure) { if ((failure as { status?: number }).status === 409) { setError((failure as Error).message); setConflict(true); } throw failure; } }} />}
           </>}
         </div>
         {draft && <form className="shared-supplier-save" onSubmit={save}><button type="button" className="button secondary" disabled={saving} onClick={() => leave(() => { setDraft(null); attempt.current = null; setError(''); })}>Cancel</button><KnowledgeUpdateButton type="submit" disabled={saving || !canEdit || !dirty}>{saving ? 'SAVING…' : 'SAVE'}</KnowledgeUpdateButton></form>}

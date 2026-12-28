@@ -38,7 +38,22 @@ export interface SpcStatistics {
   byBuyerTrader: HitRate[];
 }
 
+export interface SupplierStatisticsReport {
+  year: number;
+  through: string;
+  monthly: SpcStatistics['monthly'];
+  stems: SpcStatistics['monthly'];
+  estimated: boolean;
+  cancelled: number;
+  totalStems: number;
+  totalVolume: number;
+  stemRank: number | null;
+  volumeRank: number | null;
+  suppliers: number;
+}
+
 export interface PortFixtureReports {
+  supplierStatistics: SupplierStatisticsReport;
   supplierCounts: Record<string, number>;
   supplier: { id: string; date: string; vessel: string; lines: Pick<PortFixturePrices['items'][number], 'grade' | 'quantity' | 'price' | 'recordedPrice'>[] }[];
   prices: PortFixturePrices;

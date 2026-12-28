@@ -114,8 +114,7 @@ export function PersonalDetails({ dispatcherTarget }: { dispatcherTarget: HTMLDi
         </select> : <input key={field} type={isPhone ? 'tel' : field === 'Email' ? 'email' : 'text'}
           autoComplete={isPhone ? 'tel' : 'off'} required maxLength={field === 'Name' ? 120 : 254} value={value}
           disabled={submitting || readOnly || (isPhone && phoneUnavailable)}
-          onChange={event => { setValue(event.target.value); setError(''); requestId.current = crypto.randomUUID(); }}
-          onBlur={() => { if (isPhone) setValue(normalizeAccessPhone); }} />}
+          onChange={event => { setValue(isPhone ? normalizeAccessPhone(event.target.value) : event.target.value); setError(''); requestId.current = crypto.randomUUID(); }} />}
       </label>
       {error && <p className="personal-phone-error" role="alert">{error}</p>}
       <div className="personal-phone-actions">

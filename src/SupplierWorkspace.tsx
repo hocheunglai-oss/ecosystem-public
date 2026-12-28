@@ -1,3 +1,4 @@
+import { bdnEnabled } from '../shared/suppliers';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Plus, Search, X } from 'lucide-react';
 import { useAccess } from './auth';
@@ -108,7 +109,7 @@ export default function SupplierWorkspace({ onOpen, context, singapore = false, 
           <td data-label="SUPPLIER PIC"><SupplierPicEditor supplier={item} onEdit={() => setSelectedPic(item)} /></td>
           <td data-label="GRADES"><span className="shared-supplier-grades">{['HSFO', 'VLSFO', 'LSMGO'].map(value => <span key={value} data-grade={value} className={supplierGrades(item.info.availableGrade).includes(value) ? '' : 'is-unavailable'} aria-label={supplierGrades(item.info.availableGrade).includes(value) ? value : `${value} unavailable`}>{supplierGrades(item.info.availableGrade).includes(value) ? value : <span aria-hidden="true">—</span>}</span>)}</span></td>
           <td data-label="INFORMATION"><div className="shared-supplier-row-actions">{([
-            ['bdn', 'BDN', Boolean(item.info.foBdn.trim() || item.info.goBdn.trim())],
+            ['bdn', 'BDN', (['foBdn', 'goBdn'] as const).some(key => item.info[key].trim() && bdnEnabled(item.info.availableGrade, key))],
             ['contacts', `CONTACT (${item.contactCount})`, item.contactCount > 0],
             ['barges', `BARGE FLEET (${item.bargeCount})`, item.bargeCount > 0],
             ['fixtures', 'FIXTURES', (fixtureCounts.get(item.id) ?? 0) > 0],

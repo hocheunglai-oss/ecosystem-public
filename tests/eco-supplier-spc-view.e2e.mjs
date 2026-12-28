@@ -166,7 +166,20 @@ for (const [engine,browserType] of [['chromium',chromium],['webkit',webkit]]) {
             await expect(quick.locator('tbody tr')).toHaveCount(2);
           }
           await screenshot(page,`${prefix}-quick-${title.toLowerCase().replaceAll(' ','-')}`,width);
-          await quick.getByRole('button',{name:'Close dialog',exact:true}).click();
+          if(button==='FIXTURES'){
+            await quick.getByRole('button',{name:'Open profile'}).click();
+            await expect(workspace.getByRole('tab',{name:'Fixtures',exact:true})).toHaveAttribute('aria-selected','true');
+            await expect(workspace.getByRole('button',{name:'EDIT',exact:true})).toHaveCount(0);
+            const report=workspace.getByRole('region',{name:'Supplier fixtures'});
+            await expect(report).toContainText('SHARED VESSEL');
+            await expect(report).toContainText('1.37 / liter');
+            await report.getByLabel('Search fixtures').fill('UNKNOWN');
+            await expect(report).toContainText('No records match these filters.');
+            await report.getByLabel('Search fixtures').fill('');
+            await expect(report.locator('tbody tr')).toHaveCount(2);
+            await screenshot(page,`${prefix}-profile-fixtures`,width);
+            await workspace.getByRole('button',{name:'Supplier results',exact:true}).click();
+          }else await quick.getByRole('button',{name:'Close dialog',exact:true}).click();
           await expect(table).toBeVisible();
           await expect(workspace.getByRole('button',{name:'SPC VIEW',exact:true})).toHaveAttribute('aria-pressed','true');
         }

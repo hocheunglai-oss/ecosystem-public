@@ -73,26 +73,20 @@ function QuickViewContent({ supplier, view, onClose, onOpenProfile }: Props) {
         <div><dt>FO BDN</dt><dd>{item.info.foBdn.trim() || '—'}</dd></div>
         <div><dt>GO BDN</dt><dd>{item.info.goBdn.trim() || '—'}</dd></div>
       </dl>}
-      {!loading && item && view === 'contacts' && <div className="supplier-quick-view__contacts">
-        {(['sales', 'ops', 'general'] as const).map(role => {
-          const rows = contacts.filter(contact => contact.role === role);
-          if (!rows.length) return null;
-          return <section key={role}>
-            <h3>{role === 'ops' ? 'OPERATION' : role === 'sales' ? 'SALES' : 'CONTACT'}</h3>
-            <table className="supplier-quick-view__table" aria-label={`${role === 'ops' ? 'Operation' : role === 'sales' ? 'Sales' : 'General'} contacts`}>
-              <thead><tr><th scope="col">NAME</th><th scope="col">PHONE</th></tr></thead>
-              <tbody>{rows.map(contact => <tr key={contact.id}><td data-label="NAME">{contact.name || '—'}</td><td data-label="PHONE">{contact.phone || '—'}</td></tr>)}</tbody>
-            </table>
-          </section>;
-        })}
-        {!contacts.length && <p className="supplier-quick-view__empty">NO CONTACTS RECORDED.</p>}
-      </div>}
+      {!loading && item && view === 'contacts' && (contacts.length ? <table className="supplier-quick-view__table" aria-label="Contacts">
+        <thead><tr><th scope="col">NAME</th><th scope="col">ROLE</th><th scope="col">PHONE</th></tr></thead>
+        <tbody>{contacts.map(contact => <tr key={contact.id}>
+          <td data-label="NAME">{contact.name || '—'}</td>
+          <td data-label="ROLE">{contact.role === 'ops' ? 'OPERATION' : contact.role.toUpperCase()}</td>
+          <td data-label="PHONE">{contact.phone || '—'}</td>
+        </tr>)}</tbody>
+      </table> : <p className="supplier-quick-view__empty">NO CONTACTS RECORDED.</p>)}
       {!loading && item && view === 'barges' && (item.barges.length ? <table className="supplier-quick-view__table supplier-quick-view__barges" aria-label="Barge fleet">
         <thead><tr><th scope="col">NAME</th><th scope="col">IMO</th><th scope="col">GRADE</th><th scope="col">CAPACITY</th></tr></thead>
         <tbody>{item.barges.map(barge => <tr key={barge.id}><td data-label="NAME">{barge.name || '—'}</td><td data-label="IMO">{barge.imo || '—'}</td><td data-label="GRADE">{barge.grade || '—'}</td><td data-label="CAPACITY">{barge.capacity || '—'}</td></tr>)}</tbody>
       </table> : <p className="supplier-quick-view__empty">NO BARGES RECORDED.</p>)}
-      {view === 'fixtures' && <SupplierFixtures supplierId={supplier.id} portId="port-singapore" open={() => undefined} />}
-      {onOpenProfile && <footer className="supplier-quick-view__footer"><button type="button" className="button secondary" aria-label="Open profile" onClick={() => onOpenProfile(view === 'fixtures' || view === 'bdn' ? 'information' : view)}>OPEN PROFILE<ArrowUpRight size={14} /></button></footer>}
+      {view === 'fixtures' && <SupplierFixtures supplierId={supplier.id} portId="port-singapore" />}
+      {onOpenProfile && <footer className="supplier-quick-view__footer"><button type="button" className="button secondary" aria-label="Open profile" onClick={() => onOpenProfile(view === 'bdn' ? 'information' : view)}>OPEN PROFILE<ArrowUpRight size={14} /></button></footer>}
     </div>
   </Modal>;
 }

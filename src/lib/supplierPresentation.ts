@@ -1,4 +1,4 @@
-import type { SupplierSummary, SupplierRecord, SupplierContact, SupplierFact, SupplierSource } from '../../shared/suppliers';
+import type { SupplierSummary, SupplierRecord, SupplierContact, SupplierSource } from '../../shared/suppliers';
 export const supplierGrades = (value: string): string[] => [...new Set(value.split(/[,/·]/).map(item => item.trim().toUpperCase()).filter(Boolean))];
 export const normalizeSupplierName = (value: string): string => value.replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
 export function supplierName(record: Pick<SupplierSummary, 'legalName' | 'shortName'>): string { return normalizeSupplierName(record.legalName.trim() || record.shortName); }
@@ -16,14 +16,6 @@ export function supplierContacts(record: Pick<SupplierRecord, 'contacts' | 'sour
   const types = new Map(record.sources.map(source => [source.id, source.type]));
   return record.contacts.filter(contact => ['spc', 'user'].includes(types.get(contact.sourceId) ?? '') || contact.sourceId === '');
 }
-/** Report-derived background, excluding imported contact/address/grade/listing material. */
-export function supplierBackground(record: Pick<SupplierRecord, 'facts' | 'sources'>): SupplierFact[] {
-  const reports = new Set(record.sources.filter(source => source.type === 'infospectrum').map(source => source.id));
-  return record.facts.filter(fact => reports.has(fact.sourceId) && fact.label.trim().toUpperCase() !== 'INFOSPECTRUM SUMMARY'
-    && !/address|contact|phone|email|e-mail|listing|licensed|mpa|fuel categor|fuel grade|available grade/i.test(fact.label)
-    && /background|overview|summary|incorporat|establish|registration|business|ownership|shareholder|group|parent|geograph|operation|history/i.test(fact.label));
-}
-/** Curated main-report summaries remain separate from editable company background. */
 export function supplierInfospectrumSummary(record: Pick<SupplierRecord, 'facts' | 'sources'>): { text: string; source: SupplierSource } | undefined {
   const sources = new Map(record.sources.filter(source => source.type === 'infospectrum').map(source => [source.id, source]));
   return record.facts.flatMap(fact => {

@@ -940,3 +940,21 @@
   .shared-supplier-profile-heading .knowledge-name { display:grid; grid-template-columns:auto minmax(0,1fr); }
   .shared-supplier-profile-heading .knowledge-name > :not(h2,.icon-button) { grid-column:1/-1; justify-self:start; }
 }
+
+.profile-edit-slot:empty { display: none; }
+.profile-catalog-heading {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px 8px 0 0;
+  background: var(--ws-surface, var(--ui-raised));
+}
+.profile-catalog-heading + :is(.profile-references, .port-document-list) {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+  margin: 0 0 12px;
+}
+.profile-catalog-heading + .port-document-list button { grid-template-columns: auto minmax(0,1fr) minmax(0,auto) auto; }
+.profile-catalog-heading + .port-document-list small { overflow-wrap: anywhere; }

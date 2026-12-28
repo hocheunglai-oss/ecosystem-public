@@ -5,10 +5,9 @@ import { supplierPortById } from '../shared/supplierPorts';
 import { usePortFixtureReport } from './lib/portFixtureReports';
 import { supplierReportRecords, indexSupplierFixtures, querySupplierFixtures, type SupplierFixtureQuery, type SupplierFixtureSort } from './lib/supplierFixtures';
 import { date, money } from './ui';
-import type { OpenModal } from './types';
 import './supplier-fixtures.css';
 
-export function SupplierFixtures({ supplierId, portId, search: externalSearch }: { supplierId: string; portId?: string; open: OpenModal; search?: string }) {
+export function SupplierFixtures({ supplierId, portId, search: externalSearch }: { supplierId: string; portId?: string; search?: string }) {
   const { state, actor } = useDemo();
   const [search, setSearch] = useState('');
   const effectiveSearch = externalSearch ?? search;

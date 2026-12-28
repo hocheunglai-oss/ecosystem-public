@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { supplierGrades, supplierName, supplierSourceUrl, supplierDate, supplierContacts, supplierBackground, supplierInfospectrumSummary } from '../src/lib/supplierPresentation';
+import { supplierGrades, supplierName, supplierSourceUrl, supplierDate, supplierContacts, supplierInfospectrumSummary } from '../src/lib/supplierPresentation';
 import { globalSearchRecords, queryGlobalSearch } from '../src/lib/globalSearch';
 import { createSeedState } from '../src/lib/seed';
 import { actors } from '../src/lib/model';
@@ -25,7 +25,7 @@ test('supplier presentation normalizes company punctuation without changing sour
 });
 
 
-test('supplier profiles show only operational contacts and concise report background while retaining source data',()=>{
+test('supplier profiles show only operational contacts while retaining source data',()=>{
  const sources = ['spc','user','mpa','infospectrum'].map(type=>({id:type,type,title:type,url:'',documentDate:'',retrievedAt:''})) as import('../shared/suppliers').SupplierSource[];
  const contacts = sources.map(source=>({id:source.id,role:'sales' as const,name:source.id,phone:'+6591111111',email:'preserve@example.test',sourceId:source.id}));
  const facts = [
@@ -38,7 +38,7 @@ test('supplier profiles show only operational contacts and concise report backgr
  ];
  const record = {sources,contacts,facts}, before = structuredClone(record);
  assert.deepEqual(supplierContacts(record).map(contact=>contact.id),['spc','user']);
- assert.deepEqual(supplierBackground(record),[facts[0]]);
+ assert.equal(supplierInfospectrumSummary(record),undefined);
  assert.deepEqual(record,before,'Presentation must not delete hidden provenance/contact data');
 });
 
@@ -57,7 +57,6 @@ test('Infospectrum summary requires the exact sourced summary fact and never sub
  const approved={label:'  infospectrum summary  ',value:'  Report-derived concise assessment.  ',sourceId:source.id};
  const complete={...record,facts:[...facts,approved]},before=structuredClone(complete);
  assert.deepEqual(supplierInfospectrumSummary(complete),{text:'Report-derived concise assessment.',source});
- assert.equal(supplierBackground(complete).includes(approved),false,'The summary must not repeat as company background');
  assert.deepEqual(complete,before,'Rendering must not alter stored facts or source attribution');
 });
 

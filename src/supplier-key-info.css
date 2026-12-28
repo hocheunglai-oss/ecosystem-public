@@ -1,23 +1,60 @@
-.supplier-overview { display:grid; gap:12px; margin-bottom:12px; grid-template-columns:minmax(0,1fr); }
-.supplier-overview > .shared-supplier-section { min-width:0; margin-bottom:0; }
-.supplier-overview .supplier-key-info { grid-auto-rows:minmax(min-content,1fr); flex:1; }
-.supplier-overview .supplier-key-section { display:flex; flex-direction:column; }
-.shared-supplier-profile-content { container-type:inline-size; }
-@container (min-width: 1080px) {
-  .supplier-overview:has(section + section) { grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); }
-  .supplier-overview .supplier-key-section:has(+ section) { grid-column:1; grid-row:1; }
-  .supplier-overview .supplier-key-section + section { grid-column:2; grid-row:1; }
-  .supplier-overview section:nth-child(3) { grid-column:1/-1; }
+.shared-supplier-profile-content { container-type: inline-size; }
+.supplier-overview, .supplier-lists {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+  grid-template-columns: minmax(0, 1fr);
 }
-.supplier-key-info{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);margin:0}
-.supplier-key-info>div{min-width:0;padding:16px 18px;background:var(--surface)}
-.supplier-key-info dt{display:flex;align-items:center;gap:7px}.supplier-key-info dt svg{flex-shrink:0}
-.shared-supplier-profile .supplier-key-info dd{font-weight:600;min-height:28px;display:flex;align-items:center;flex-wrap:wrap}
-.shared-supplier-profile .supplier-key-info .supplier-key-term{font-size:var(--ui-text-title);font-variant-numeric:tabular-nums;display:block}
-.supplier-key-exception{color:var(--ui-danger)}
-.supplier-key-grades{display:flex;flex-wrap:wrap;gap:5px}.supplier-key-grades>span{font-size:var(--ui-text-meta);padding:3px 8px;border-radius:4px;background:var(--grade-bg,color-mix(in srgb,var(--surface) 75%,var(--line)));color:var(--grade-ink,var(--ink))}
-
-
-.supplier-summary-section .shared-supplier-background{max-width:78ch;padding:18px;line-height:1.75}.supplier-summary-section footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:0 18px 14px}.supplier-summary-section .shared-supplier-report{margin:0}
-@media(max-width:800px){.supplier-key-info{grid-template-columns:repeat(2,minmax(0,1fr))}.supplier-key-info>div{padding:12px}.supplier-key-info>div:nth-child(3),.supplier-key-info>div:nth-child(4){grid-column:1/-1}}
-@media(max-width:600px){.supplier-key-info dt{font-size:var(--ui-text-meta)}.supplier-key-info dt svg{display:none}.supplier-summary-section .shared-supplier-background{padding:14px}.supplier-summary-section footer{padding:0 14px 14px}}
+:is(.supplier-overview, .supplier-lists) > .shared-supplier-section { min-width: 0; margin-bottom: 0; }
+.supplier-key-info { margin: 0; }
+.supplier-key-info > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 34%) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+}
+.supplier-key-info > div + div { border-top: 1px solid var(--line); }
+.shared-supplier-profile .supplier-key-info dt { margin: 0; }
+.shared-supplier-profile .supplier-key-info dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+.supplier-key-info :is(input, select) { max-width: 440px; }
+.supplier-key-exception { color: var(--ui-danger); }
+.supplier-key-grades { display: flex; flex-wrap: wrap; gap: 5px; }
+.supplier-key-grades > span { font-size: var(--ui-text-meta); padding: 3px 8px; border-radius: 4px; }
+.supplier-key-grades > span, #root .supplier-key-grades button[aria-pressed=true] {
+  --ui-control-surface: var(--grade-bg, var(--ui-raised));
+  --ui-control-ink: var(--grade-ink, var(--ink));
+  --ui-control-border: currentColor;
+  --ui-control-hover: var(--ui-control-surface);
+  background: var(--ui-control-surface);
+  color: var(--ui-control-ink);
+}
+.supplier-key-grades button[aria-pressed=true] { font-weight: 700; }
+.supplier-summary-section .supplier-summary-text { max-width: 78ch; padding: 14px; line-height: 1.65; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.supplier-summary-section footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 0 14px 14px; }
+.supplier-summary-section .shared-supplier-report { display: inline-flex; align-items: center; gap: 8px; }
+.supplier-list-scroll { overflow-x: auto; }
+.supplier-lists table { width: 100%; border-collapse: collapse; }
+.supplier-lists table :is(th, td) { text-align: left; padding: 8px 12px; vertical-align: middle; font-size: var(--ui-text-body); overflow-wrap: anywhere; }
+.supplier-lists table th { font-size: var(--ui-text-label); color: var(--muted); letter-spacing: normal; }
+.supplier-lists tbody tr + tr { border-top: 1px solid var(--line); }
+.supplier-lists td:has(button) { width: 1%; }
+.supplier-lists table:has(input) td { padding: 6px; }
+.supplier-lists table:has(input) select { min-width: 130px; }
+@container (min-width: 1080px) {
+  .supplier-overview:has(section + section), .supplier-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 560px) {
+  .supplier-key-info > div { padding: 8px; gap: 6px; }
+  .supplier-key-info > div:has(input, select, button) { grid-template-columns: minmax(0, 1fr); }
+  .supplier-lists table :is(th, td) { padding: 8px 4px; font-size: var(--ui-text-label); }
+  .supplier-lists table th { font-size: var(--ui-text-meta); }
+  .supplier-lists table:has(input), .supplier-lists table:has(input) tbody { display: block; }
+  .supplier-lists table:has(input) thead { display: none; }
+  .supplier-lists table:has(input) tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 6px; }
+  .supplier-lists table:has(input) td { grid-column: 1 / -1; padding: 3px; }
+  .supplier-lists table:has(input) td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: var(--ui-text-meta); margin-bottom: 3px; }
+  .supplier-lists table:has(input) td:last-child { align-self: end; }
+  .supplier-lists table:has(input) td:first-child { grid-area: 1 / 1; }
+  .supplier-lists table:has(input) td:last-child { grid-area: 1 / 2; }
+}

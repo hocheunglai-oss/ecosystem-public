@@ -215,6 +215,7 @@ export function KnowledgePanel({
     blockId?: string;
   }>();
   const [editingDirty, setEditingDirty] = useState(false);
+  const [editSlot, setEditSlot] = useState<HTMLSpanElement | null>(null);
   const [privateEditorId, setPrivateEditorId] = useState<string>();
   useEffect(() => { onDirtyChange?.(editingDirty || privateTabs.dirty || countryPrivateTabs.dirty); return () => onDirtyChange?.(false); }, [editingDirty, privateTabs.dirty, countryPrivateTabs.dirty, onDirtyChange]);
   const [revision, setRevision] = useState<KnowledgeRevision>();
@@ -401,6 +402,7 @@ export function KnowledgePanel({
           ) : (
             <h2>{knowledgeName(state, actual)}</h2>
           )}
+          {isLocation && activePrivate && <span className="profile-edit-slot" ref={setEditSlot} />}
           {isLocation && editAction && <div className="knowledge-content-toolbar">{editAction}</div>}
           {port && <PortCurrentTime port={port} />}
           {navigation ?? (port && countryTarget && holidayCountry && holidayCountry.toLowerCase() !== port.name.toLowerCase() && <span className="knowledge-profile-country">{holidayCountry}</span>)}
@@ -503,14 +505,14 @@ export function KnowledgePanel({
               {section.supplierDetails && supplierInformation}
               {section.prices && port && <PortBuyPrices portId={port.id} scopeId={supplierScope?.id} title={section.title} search={section.query} searchResults={priceSearchReport.data} />}
               {section.supplierDirectory && port && <div className="knowledge-supplier-search-results"><SupplierWorkspace key={`${port.id}:${section.query}`} open={open} onOpen={onOpen} port={port} embedded initialSearch={section.query} /></div>}
-              {section.fixtures && <SupplierFixtures supplierId={actual.id} open={open} search={section.query} />}
+              {section.fixtures && <SupplierFixtures supplierId={actual.id} search={section.query} />}
               <ReferenceList links={section.links} />
               {section.entries.map(entry => renderEntry(entry, section.query))}
               {!section.links.length && !section.facts && !section.suppliers && !section.refineryMatches && !section.supplierDetails && !section.prices && !section.fixtures && !section.supplierDirectory && !section.official && !section.entries.length && <p className="knowledge-empty">—</p>}
             </section>)}</> : !statisticsMatch && !searchPending && !priceSearchReport.error && !(checkSupplierMatches && supplierMatches.error) && <p className="knowledge-empty" role="status">No results</p>}
             </>
           ) : activePrivateEntry?.controller.data ? (
-            <PrivateProfileTabPanel key={`${activePrivateEntry.controller.scopeKey}:${activePrivateEntry.tab.id}:${activePrivateEntry.controller.data.private.revision}:${privateEditorId ?? ''}`} controller={activePrivateEntry.controller} tab={activePrivateEntry.tab}
+            <PrivateProfileTabPanel editSlot={editSlot} key={`${activePrivateEntry.controller.scopeKey}:${activePrivateEntry.tab.id}:${activePrivateEntry.controller.data.private.revision}:${privateEditorId ?? ''}`} controller={activePrivateEntry.controller} tab={activePrivateEntry.tab}
               initialEditing={privateEditorId === selectedTabId} editorTabs={editorTabs} editorTabId={selectedTabId} onSelectEditorTab={selectEditorTab} onManageTabs={() => { activePrivateEntry.controller.setDirty(false); setPrivateEditorId(undefined); setManaging(true); }} />
           ) : showingPorts ? (
             renderPortList(countryPorts)
@@ -525,7 +527,7 @@ export function KnowledgePanel({
           ) : showingPrices && port ? (
             <PortBuyPrices portId={port.id} scopeId={visible ? supplierScope?.id : undefined} title={active.title} />
           ) : showingFixtures ? (
-            <SupplierFixtures supplierId={actual.id} open={open} />
+            <SupplierFixtures supplierId={actual.id} />
           ) : active ? (
             <>
               {active.id === officialSection?.id && renderOfficialTable()}
@@ -535,7 +537,7 @@ export function KnowledgePanel({
                   {onOpen && portCountry && <div className="knowledge-related"><button onClick={() => onOpen("countries", { country: portCountry.id })}>Countries &amp; Ports ↗</button></div>}
                 </>
               )}
-              {referencesOpen && <ReferenceList links={references} />}
+              {referencesOpen && <ReferenceList links={references} catalogView />}
               {isLocation && referencesOpen && <PortDocuments catalogView showEmpty={!active.entries.length && !references.length}
                 scopes={[{ target: actual }, ...(countryTarget ? [{ target: countryTarget }] : [])]} />}
               {actual.kind === "supplier" && active.role === "supplier-information" && supplierInformation}

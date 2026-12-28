@@ -50,7 +50,7 @@ export interface WorkspaceNavigationContext {
   areaId?: string;
   country?: string;
   supplierId?: string;
-  supplierTab?: "information" | "bdn" | "contacts" | "barges" | "sources";
+  supplierTab?: "information" | "bdn" | "contacts" | "barges" | "sources" | "fixtures";
   combinedLocation?: boolean;
   returnTo?: "enquiry" | "ports" | "countries";
 }

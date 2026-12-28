@@ -108,7 +108,7 @@
 .knowledge-editor-embedded .knowledge-editor-canvas { flex: none; min-height: 320px; height: min(56dvh, 620px); }
 .knowledge-editor-embedded .knowledge-editor-actions { flex-wrap: wrap; }
 @media(max-width:600px) {
-  .workspace-window:has(.location-workspace .knowledge-editor-embedded) > .window-foot { display: none; }
+  .workspace-window:has(.workspace-module:not([hidden]) .location-workspace .knowledge-editor-embedded) > .window-foot { display: none; }
   .location-workspace:has(.knowledge-editor-embedded) > .location-toolbar { display: flex; min-height: 44px; }
   .location-workspace:has(.knowledge-editor-embedded) > .location-toolbar > :not(.location-back),
   .location-workspace:has(.knowledge-editor-embedded) .knowledge-header > :not(.knowledge-name),

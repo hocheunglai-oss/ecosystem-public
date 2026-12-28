@@ -113,6 +113,44 @@
   width: 40px;
   height: 40px;
 }
+/* All phone workspaces scroll through the footer. Only the window controls
+   stay fixed. Keep a bounded viewport for the ledger's pinned rows and the brief. */
+:root[data-interface="mobile"] .workspace-window[data-window-size][open] {
+  container-type: size;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 60px;
+
+  & > .window-toolbar { position: sticky; top: 0; z-index: 6; }
+  & > .window-content { display: block; flex: 1 0 auto; overflow: visible; }
+  & .development-brief-frame { height: calc(100cqh - 60px); }
+  & .record-sheet__grid { flex: none; max-height: calc(100cqh - 60px); }
+  & .settings-nav { flex-wrap: nowrap; overflow-x: auto; margin-bottom: 0; }
+  & .settings-nav button { flex: none; }
+  & .center-intelligence-panel { container-type: inline-size; }
+  & :is(.enquiry-center-intelligence, .location-workspace, .location-body, .knowledge-fixed-layout, .knowledge-layout,
+    .knowledge-content, .knowledge-supplier-search-results, .shared-suppliers, .shared-supplier-profile, .shared-supplier-profile-content) {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+  & .shared-supplier-table-scroll { min-height: 0; }
+  & .knowledge-location-header { padding: 6px; gap: 4px; }
+  & .profile-tabs-bar {
+    flex-wrap: nowrap;
+    padding-block: 6px;
+    gap: 6px;
+    --ui-control-padding: 3px 8px;
+  }
+  @media (max-width: 480px) {
+    & .profile-tabs-manage {
+      width: 84px;
+      white-space: normal;
+      text-align: center;
+    }
+    & .profile-tabs-manage > svg { display: none; }
+  }
+}
 /* Personal Details is a desktop dialog; its account fields stay comfortably sized. */
 :root .profile-window.window-dialog { background: var(--surface); color: var(--ink); }
 :root .profile-window.window-dialog > .modal-head h2 { min-width: 0; color: var(--ink); font-size: 20px; }

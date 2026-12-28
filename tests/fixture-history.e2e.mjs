@@ -241,6 +241,14 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         await expect(grid.getByRole('columnheader')).toHaveText(['DATE', 'SUPPLIER TRADER', 'BUYER TRADER', 'VESSEL', 'ETA', 'HSFO', 'VLSFO', 'LSMGO']);
         await expect(dialog.getByRole('status')).toHaveText('1–100 OF 101');
         await expect(grid.locator('tbody tr')).toHaveCount(100);
+        if (width < 760) {
+          await grid.evaluate(el => el.scrollIntoView({ block: 'start' }));
+          const box = await grid.boundingBox(), frame = await dialog.boundingBox();
+          assert.ok(box.height >= frame.height * .8 && box.y + box.height <= frame.y + frame.height + 1,
+            'The phone ledger fits below the title with filters and footer out of the way');
+          await expect(dialog.getByRole('button', { name: 'Close workspace' })).toBeInViewport();
+          await dialog.evaluate(el => el.scrollTop = 0);
+        }
         assert.ok(await grid.evaluate(node => node.scrollWidth > node.clientWidth || innerWidth > 760), 'Narrow table scrolls inside its window');
         await expect(grid.getByText('LANA (SG)', { exact: true })).toHaveCount(100);
         await expect(grid.getByText('LONG (HK)', { exact: true })).toHaveCount(100);

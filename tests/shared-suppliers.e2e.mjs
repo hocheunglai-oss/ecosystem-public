@@ -72,6 +72,32 @@ async function open(page,name){const nav=page.getByRole('navigation',{name:'Work
 async function fillInlineNote(scope,text){const editor=scope.locator('.knowledge-editor-embedded');if(!await editor.locator('.knowledge-text-canvas').count()){await editor.getByRole('button',{name:'Add Text',exact:true}).click();await editor.getByLabel('Block 1 title',{exact:true}).fill('NOTE');}await editor.getByLabel('Block 1 text',{exact:true}).fill(text);}
 // Draft textarea text is visible before an asynchronous publication finishes.
 async function expectSavedNote(scope,text){await expect(scope.locator('.knowledge-editor-embedded')).toHaveCount(0);await expect(scope.locator('.knowledge-prose')).toHaveText(text);await expect(scope.page().locator('.shared-supplier-profile-heading').getByRole('button',{name:'EDIT',exact:true})).toBeVisible();}
+async function phoneReading(page, workspace, table) {
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: viewport.width, height: 540 });
+  const row = table.locator('.shared-supplier-name').nth(20);
+  await row.evaluate(button => button.scrollIntoView({ block: 'center' }));
+  const scroll = await workspace.evaluate(pane => pane.scrollTop);
+  assert.ok(scroll > 500, 'The list scrolls with the window, not behind fixed filters');
+  await row.tap();
+  const details = workspace.locator('.shared-supplier-profile-content');
+  await expect(details).toBeVisible();
+  await expect(workspace.locator('.shared-supplier-profile-heading')).toBeInViewport();
+  const bounds = await workspace.boundingBox();
+  assert.ok(bounds.y + bounds.height - (await details.boundingBox()).y > bounds.height / 3);
+  await details.evaluate(panel => panel.scrollIntoView({ block: 'start' }));
+  const heading = await workspace.locator('.shared-supplier-profile-heading').boundingBox();
+  const toolbar = await workspace.locator('.window-toolbar').boundingBox();
+  assert.ok(heading.y + heading.height <= toolbar.y + toolbar.height + 1);
+  await expect(workspace.locator('.window-foot')).not.toBeInViewport();
+  await expect(workspace.getByRole('button', { name: 'Close workspace' })).toBeInViewport();
+  await workspace.getByRole('button', { name: 'Supplier results', exact: true }).tap();
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport();
+  assert.ok(Math.abs(await workspace.evaluate(pane => pane.scrollTop) - scroll) < 2);
+  await workspace.evaluate(pane => pane.scrollTop = 0);
+  await page.setViewportSize(viewport);
+}
 const reports=[];
 try { for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]){
  if(process.env.ECO_TEST_ENGINE&&process.env.ECO_TEST_ENGINE!==engine)continue;
@@ -81,6 +107,7 @@ try { for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]){
   const context=await browser.newContext({viewport:{width,height:1000},isMobile:width<760,hasTouch:width<760,reducedMotion:'reduce'});context.setDefaultTimeout(30_000);context.setDefaultNavigationTimeout(30_000);await installStagingCookies(context,base);const state=await mock(context);await context.addInitScript(theme=>localStorage.setItem('ecosystem.theme.v1',theme),theme);const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));
   const shot=async name=>{await expect(page.locator('html')).toHaveAttribute('data-theme',theme);await page.screenshot({path:`${out}/${engine}-${width}-${theme}-${name}.png`,fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${name}: viewport overflow`);const geometry=await page.locator('.shared-suppliers,.shared-supplier-profile,.shared-supplier-profile-heading,.shared-supplier-section').evaluateAll(nodes=>nodes.filter(node=>node.getBoundingClientRect().height).map(node=>({x:node.getBoundingClientRect().x,right:node.getBoundingClientRect().right})));assert.ok(geometry.every(box=>box.x>=-1&&box.right<=width+1),`${name}: panel clipping`);if(width<760){const heights=await page.locator('.shared-suppliers .button,.shared-suppliers input,.shared-suppliers select,.shared-supplier-profile .button,.shared-supplier-profile input,.profile-tabs-list>button').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height).filter(Boolean));assert.ok(heights.every(height=>height>=43),'Phone controls require 44px targets');}};
   try{await enter(page);let workspace=await open(page,'Supplier Profiles');const table=workspace.getByRole('table',{name:'Supplier results',exact:true}), singaporeOnly=workspace.getByRole('button',{name:'SPC VIEW',exact:true});await expect(table.locator('tbody tr')).toHaveCount(39);await expect(singaporeOnly).toHaveAttribute('aria-pressed','false');await expect(workspace.getByLabel('Filter supplier grade',{exact:true})).toHaveCount(0);await expect(workspace.getByLabel('Filter supplier trader',{exact:true})).toHaveCount(0);await expect(workspace.getByRole('button',{name:'Singapore suppliers',exact:true})).toHaveCount(0);await expect(page.getByRole('navigation',{name:'Workspace navigation'}).getByRole('button',{name:/^(All suppliers|Singapore suppliers)$/})).toHaveCount(0);const columns=await table.locator('thead th').allTextContents();assert.deepEqual(columns,['SUPPLIER']);await expect(table.locator('tbody th').first()).toContainText(displayName);await shot('supplier-directory');
+   if (width < 760) await phoneReading(page, workspace, table);
    await singaporeOnly.click();await expect(singaporeOnly).toHaveAttribute('aria-pressed','true');await expect(table.locator('tbody tr')).toHaveCount(38);await expect(table).not.toContainText('HONG KONG SUPPLIER 39 LIMITED');assert.equal(new URLSearchParams(state.requests.filter(request=>request.path==='list').at(-1).query).get('country'),'SG');await expect(table.locator('thead th')).toHaveCount(6);await expect(table.getByLabel('Supplier PIC filter')).toBeVisible();await expect(table.getByLabel('Grade filter')).toBeVisible();await expect(table.locator('tbody th').first()).toHaveText(record.shortName);await shot('singapore-filtered-directory');await singaporeOnly.click();await expect(table.locator('tbody tr')).toHaveCount(39);await expect(singaporeOnly).toHaveAttribute('aria-pressed','false');await expect(table).toContainText('HONG KONG SUPPLIER 39 LIMITED');
    await workspace.getByLabel('Search suppliers',{exact:true}).fill('SYNTHETIC');await expect(workspace.locator('tbody tr')).toHaveCount(1);await singaporeOnly.click();await expect(singaporeOnly).toHaveAttribute('aria-pressed','true');await expect(workspace.getByLabel('Search suppliers',{exact:true})).toHaveValue('SYNTHETIC');await expect(workspace.locator('tbody tr')).toHaveCount(1);await workspace.getByRole('button',{name:'CONTACT (2)',exact:true}).click();const quickContact=page.getByRole('dialog',{name:'SYNTHETIC · CONTACT',exact:true});await expect(quickContact).toContainText('SALES DESK');await quickContact.getByRole('button',{name:'Open profile',exact:true}).click();await expect(workspace.getByRole('heading',{name:displayName,exact:true})).toBeVisible();await expect(workspace.getByRole('button',{name:'Supplier profile',exact:true})).toHaveCount(0);await expect(workspace.getByRole('tabpanel')).toContainText('SALES DESK');await expect(workspace.getByRole('tabpanel')).toContainText('OPERATION DESK');await expect(workspace.getByRole('tabpanel')).not.toContainText('CONTACT TO HIDE');await expect(workspace.getByRole('tabpanel')).not.toContainText('sales@example.test');await expect(workspace.getByRole('button',{name:'Refresh supplier',exact:true})).toHaveCount(0);await expect(workspace.getByText('SALES DESK',{exact:true})).toBeInViewport();await expect(workspace.getByRole('table',{name:'Contacts'}).locator('tbody tr').first().locator('td')).toHaveText(['SALES DESK','SALES','+6500000000']);
    await expect(workspace.getByRole('table',{name:'Barge fleet'})).toContainText('TEST BARGE');

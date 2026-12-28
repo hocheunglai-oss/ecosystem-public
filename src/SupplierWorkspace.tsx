@@ -49,6 +49,11 @@ export default function SupplierWorkspace({ onOpen, context, singapore = false, 
   const searchInput = useRef<HTMLInputElement>(null);
   const scroll = useRef(0);
   const focusId = useRef('');
+  // Phones scroll the whole workspace. Ignore cached, hidden workspaces.
+  function phoneWindow() {
+    if (table.current?.closest('.workspace-module[hidden]')) return null;
+    return table.current?.closest<HTMLDialogElement>(':root[data-interface="mobile"] .workspace-window[open]');
+  }
   const items = rows.data?.items ?? [];
   const picOptions = useSupplierPicOptions(spcView && !selected);
   const fixtureCounts = useSupplierFixtureCounts(spcView && !selected && items.length > 0, items);
@@ -58,16 +63,22 @@ export default function SupplierWorkspace({ onOpen, context, singapore = false, 
     setSearch(initialSearch); setSingaporeOnly(singapore); setSpcView(false); setTraderFilter(''); setGradeFilter(''); setPage(1); setCreating(false); setSelectedPic(null); setQuickView(null); scroll.current = 0;
   }, [context?.supplierId, context?.supplierTab, singapore, scopeKey, lockedSpcView, initialSearch, namespace]);
   useLayoutEffect(() => {
-    if (selected || rows.loading || !table.current) return;
-    table.current.scrollTop = scroll.current;
+    if (selected || rows.loading || !rows.data || !table.current) return;
+    const pane = phoneWindow();
+    if (!pane) table.current.scrollTop = scroll.current;
     if (focusId.current) {
       const button = [...table.current.querySelectorAll<HTMLButtonElement>('button[data-supplier-id]')].find(item => item.dataset.supplierId === focusId.current);
+      if (button && pane) pane.scrollTop = scroll.current;
       button?.focus({ preventScroll: true });
       focusId.current = '';
     }
-  }, [selected, rows.loading]);
+  }, [selected, rows.loading, rows.data]);
   function choose(id: string, tab: SupplierTab = 'information') {
-    scroll.current = table.current?.scrollTop ?? 0; focusId.current = id; setSelected({ id, tab });
+    const pane = phoneWindow();
+    scroll.current = (pane ?? table.current)?.scrollTop ?? 0;
+    if (pane) table.current?.parentElement?.scrollIntoView({ block: 'start' });
+    focusId.current = id;
+    setSelected({ id, tab });
   }
   function reset() { setPage(1); scroll.current = 0; }
   const origin = embedded ? undefined : context?.returnTo;

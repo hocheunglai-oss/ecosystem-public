@@ -30,6 +30,8 @@ Version 1.4.1 allows identical enquiries and batches. **RESEND** sends another c
 
 Version 1.4.2 keeps polling and sending through the English WhatsApp Web tip about voice and video calls. Dispatcher leaves the notice untouched. Modal prompts, other dialogs, call actions and drafts still stop sending.
 
+Version 1.4.3 expands **Read more** once on a new outgoing batch when its preview matches. Only the complete message and its own WhatsApp tick confirm the send. A hidden or different ending still requires review.
+
 On an otherwise clear screen, Dispatcher can resume checking the queue five seconds after a click or scroll. Typing, searches and open menus still require 15 seconds of inactivity. The worker also reminds a delayed tab to check again after a delivery or interruption.
 
 The extension connects only to live ECO and keeps the local credential in extension-only storage. An asleep device, closed tab or logged-out WhatsApp Web session delays dispatch. Compare held deliveries with WhatsApp before authorizing any manual send. Keep the legacy dispatcher in place through the pilot.

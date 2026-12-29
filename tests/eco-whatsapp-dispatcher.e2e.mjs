@@ -14,9 +14,10 @@ const chromeUrl = 'chrome-extension://synthetic/connect.html';
 const waUrl = 'https://web.whatsapp.com/';
 const job = { id: 'example-job', claimToken: 'example-claim', groupName: group, message: text };
 const bundle = Array.from({length:7},(_,i) => 'TEST VESSEL ' + i + ' (9876543) / SG ' + (10+i) + ' JAN / VLSFO 100 MT').join('\n\n');
+const longBatch = Array.from({length:20},(_,i) => 'TEST SHIP ' + i + ' (9876543) / SG ' + (10+i) + ' JAN / VLSFO 100 MT').join('\n\n');
 
 const shorter = '*AMENDED*\nTEST MERIDIAN (9876543) / SG 20 - 27 NOV / VLSFO 490 MT';
-function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pending, prior, plain, priorPending, slow, changeSearch, retyped, reply, delayedDuplicate, latePending, redraw, noBubble, recycle, wrongBody, callTip }) {
+function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pending, prior, plain, priorPending, slow, changeSearch, retyped, reply, delayedDuplicate, latePending, redraw, noBubble, recycle, wrongBody, callTip, collapsed }) {
   return `<!doctype html><meta charset="utf-8"><style>
     #side { float:left; width:300px } #main { margin-left:310px } [role=row] { margin:6px; padding:12px }
     [role=textbox] { min-height:26px; padding:4px; border:1px solid; white-space:pre-wrap }
@@ -116,6 +117,32 @@ function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pend
         wrapper.append(row);messages.replaceChildren(wrapper);
       }else if(!${Boolean(noBubble)})messages.append(row);
       if(${Boolean(wrongBody)})row.append(' / LSMGO 75 MT');
+      const fold=${JSON.stringify(collapsed || '')};
+      if(fold){
+        const full=box.innerText;
+        window.submitted=full;window.expansions=0;
+        row.dataset.id='true_new';
+        const copy=document.createElement('div');copy.dataset.prePlainText='';
+        const body=document.createElement('span');body.className='selectable-text';
+        body.innerText=(fold==='different'?'OTHER ': '')+full.slice(0,700)+'…';
+        const more=document.createElement('div');
+        more.setAttribute('role','button');more.textContent='Read more';
+        more.dataset.testid=fold==='unknown'?'other-button':'caption-read-more-button';
+        if(fold==='quoted')copy.dataset.testid='quoted-message';
+        more.onclick=()=>{
+          window.expansions++;
+          if(fold==='stuck')return;
+          setTimeout(()=>{
+            if(fold==='replaced')row.dataset.id='true_other';
+            more.remove();
+            body.innerText=fold==='changed'?full+' / LSMGO 5 MT':full;
+          },10);
+        };
+        copy.append(body,more);row.replaceChildren(copy,receipt);
+        // WhatsApp follows the newest message at the bottom of the chat.
+        more.scrollIntoView({block:'nearest'});
+        if(fold==='covered')more.insertAdjacentHTML('afterend','<div style="position:fixed;inset:0">Cover</div>');
+      }
       box.replaceChildren();
       if(${Boolean(retyped)})box.innerText=${JSON.stringify(text)};
     });
@@ -401,6 +428,10 @@ try {
     ['covered send button', { covered: true }, ['heartbeat','claim','review'], { sends: 0 }],
     ['exact group and fresh acknowledgement', {}, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['seven enquiries, one group message', { bundle }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['twenty enquiries behind Read more', { bundle: longBatch, collapsed: 'normal', dark: true }, ['heartbeat','claim','reserve','sent'], { sends: 1, expansions: 1 }],
+    ...['changed','stuck','different','quoted','covered','unknown','pending','replaced'].map(fold => ['collapsed message · ' + fold,
+      { bundle: longBatch, collapsed: fold, pending: fold === 'pending' }, ['heartbeat','claim','reserve','review'],
+      { sends: 1, expansions: ['changed','stuck','pending','replaced'].includes(fold) ? 1 : 0 }]),
     ['shorter amendment with an earlier two-grade message', { prior: shorter+' / LSMGO 210-260 MT' }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['resend a previously sent amendment', { prior: shorter, backup: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['resend a previous message with only a time footer', { prior: shorter, plain: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
@@ -686,7 +717,10 @@ try {
       assert.equal(awake, false);
       assert.equal(await page.evaluate(() => window.sends), extra.sends);
       if (options.richEditor === 'paste') assert.equal(await page.locator('#messages .message-out').last().textContent(),options.bundle || text);
-      if (options.bundle) assert.deepEqual((await page.locator('#messages .message-out').last().textContent()).split(/\n+/), bundle.split(/\n+/));
+      if (options.collapsed) {
+        assert.equal(await page.evaluate(() => window.expansions), extra.expansions);
+        assert.deepEqual((await page.evaluate(() => window.submitted)).split(/\n+/), options.bundle.split(/\n+/));
+      } else if (options.bundle) assert.deepEqual((await page.locator('#messages .message-out').last().textContent()).split(/\n+/), options.bundle.split(/\n+/));
       assert.equal(await page.locator('#search').evaluate(el => (el.value ?? el.innerText).trim()), extra.search || '');
       if (extra.draft) assert.equal(await page.locator('#composer').innerText(), extra.draft);
       console.log('PASS dispatcher · ' + label);

@@ -33,8 +33,24 @@ function whatsappPage() {
   };
   const fieldText = element => element.value ?? element.innerText;
   const shown = selector => [...document.querySelectorAll(selector)].filter(visible);
+  // The passive calling tip can appear as a dialog when a group opens.
+  // Leave it untouched. Both polling and pre-send checks use this same rule.
+  function callingTip(dialog) {
+    if (dialog.closest('#pane-side,[data-id],.message-in,.message-out,[contenteditable="true"]') ||
+        dialog.querySelector('a,input,textarea,select,form,[contenteditable="true"],[role="textbox"],[role="link"]')) return false;
+    if (!/^now you can make voice and video calls on whatsapp web\.?(?:\s*×)?$/.test(groupKey(dialog.innerText))) return false;
+    const controls = dialog.querySelectorAll('button,[role="button"]');
+    if (!controls.length) return true;
+    if (controls.length !== 1) return false;
+    const [close] = controls;
+    const label = groupKey(close.getAttribute('aria-label') || close.title || close.innerText);
+    return label ? /^(close|dismiss|×)$/.test(label) :
+      Boolean(close.querySelector('[data-icon="x"],[data-icon="wds-ic-x"]'));
+  }
   function blocked() {
-    if (!navigator.onLine || shown('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"],[data-testid="media-editor"],[data-testid="media-preview"],[data-testid="attachment-preview"],[aria-label="Cancel reply"],[aria-label="Cancel edit"]').length) return true;
+    if (!navigator.onLine || shown('dialog[open],[role="alertdialog"],[aria-modal="true"],[data-testid="media-editor"],[data-testid="media-preview"],[data-testid="attachment-preview"],[aria-label="Cancel reply"],[aria-label="Cancel edit"]').length) return true;
+    const dialogs = shown('[role="dialog"]');
+    if (dialogs.length && (dialogs.length !== 1 || !callingTip(dialogs[0]))) return true;
     return shown('#side [role="alert"],#side [role="status"],#side [data-testid*="alert"]').some(element =>
       /^(?:computer not connected|phone not connected|connecting\b|waiting for network|no internet connection|whatsapp is open in another window)/i.test(clean(element.innerText)));
   }
@@ -112,6 +128,21 @@ function whatsappPage() {
   }
   // Some versions put the identifier on the wrapper of the labelled bubble.
   const messageId = row => row.closest('[data-id]')?.dataset.id;
+  const quoted = '[data-testid="quoted-message"], [data-testid="quoted-msg"]';
+  // Long batches can have a tick while their last lines are hidden. Expand
+  // only the new outgoing bubble, once. A preview never counts as a receipt.
+  function expandReceipt(row, button, expected) {
+    if (beforeClick.expanded || !button.matches('[role="button"]') || clean(button.innerText) !== 'Read more' ||
+        button.closest(quoted + ',a,[aria-disabled="true"]') || button.querySelector('a,button,[role="button"]') ||
+        blocked() || shown('[role="menu"]').length || !point(button)) return;
+    const body = button.previousElementSibling;
+    if (!body?.matches('.selectable-text') || !visible(body)) return;
+    const preview = messageKey(body.innerText);
+    if (!preview.endsWith('…') || preview.length < 2 || preview.length > expected.length ||
+        !expected.startsWith(preview.slice(0, -1))) return;
+    beforeClick.expanded = messageId(row) || row;
+    button.click();
+  }
   function matchesBody(row, expected) {
     // A later amendment can remove the final grade. Never accept a prefix of the earlier message.
     const bodies = row.querySelectorAll('[data-testid="msg-text"], .selectable-text, [data-pre-plain-text]');
@@ -120,7 +151,7 @@ function whatsappPage() {
       return line === expected || line.replace(/\s+\d{1,2}:\d{2}(?:\s*[ap]m)?$/i, '') === expected;
     }
     return [...bodies].some(body =>
-      !body.closest('[data-testid="quoted-message"], [data-testid="quoted-msg"]') &&
+      !body.closest(quoted) &&
       messageKey(body.innerText) === expected);
   }
   function acknowledged(group, message) {
@@ -129,12 +160,19 @@ function whatsappPage() {
     // Only the newest outgoing row can confirm this click. Older ticks, including
     // a remounted row with the same WhatsApp ID, never confirm a pending resend.
     for (const row of rows.reverse()) {
-      if (!visible(row) || row.closest('[data-testid="quoted-message"], [data-testid="quoted-msg"]')) continue;
+      if (!visible(row) || row.closest(quoted)) continue;
       const labels = [...row.querySelectorAll('[aria-label]')].map(element => clean(element.getAttribute('aria-label')).toLowerCase());
       if (!row.matches('.message-out,[data-id^="true_"]') && !labels.some(label => /^(you|你|您):?$/.test(label))) continue;
       const id = messageId(row);
       if (beforeClick.nodes.has(row) || (id ? beforeClick.ids.has(id) : rows.length <= beforeClick.count)) return false;
-      if (!matchesBody(row, messageKey(message))) return false;
+      if (beforeClick.expanded && beforeClick.expanded !== (id || row)) return false;
+      const expected = messageKey(message);
+      const more = row.querySelectorAll('[data-testid="caption-read-more-button"]');
+      if (more.length) {
+        if (more.length === 1) expandReceipt(row, more[0], expected);
+        return false;
+      }
+      if (!matchesBody(row, expected)) return false;
       return Boolean(labels.some(label => /^(?:\d{1,2}:\d{2}\s*(?:[ap]m)?\s*)?(sent|delivered|read|已发送|已傳送|已送达|已送達|已读|已讀)$/.test(label)) ||
         row.querySelector('[data-icon="msg-check"],[data-icon="msg-dblcheck"],[data-icon="msg-dblcheck-ack"],[data-icon="wds-ic-read"],[data-testid="msg-check"],[aria-label="wds-ic-read"]'));
     }

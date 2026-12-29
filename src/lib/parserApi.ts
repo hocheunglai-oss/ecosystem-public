@@ -1,8 +1,9 @@
 import type { VesselReference, ParserFixInput, ParserFixResult, ParserReportInput, ParserReportPage, ParserReportDetail, ParserReviewAnalysis, ParserReviewInput, ParserReviewIdentity, ParserScope } from '../../shared/parserService';
+import { enquiryRequest } from './liveEnquiryRequest';
 import { assertSessionAvailable } from './sessionGuard';
 async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   if (body !== undefined) assertSessionAvailable();
-  const response = await fetch(`/api/parser/${path}`, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store', headers: body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Eco-Request': '1' }, body: body === undefined ? undefined : JSON.stringify(body), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(55_000)]) : AbortSignal.timeout(55_000) });
+  const response = await enquiryRequest(`/api/parser/${path}`, body, signal, 55_000);
   const data = await response.json().catch(() => ({ message: 'Parser service unavailable.' }));
   if (!response.ok) throw Object.assign(new Error(data.message ?? 'Parser request failed.'), { status: response.status, operationState: data.operationState });
   return data as T;

@@ -64,6 +64,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     await assert.rejects(mutate(1,{...input,spcDestination:'Synthetic fleet'}),/Invalid SPC destination/);
     await assert.rejects(mutate(2,{...input,spcDestination:'msc'}),/Check the SPC destination/);
     assert.equal((await get(1)).items.length,0);
+    const scopes=new Set();
     for(const [spcDestination,group] of Object.entries(groups)){
       const p=payload({action:'confirm',spcDestination});
       const saved=await mutate(1,p);
@@ -73,6 +74,11 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
       assert.equal(await original(),group);
       const reply=async()=>JSON.parse(await as(2,`select public.eco_read_supplier_board(null,null,${lit(p.id)},1)`));
       assert.deepEqual(await reply(),{group});
+      const feed=JSON.parse(await as(2,'select public.eco_read_supplier_board()'));
+      const {replyScope}=feed.items.find(row=>row.id===p.id);
+      assert.match(replyScope,/^[0-9a-f]{32}$/);
+      assert.ok(!scopes.has(replyScope));
+      scopes.add(replyScope);
       await assert.rejects(mutate(1,{...p,action:'amend',expectedRevision:1,requestId:randomUUID(),spcDestination:spcDestination==='msc'?'private':'msc'}),/Invalid SPC destination/);
       await mutate(1,{action:'retry-delivery',id:p.id,dataMode:'live',requestId:randomUUID(),expectedRevision:1});
       assert.equal(await original(),group);
@@ -884,6 +890,8 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.doesNotMatch(JSON.stringify(job),/PRIVATE|rawText|buyer|source|remarks|formattedText|warnings/);
     const board=JSON.parse(await as(2,'select public.eco_read_supplier_board()'));
     assert.ok(board.items.every(row=>row.batchId===batchId && row.delivery==='claimed'));
+    assert.match(board.items[0].replyScope,/^[0-9a-f]{32}$/);
+    assert.equal(new Set(board.items.map(row=>row.replyScope)).size,1);
     assert.doesNotMatch(JSON.stringify(board),/PRIVATE|rawText|providerMessageId/);
     assert.deepEqual(await op('reserve',{...job,id:items[1].id}),{accepted:false});
     await assert.rejects(mutate(1,{id:items[1].id,action:'cancel',requestId:randomUUID(),dataMode:'live',expectedRevision:2}),/batch delivery/);

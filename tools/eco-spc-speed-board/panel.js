@@ -378,8 +378,12 @@ async function perform({ owner, kind, rows, chat, message }) {
   if (rows.length) save();
   renderFeed();
 }
-function replyButton(rows) {
-  const item = rows[0];
+function replyButton(members) {
+  const item = members[0];
+  // The header quotes the selected subset of this batch. An individual arrow
+  // on a selected row quotes the selection, even across separate emails.
+  const subset = members.filter(row => selected.has(row.id));
+  const rows = !subset.length ? members : members.length > 1 ? subset : chosen();
   const reply = button('', () => act('reply', rows), 'arrow', 'Reply to ' + item.buyerTrader +
     (rows.length > 1 ? ' · ' + rows.length + ' enquiries' : ''));
   reply.disabled = !canQuote(rows);

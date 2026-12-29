@@ -40,6 +40,17 @@ test('bulk reply is scoped to one routable batch in original order, even for rep
     assert.equal(replyDraft([rows[0], { ...rows[1], ...change }]), '');
   }
 });
+test('selected replies require the same verified owner and group, including within a batch', () => {
+  const a = { ...normal, canReply: true, replyScope: '1'.repeat(32), text: 'FIRST' };
+  const b = { ...a, id: 'b', text: 'SECOND' };
+  assert.equal(replyDraft([a,b]), 'FIRST\nSECOND\n\n');
+  for (const change of [{replyScope:'2'.repeat(32)}, {replyScope:undefined}, {id:a.id}, {canReply:false}])
+    assert.equal(replyDraft([a,{...b,...change}]), '');
+  const rows = Array.from({length:6},(_,i)=>({...a,id:'r'+i,batchId:'10000000-0000-4000-8000-000000000002',
+    batchPosition:i+1,text:String(i+1)}));
+  assert.equal(replyDraft([rows[5],rows[0],rows[3]]),'1\n4\n6\n\n');
+  assert.equal(replyDraft([rows[0], {...rows[4],replyScope:'2'.repeat(32)}]),'');
+});
 test('open enquiries match by IMO and per-grade quantity, with exact taking priority', () => {
   for (const [label, text] of [
     ['DUP-EXACT', normal.text],

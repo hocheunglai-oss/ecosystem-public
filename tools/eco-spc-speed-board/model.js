@@ -27,18 +27,24 @@ export function batchTitle(rows) {
   return label + ' · SG · ' + rows.length + ' ENQUIRIES';
 }
 
-// ECO assigns one owner to each email batch. Never infer a common route from display names.
+// An explicit selection must have one server-verified owner and destination.
+// Older feeds can quote only one original batch, as before.
 export function canQuote(rows) {
   const first = rows[0];
-  return rows.length > 0 && rows.every(row => open(row) && row.canReply) &&
-    (rows.length === 1 || (uuid.test(first.batchId) && rows.length <= 60 &&
-      rows.every(row => row.batchId === first.batchId) &&
-      new Set(rows.map(row => row.batchPosition)).size === rows.length));
+  if (!rows.length || rows.length > 60 || !rows.every(row => open(row) && row.canReply)) return false;
+  if (rows.length === 1) return true;
+  if (new Set(rows.map(row => row.id)).size !== rows.length) return false;
+  const sameBatch = uuid.test(first.batchId) && rows.every(row => row.batchId === first.batchId);
+  if (sameBatch && new Set(rows.map(row => row.batchPosition)).size !== rows.length) return false;
+  if (rows.every(row => row.replyScope === undefined)) return sameBatch;
+  return key.test(first.replyScope) && rows.every(row => row.replyScope === first.replyScope);
 }
 
 export function replyDraft(rows) {
   if (!canQuote(rows)) return '';
-  return [...rows].sort((a, b) => a.batchPosition - b.batchPosition)
+  const ordered = rows[0].batchId && rows.every(row => row.batchId === rows[0].batchId)
+    ? [...rows].sort((a, b) => a.batchPosition - b.batchPosition) : rows;
+  return ordered
     .map(row => row.text.replaceAll('*', '').trim()).join('\n') + '\n\n';
 }
 
@@ -82,6 +88,7 @@ export function validItem(i) {
     (i.batchId === undefined || (uuid.test(i.batchId) && Number.isInteger(i.batchPosition) &&
       i.batchPosition >= 1 && i.batchPosition <= 60)) &&
     key.test(i.key) &&
+    (i.replyScope === undefined || key.test(i.replyScope)) &&
     Number.isInteger(i.revision) &&
     i.revision > 0 &&
     ['open', 'stem', 'cancelled', 'lost', 'postponed'].includes(i.status) &&

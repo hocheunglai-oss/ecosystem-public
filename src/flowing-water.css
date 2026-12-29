@@ -188,7 +188,7 @@
 #root .immersive-app[data-design="flowing-water"] .world-controls { position: static; order: 0; width: auto; max-width: none; margin: 0; padding: 0; color: inherit; font-size: 10px; letter-spacing: .06em; text-shadow: none; }
 #root .immersive-app[data-design="flowing-water"] .home-display-controls { z-index: 3; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 18px; }
 #root .immersive-app[data-design="flowing-water"] .home-display-controls :is(.theme-toggle,.test-workspace-control) { min-height: 44px; padding: 6px 0; background: transparent; border: 0; box-shadow: none; color: var(--flow-footer); font-size: var(--ui-text-action); border-radius: 6px; }
-#root .immersive-app[data-design="flowing-water"] .home-display-controls button.ecosystem-feedback { min-height: 44px; padding: var(--ui-control-padding); font-size: var(--ui-text-action); border-radius: var(--ui-radius-action); }
+#root .immersive-app[data-design="flowing-water"] .home-display-controls button:is(.ecosystem-feedback,.remote-launch) { min-height: 44px; padding: var(--ui-control-padding); font-size: var(--ui-text-action); border-radius: var(--ui-radius-action); }
 #root .immersive-app[data-design="flowing-water"] :is(.home-display-controls, .window-foot-actions) button.ecosystem-feedback { background: var(--ui-contribution); border: 1px solid var(--ui-contribution-border); color: var(--ui-contribution-ink); }
 #root .immersive-app[data-design="flowing-water"] :is(.home-display-controls, .window-foot-actions) button.ecosystem-feedback:hover { background: var(--ui-contribution-hover); border-color: var(--ui-contribution-hover); }
 #root .immersive-app[data-design="flowing-water"] .entry-privacy-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--flow-footer); font-size: var(--ui-text-label); text-underline-offset: 3px; }
@@ -231,7 +231,6 @@
   #root .flowing-water-background .flowing-water-image { visibility: visible; }
 }
 
-#root .remote-launch { min-height:44px; }
 @media(max-width:650px) {
   #root .home-display-controls:has(.remote-launch) .ecosystem-feedback { order:-1; }
   #root .home-display-controls:has(.remote-launch) { max-width:310px; }

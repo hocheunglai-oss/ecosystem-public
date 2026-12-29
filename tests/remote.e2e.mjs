@@ -69,6 +69,7 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
    await invalidateFixtureAuthority(a,{user:admin});
    const u=await open(member);
    await expect(button(a,'Remote')).toBeVisible();
+   assert.ok((await button(a,'Remote').boundingBox()).height>=44);
    await expect(button(u,'Remote')).toHaveCount(0);
    await a.locator('.home-display-controls').scrollIntoViewIfNeeded();
    await snapshot(a,'home');

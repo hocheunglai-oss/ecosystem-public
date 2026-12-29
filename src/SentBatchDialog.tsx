@@ -8,14 +8,14 @@ import { Modal } from './ui';
 const canCancel = (row: SentBatchRow) => row.queue?.delivery === 'sent' || row.queue?.delivery === 'failed_before_send';
 const pending = (row: SentBatchRow) => ['queued', 'claimed', 'sending'].includes(row.queue?.delivery ?? '');
 
-export default function SentBatchDialog({ owner, batchId, resend, onClose, onComplete }: {
-  resend?: boolean; owner: string; batchId: string; onClose: () => void; onComplete: (write: Omit<SentBatchWrite, 'requestId'>) => void;
+export default function SentBatchDialog({ owner, batchId, initialAction, onClose, onComplete }: {
+  initialAction?: SentBatchWrite['action']; owner: string; batchId: string; onClose: () => void; onComplete: (write: Omit<SentBatchWrite, 'requestId'>) => void;
 }) {
   const { data: rows = [], error: readError, retry: reload } = useFixtureData(useCallback(
     signal => commercialEnquiryApi.sentBatch(owner, batchId, signal), [owner, batchId]));
   const { busy, save, error: writeError, clearError } = useFixtureWrite();
   const error = readError || writeError;
-  const [action, setAction] = useState<SentBatchWrite['action'] | undefined>(resend ? 'retry-batch' : undefined);
+  const [action, setAction] = useState(initialAction);
   const [excluded, setExcluded] = useState<string[]>([]);
   useEffect(() => {
     if (action || !rows.some(pending)) return;
@@ -24,13 +24,13 @@ export default function SentBatchDialog({ owner, batchId, resend, onClose, onCom
   }, [action, rows, reload]);
 
   const retry = rows.filter(row => row.canResend);
-  // Another session may already have resent the batch since the list loaded.
-  useEffect(() => {
-    if (rows.length && !retry.length && action === 'retry-batch') setAction(undefined);
-  }, [rows.length, retry.length, action]);
   const cancel = rows.filter(canCancel);
   const resending = action === 'retry-batch';
   const visible = !action ? rows : resending ? retry : cancel;
+  // Delivery may have changed since the group header was displayed.
+  useEffect(() => {
+    if (rows.length && !visible.length && action) setAction(undefined);
+  }, [rows.length, visible.length, action]);
   const selected = visible.filter(row => !excluded.includes(row.id));
   const mixedGroups = resending && selected.some(row => row.queue?.spcDestination !== selected[0].queue?.spcDestination);
   const disabled = busy || !!readError || !selected.length || mixedGroups;

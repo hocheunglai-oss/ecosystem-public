@@ -7,6 +7,19 @@ const ports = [{ id: 'sg', name: 'Singapore', code: 'SGSIN' }, { id: 'rotterdam'
 const source = 'Vessel: SYNTHETIC VOYAGER\nIMO: 9319466\nBuyer: Alpha Shipping Ltd\nPort: Singapore\nETA: 15-17 October\nVLSFO: 450 MT';
 const parse = (raw: string) => parseEnquiry(raw, companies, ports);
 
+test('Singapore transpositions apply to port evidence only and preserve conflict checks', () => {
+  for (const typo of ['SIGNAPORE', 'Sinagpore']) {
+    assert.equal(parse(source.replace('Singapore', typo)).portId, 'sg');
+    assert.equal(parse('SYNTHETIC / 9319466 / ETA 8TH JAN ' + typo + ' / LSMGO 200MTS').portId, 'sg');
+    assert.equal(parse(source.replace('Singapore', typo + ' or Rotterdam')).portId, '');
+    assert.equal(parse(source.replace('Singapore', typo) + '\nPort: Rotterdam').portId, '');
+    const unnamed = parse('Vessel: ' + typo + '\nETA: 8 JAN\nVLSFO: 250 MT');
+    assert.equal(unnamed.vessel, typo.toUpperCase());
+    assert.equal(unnamed.portId, '');
+    assert.equal(parse(source.replace('Singapore', typo + 'X')).portId, '');
+  }
+});
+
 test('buyer conflicts use the same accepted label spellings and never take the first entity silently', () => {
   for (const label of ['Buyer:', 'Client:', 'A/C:', 'Acct:', 'For acct of:', 'For a/c of:', 'For account of:', 'Account name:']) {
     const actual = parse(source + `\n${label} Beta Shipping Ltd`);

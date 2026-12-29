@@ -12,6 +12,19 @@ export function fixtureSchedule(enquiry: Pick<CommercialEnquirySummary, 'created
   if (!Number.isFinite(created)) return null;
   const date = reportingDate.format(created);
   const reviewed = reviewEnquiryEta(enquiry.eta, date);
+  return resolvedSchedule(reviewed, date);
+}
+
+export function etaInputText(reviewed: ReturnType<typeof reviewEnquiryEta>, date: string) {
+  const schedule = resolvedSchedule(reviewed, date);
+  if (!schedule) return reviewed.display;
+  const start = schedule.eta.slice(0, 4);
+  const end = schedule.etaEnd?.slice(0, 4);
+  if (!end || start === end) return reviewed.display + ' ' + start;
+  return reviewed.display.replace(' - ', ' ' + start + ' - ') + ' ' + end;
+}
+
+function resolvedSchedule(reviewed: ReturnType<typeof reviewEnquiryEta>, date: string) {
   if (!reviewed.display || !isFixtureDate(date)) return null;
 
   // The reviewed display groups days in the same month. The stored ETA retains any explicit years.

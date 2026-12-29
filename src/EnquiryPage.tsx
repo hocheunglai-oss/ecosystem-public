@@ -45,7 +45,6 @@ import {
 import {
   acknowledgeEnquiryCautions,
   specialEnquiryRemarks,
-  compareEnquiryPreview,
   enquiryViscosities,
   enquiryVesselName,
   formatEnquiry,
@@ -81,7 +80,6 @@ type Draft = {
   parsedRaw: string;
   fields: ParsedEnquiry;
   savedId: string;
-  preview: string | null;
   rmk: boolean;
   viscosity: string[];
   referenceDay?: string;
@@ -124,7 +122,6 @@ const empty = (): Draft => ({
   parsedRaw: "",
   fields: blank(),
   savedId: "",
-  preview: null,
   rmk: false,
   viscosity: [],
 });
@@ -300,7 +297,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       const originalCapture = workingText === shared.source.rawText ? captured : null;
       const original = originalCapture ?? captureParserSnapshot(workingText, fields, [], state.ports);
       const { reviewed } = shared;
-      const { eta, warnings, preview } = reviewSavedEnquiryEta(shared, fields.eta);
+      const { eta, warnings } = reviewSavedEnquiryEta(shared, fields.eta);
       Object.assign(fields, { vessel: reviewed.vessel, imo: reviewed.imo, buyerId: '',
         buyerText: reviewed.buyerText ?? '', portId: reviewed.portId ?? '', eta, remarks: reviewed.remarks, warnings });
       restoreProducts(fields, reviewed.products);
@@ -316,7 +313,6 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       });
       return { raw: workingText, parsedRaw: workingText, fields,
         savedId: shared.id, shared, referenceDay, rmk: reviewed.rmk,
-        preview,
         viscosity: reviewed.viscosity, original, manualFields,
         originalRevision: crypto.randomUUID(), parseOrigin: originalCapture ? 'initial' : 'reparsed' };
     }
@@ -359,9 +355,6 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       fields,
       savedId: saved?.id || "",
       manualFields: restoredFields ? parserFieldKeys.filter(field => restoredFields[field] !== original.fields[field]) : [],
-      preview: saved?.products?.length
-        ? stripCommercialDetails(saved.formattedText)
-        : null,
       rmk: saved?.rmk ?? fields.rmk,
       viscosity: saved?.vlsfoMaxRemarks ?? fields.vlsfoMaxRemarks,
     };
@@ -832,7 +825,7 @@ function Composer({
     );
     return {
       ...current, fields: { ...fields, remarks: changedVessel ? '' : current.fields.remarks },
-      parsedRaw: current.raw, referenceDay: day, preview: null, aiRequest: undefined, imoSuggestion: undefined, manualFields: [], reportedEvidence: undefined,
+      parsedRaw: current.raw, referenceDay: day, aiRequest: undefined, imoSuggestion: undefined, manualFields: [], reportedEvidence: undefined,
       original: captureParserSnapshot(current.raw, fields, companies, ports),
       originalRevision: crypto.randomUUID(), parseOrigin: 'initial',
       rmk: fields.rmk, viscosity: fields.vlsfoMaxRemarks,
@@ -884,7 +877,7 @@ function Composer({
     ...(!buyerCreditAvailable && !singapore && reviewing && !fields.warnings.some(isPortSelectionWarning) ? ['Select the delivery port.'] : []),
   ])];
   const etaWarning = reviewWarnings.find(isDeliveryDateWarning);
-  const fingerprint = JSON.stringify([raw, currentSnapshot, draft.preview, rmk, viscosity, dataMode, generation]);
+  const fingerprint = JSON.stringify([raw, currentSnapshot, rmk, viscosity, dataMode, generation]);
   if (revision.current.value !== fingerprint) revision.current = { value: fingerprint, id: crypto.randomUUID() };
   const sourceRevision = revision.current.id;
   const [correction, setCorrection] = useState<{ version: string; pair: NonNullable<ReturnType<typeof vesselSnippet>> }>();
@@ -896,7 +889,7 @@ function Composer({
   });
   const proposed = correction && checkVersion === correction.version ? correction.pair : undefined;
   function confirmCorrection(pair: NonNullable<typeof proposed>) {
-    editDraft(current => ({ ...current, fields: { ...current.fields, ...pair }, preview: null, imoSuggestion: undefined,
+    editDraft(current => ({ ...current, fields: { ...current.fields, ...pair }, imoSuggestion: undefined,
       manualFields: [...new Set<ParserField>([...(current.manualFields ?? []), 'imo', 'vessel'])] }));
     setCorrection(undefined);
   }
@@ -905,8 +898,8 @@ function Composer({
   const peers = dataMode === 'test' ? activeAccountTraders(state, fields.buyerId, actor.id, savedId) : [];
   const history = dataMode === 'test' ? enquiryImoHistory(state, fields.imo, savedId) : { wins: [], losses: [] };
   function hasContent(input: Draft) {
-    const { fields, raw, preview } = input;
-    return input.rmk || input.viscosity.length > 0 || Boolean(raw.trim() || preview?.trim() ||
+    const { fields, raw } = input;
+    return input.rmk || input.viscosity.length > 0 || Boolean(raw.trim() ||
       fields.buyerId || fields.portId || parserFieldKeys.some(key => key !== 'portText' && fields[key].trim()));
   }
   function standard(input: Draft) {
@@ -918,26 +911,14 @@ function Composer({
       rmk: input.rmk, vlsfoMaxRemarks: input.viscosity,
     });
   }
-  const generated = standard(draft);
-  const formatted = draft.preview ?? generated;
+  const formatted = standard(draft);
   const reportEvidence = JSON.stringify([fingerprint, draft.originalRevision, draft.aiRequest?.id]);
   const reported = draft.reportedEvidence === reportEvidence;
-  const previewMismatch =
-    editable &&
-    draft.preview !== null &&
-    draft.preview !== generated &&
-    !compareEnquiryPreview(
-      formatted,
-      { ...fields, products, rmk, vlsfoMaxRemarks: viscosity },
-      state.companies,
-      state.ports,
-    ).matches;
   const complete = Boolean(
     editable && !spc.required && !proposed &&
       !pending &&
       !saveBusy &&
       !saveError &&
-      !previewMismatch &&
       viscosity.length <= 1 &&
       (!viscosity.length || parseProductQuantity(fields.vlsfo)) &&
       (singapore || buyerCreditAvailable && !operation) &&
@@ -959,7 +940,6 @@ function Composer({
         fields: { ...parsed.fields, [key]: value },
         imoSuggestion: key === 'vessel' || key === 'imo' ? undefined : parsed.imoSuggestion,
         manualFields: [...new Set<ParserField>([...(parsed.manualFields ?? []), protectedKey])],
-        preview: null,
       };
     });
   }
@@ -1031,7 +1011,7 @@ function Composer({
       reviewed: { vessel: fields.vessel.trim(), imo: fields.imo.trim(), eta: fields.eta.trim(),
         portId: (place && supplierPortForLocation(place)?.id) || null, buyerText: fields.buyerText.trim() || null,
         buyerId: null, products: productsFromFields(fields), remarks: fields.remarks, rmk: input.rmk,
-        viscosity: input.viscosity, formattedText: input.preview ?? standard(input), warnings: fields.warnings },
+        viscosity: input.viscosity, formattedText: standard(input), warnings: fields.warnings },
     } });
   }
 
@@ -1040,7 +1020,7 @@ function Composer({
     const id = savedId || uid("enquiry");
     const products = productsFromFields(fields);
     const quantity = products.length === 1 ? parseProductQuantity(products[0].quantityText) : null;
-    const safeFormat = stripCommercialDetails(input.preview ?? standard(input));
+    const safeFormat = stripCommercialDetails(standard(input));
     const enquiry: Enquiry = {
       ...(saved || {}),
       id, owner: actor.id, buyerId: fields.buyerId, portId: fields.portId,
@@ -1152,7 +1132,7 @@ function Composer({
     // AI changes to structured fields do not resolve cautions present in the original message.
     const sourceCautions = (draft.original?.warnings ?? fields.warnings).filter(warning => /^WARNING:/i.test(warning.trim()));
     next.warnings = [...new Set([...sourceCautions, ...checked.warnings, ...warnings])];
-    editDraft(current => ({ ...current, fields: next, preview: null, imoSuggestion, aiRequest: { id: requestId, raw } }));
+    editDraft(current => ({ ...current, fields: next, imoSuggestion, aiRequest: { id: requestId, raw } }));
     if (applied) notify('AI FIX applied.');
   }
   async function report() {
@@ -1208,7 +1188,7 @@ function Composer({
               maxLength={20000}
               onChange={(event) => {
                 const value = event.target.value;
-                editDraft(current => ({ ...current, raw: value, preview: null, manualFields: [] }));
+                editDraft(current => ({ ...current, raw: value, manualFields: [] }));
               }}
             />
             <div className="center-format-heading">
@@ -1229,18 +1209,9 @@ function Composer({
               rows={3}
               className="center-standard"
               value={formatted}
-              readOnly={!editable}
+              readOnly
               disabled={pending}
-              onChange={(event) => {
-                editDraft(current => ({ ...current, preview: event.target.value, manualFields: [...parserFieldKeys] }));
-              }}
             />
-            {previewMismatch && (
-              <p className="enquiry-format-error" role="alert">
-                Standard format differs from the details. Correct it or use AI
-                FIX.
-              </p>
-            )}
             {spc.picker(!editable || saveBusy || pending)}
             <div className="center-command-bar">
               <ParserFixPanel rawText={raw} current={currentSnapshot} sourceRevision={sourceRevision}
@@ -1514,7 +1485,6 @@ function Composer({
                     editDraft((current) => ({
                       ...current,
                       rmk: !current.rmk,
-                      preview: null,
                     }))
                   }
                 >
@@ -1528,7 +1498,6 @@ function Composer({
                     onClick={() =>
                       editDraft((current) => ({
                         ...current,
-                        preview: null,
                         viscosity: current.viscosity.length === 1 && current.viscosity[0] === term ? [] : [term],
                       }))
                     }

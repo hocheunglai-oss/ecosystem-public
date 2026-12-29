@@ -1,7 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fixtureSchedule } from '../src/lib/fixtureSchedule.ts';
-import { formatEnquiryEta, parseEnquiry } from '../src/lib/parser.ts';
+import { etaInputText, fixtureSchedule } from '../src/lib/fixtureSchedule.ts';
+import { formatEnquiryEta, parseEnquiry, reviewEnquiryEta } from '../src/lib/parser.ts';
+
+test('ETA input uses STEM years while the standard format remains yearless', () => {
+  const date = '2026-12-29';
+  for (const [eta, input, standard] of [
+    ['8 JAN', '8 JAN 2027', '8 JAN'],
+    ['8 - 11 JAN', '8 - 11 JAN 2027', '8 - 11 JAN'],
+    ['8 - 11 JAN 2026', '8 - 11 JAN 2026', '8 - 11 JAN'],
+    ['30 DEC - 5 JAN', '30 DEC 2026 - 5 JAN 2027', '30 DEC - 5 JAN'],
+    ['28 FEB - 1 MAR 2028', '28 FEB - 1 MAR 2028', '28 FEB - 1 MAR'],
+    ['31 FEB', '', ''],
+  ]) {
+    assert.equal(etaInputText(reviewEnquiryEta(eta, date), date), input);
+    assert.equal(formatEnquiryEta(eta), standard);
+  }
+});
 
 test('STEM uses the enquiry day in Hong Kong and keeps both ETA endpoints', () => {
   const createdAt = '2026-12-14T16:00:00Z';

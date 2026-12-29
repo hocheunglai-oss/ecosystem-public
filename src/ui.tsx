@@ -202,6 +202,8 @@ export function Modal({
       className={`modal window-dialog${wide ? " wide" : ""}${expanded ? " is-expanded" : ""}`}
       data-window-size={expanded ? "expanded" : "compact"}
       onCancel={(event) => {
+        // Escape belongs to the top dialog. Keep its parent workspace open.
+        event.stopPropagation();
         event.preventDefault();
         onClose?.();
       }}

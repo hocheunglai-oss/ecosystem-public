@@ -20,3 +20,4 @@ begin
  end loop;
  execute definition;
 end;$migration$;
+update eco_private.platform_versions set migration_head='20261229072726' where component='commercial-enquiries';

@@ -76,9 +76,20 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
    await invalidateFixtureAuthority(a,{user:admin});
    const u=await open(member);
    const remote=button(a,'Remote'), brief=button(a,'DEVELOPMENT BRIEF');
+   await expect(a.locator('.is-signed-in')).toBeVisible();
+   if (width<760) {
+    await expect(remote).toHaveCount(0);
+    await expect(brief).toHaveCount(0);
+    await expect(a.locator('.home-display-controls .ecosystem-feedback')).toBeVisible();
+    await snapshot(a,'mobile-home');
+    // A desktop admin can still help a mobile recipient.
+    await a.setViewportSize({width:1440,height:850});
+   }
    await expect(remote).toBeVisible();
    assert.ok((await remote.boundingBox()).height>=44);
+   await expect(u.locator('.is-signed-in')).toBeVisible();
    await expect(button(u,'Remote')).toHaveCount(0);
+   await expect(button(u,'DEVELOPMENT BRIEF')).toHaveCount(0);
    const appearance=element=>{
     const style=getComputedStyle(element);
     return ['color','backgroundColor','backgroundImage','borderTop','borderRadius','boxShadow','textShadow',

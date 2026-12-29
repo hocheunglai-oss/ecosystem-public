@@ -231,8 +231,3 @@
   #root .flowing-water-background .flowing-water-canvas { opacity: 0; }
   #root .flowing-water-background .flowing-water-image { visibility: visible; }
 }
-
-@media(max-width:650px) {
-  #root .home-display-controls:has(.remote-launch) .ecosystem-feedback { order:-1; }
-  #root .home-display-controls:has(.remote-launch) { max-width:310px; }
-}

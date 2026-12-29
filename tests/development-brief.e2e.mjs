@@ -84,6 +84,22 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
     };
     try {
       await page.goto(base);
+      await expect(page.locator('.is-signed-in')).toBeVisible();
+      if (width < 760) {
+        await expect(launcher).toHaveCount(0);
+        await expect(page.locator('.development-brief-frame')).toHaveCount(0);
+        assert.equal(state.privateReads.length, 0);
+        await shot('home');
+        state.user = null;
+        await invalidateFixtureAuthority(page, { user: null });
+        await expect(page.locator('.access-login')).toBeVisible();
+        await expect(launcher).toHaveCount(0);
+        assert.deepEqual(state.writes, []);
+        assert.deepEqual(errors, []);
+        results.push({ engine, width, theme, passed: true });
+        console.log(`PASS ${engine} ${width} ${theme}: mobile launcher hidden, no brief loaded, signed out`);
+        continue;
+      }
       await expect(launcher).toBeVisible();
       assert.equal(state.privateReads.length, 0, 'The homepage must not fetch the private document or images');
       const bounds = await launcher.boundingBox();
@@ -243,7 +259,12 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await launcher.click();
       assert.equal(await instance(), recoveredInstance);
       assert.equal(state.documentReads, beforeRecovery + 1, 'A recovered ready reader is retained without another request');
-      await dialog.getByRole('button', { name: 'Close workspace', exact: true }).click();
+      await page.setViewportSize({ width: 760, height: 900 });
+      await expect(launcher).toHaveCount(0);
+      await expect(dialog).not.toBeVisible();
+      await page.setViewportSize({ width, height: 1000 });
+      await expect(launcher).toBeVisible();
+      await expect(dialog).not.toBeVisible();
       state.user = null;
       await invalidateFixtureAuthority(page, { user: null });
       await expect(launcher).toHaveCount(0); await expect(page.locator('iframe')).toHaveCount(0);

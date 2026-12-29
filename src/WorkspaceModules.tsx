@@ -132,8 +132,8 @@ function SettingsWorkspace({ open, reviewId, onAdminOperationPending }: { review
     setPendingReference(reference); onAdminOperationPending?.(reference);
   }, [onAdminOperationPending]);
   if (!user) return null;
-  const accountTabs = [['personal', 'Personal details'], ['privacy', 'Privacy']] as const;
-  const adminTabs = [['users', 'User Management'], ['feedback', 'Feedback'], ['parser-reports', 'Parser Reports'], ['lost-reasons', 'Lost reasons'], ['audit', 'Audit Log'], ['health', 'System Health'], ['system', 'System Information'], ['contribution', 'Contribution']] as const;
+  const accountTabs = [['personal', 'Profile'], ['privacy', 'Privacy']] as const;
+  const adminTabs = [['users', 'Users'], ['feedback', 'Feedback'], ['parser-reports', 'Parser Reports'], ['lost-reasons', 'Lost reasons'], ['audit', 'Audit Log'], ['health', 'System Health'], ['system', 'System Information'], ['contribution', 'Contribution']] as const;
   const visibleAdminTabs = user.isAdmin ? adminTabs.filter(([id]) => id !== 'contribution' || developerMode) : [];
   const [dispatcherTarget, setDispatcherTarget] = useState<HTMLDivElement | null>(null);
   const selectedTab = [...accountTabs, ...visibleAdminTabs].some(([id]) => id === tab) ? tab : 'personal';

@@ -48,7 +48,7 @@ async function verify(){
   mark('browser-request-and-admin-notification');
   const page=await trader.newPage();const adminPage=await admin.newPage();const errors=[];
   for(const p of [page,adminPage]){p.setDefaultTimeout(30000);p.on('pageerror',()=>errors.push(true));await p.goto(base);await p.getByRole('main',{name:'ECOSYSTEM workspace'}).waitFor();}
-  await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Personal details',exact:true}).click();
+  await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Profile',exact:true}).click();
   await page.getByRole('button',{name:'Request change',exact:true}).click();await page.getByLabel('New WhatsApp phone',{exact:true}).fill('+65 (9181) 5902');
   const responsePromise=page.waitForResponse(r=>r.url()===base+'/api/access/phone-requests'&&r.request().method()==='POST');
   await page.getByRole('button',{name:'Submit request',exact:true}).click();
@@ -68,7 +68,7 @@ async function verify(){
   assert.equal((await (await trader.request.get(base+'/api/access/session')).json()).user.phone,'+6591815902');
   assert.equal((await post(admin,'phone-requests/review',{id:request.id,decision:'approve'})).status(),200);
   assert.equal((await post(admin,'phone-requests/review',{id:request.id,decision:'decline'})).status(),409);
-  await page.reload();await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Personal details',exact:true}).click();await expect(page.locator('.personal-details')).toContainText('+6591815902');
+  await page.reload();await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Profile',exact:true}).click();await expect(page.locator('.personal-details')).toContainText('+6591815902');
   await page.screenshot({path:output+'/approved-personal-details.png',fullPage:true});
   mark('decline-and-stale-request-protection');
   const pending=(await (await post(trader,'phone-requests',{requestId:randomUUID(),phone:'+6591815903'})).json()).request;requests.push(pending.id);save();

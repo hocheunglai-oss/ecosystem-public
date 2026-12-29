@@ -52,7 +52,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       try {
         await page.goto(base); await page.getByRole('main', { name: 'ECOSYSTEM workspace' }).waitFor();
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
-        await page.getByRole('button', { name: 'Personal details', exact: true }).click();
+        await page.getByRole('button', { name: 'Profile', exact: true }).click();
         await page.getByRole('button', { name: 'Request change', exact: true }).click();
         await page.getByLabel('New WhatsApp phone', { exact: true }).fill('+65 (8123)-4567');
         await page.getByLabel('New WhatsApp phone', { exact: true }).blur();
@@ -79,7 +79,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         await expect(queue.getByRole('status')).toHaveCSS('color', panelInk);
         await page.getByRole('button', { name: 'Close notifications', exact: true }).click();
         await page.getByRole('button', { name: 'Settings', exact: true }).click();
-        await page.getByRole('button', { name: 'Personal details', exact: true }).click();
+        await page.getByRole('button', { name: 'Profile', exact: true }).click();
         await expect(page.locator('.personal-phone-value')).toContainText('+6581234567'); await shot('approved');
         await page.getByRole('button', { name: 'Request change', exact: true }).click();
         await page.getByLabel('New WhatsApp phone', { exact: true }).fill('+6587654321');
@@ -94,14 +94,18 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         await expect(directoryQueue).toContainText('+6587654321'); await shot('directory-queue');
         await directoryQueue.getByRole('button', { name: 'Decline', exact: true }).click();
         await expect(directoryQueue).toContainText(/change declined/i);
-        await page.getByRole('button', { name: 'Personal details', exact: true }).click();
-        await expect(page.locator('.personal-phone')).toContainText(/declined/i);
+        await page.getByRole('button', { name: 'Profile', exact: true }).click();
+        const profile = page.getByRole('region', { name: 'Profile', exact: true });
+        await expect(profile.getByRole('heading', { name: 'Profile', exact: true })).toBeVisible();
+        await expect(profile).not.toContainText(/declined/i);
+        await expect(profile).not.toContainText('+6587654321');
+        await shot('declined');
         await expect(page.locator('.personal-phone-value')).toContainText('+6581234567');
         await page.getByRole('button', { name: 'Request change', exact: true }).click();
         await page.getByLabel('New WhatsApp phone', { exact: true }).fill('+6587654322');
         await page.getByRole('button', { name: 'Submit request', exact: true }).click();
         await expect(page.locator('.personal-phone')).toContainText(/awaiting admin approval/i);
-        await page.getByRole('button', { name: 'User Management', exact: true }).click();
+        await page.getByRole('button', { name: 'Users', exact: true }).click();
         await page.locator('.users-access-list > button').click();
         await page.getByLabel('Name', { exact: true }).fill('UNSAVED EDIT');
         await page.getByRole('region', { name: 'Personal detail requests', exact: true }).getByRole('button', { name: 'Approve', exact: true }).click();

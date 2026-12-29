@@ -314,6 +314,17 @@ export function normalizeEnquiryLabels(raw: string) {
     .replace(/^[\t ]*bunkering[\t ]+point[\t ]*[:：=]/gim, 'PORT:')
 }
 
+// Apply spelling corrections only to port evidence, never to names or the original message.
+function correctPortSpelling(text: string) {
+  return text.replace(/\b(?:SIGNAPORE|SINAGPORE)\b/gi, (word, offset) => {
+    const prefix = text.slice(0, offset)
+    const segment = prefix.split(/[\n/]/).pop()!.trim()
+    return isEnquiryPortLabel(segment) || /(?:\b\d{7}\s*\/|@|\bport\s*:|\beta\b\s*:?)\s*$/i.test(prefix) ||
+      (scheduleLabel.test(segment) && !/\b(?:remarks?|rmk|notes?)\b/i.test(segment))
+      ? 'Singapore' : word
+  })
+}
+
 // Only correct these observed spellings on an explicit AI FIX with quoted port evidence.
 // The initial parser still leaves unknown ports for the trader to select.
 export function normalizeSuggestedPort(text: string) {
@@ -346,13 +357,15 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
 
   const canonicalPortKey = (value: string) => normalizeIndexedEnquiryPort(value, { portNames, includeShortAliases: true }) || normalizePortKey(value)
   const matchPort = (key: string) => ports.filter(port => [port.name, port.code].some(value => canonicalPortKey(value) === key))
-  const portKey = canonicalPortKey(guess.port)
+  const corrected = correctPortSpelling(source)
+  const portGuess = corrected === source ? guess.port : extractEnquiryPort(corrected, { portNames })
+  const portKey = canonicalPortKey(portGuess)
   const portMatches = portKey ? matchPort(portKey) : []
-  const explicitPorts = labelledValues(isEnquiryPortLabel, text => extractEnquiryPort(text, { portNames }))
+  const explicitPorts = labelledValues(isEnquiryPortLabel, text => extractEnquiryPort(correctPortSpelling(text), { portNames }))
   const conflictingPort = conflictingEntries(explicitPorts.map(canonicalPortKey), matchPort)
   const port = portMatches.length === 1 && !conflictingPort ? portMatches[0] : undefined
   if (conflictingPort) warnings.push('Several delivery ports are specified. Select the delivery port manually.')
-  if (!port) warnings.push(guess.port ? `Port “${guess.port}” needs manual selection.` : 'Select the delivery port.')
+  if (!port) warnings.push(portGuess ? `Port “${portGuess}” needs manual selection.` : 'Select the delivery port.')
 
   const fields = { hsfo: '', vlsfo: '', lsmgo: '' }
   const fuelText = normalizeHsfoViscosity(source, 'validate')

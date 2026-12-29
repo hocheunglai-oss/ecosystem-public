@@ -721,7 +721,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
         await vessel.fill(before);await imo.fill(original);
       }
       await expect(rawInput).toHaveValue(raw);
-      await expect(dialog.getByLabel('ETA',{exact:true})).toHaveValue('25 OCT');
+      await expect(dialog.getByLabel('ETA',{exact:true})).toHaveValue('25 OCT 2026');
       await expect(dialog.getByRole('textbox',{name:'Remarks',exact:true})).toHaveValue('');
       await expect(dialog.getByRole('button',{name:'COQ REQUIRED',exact:true})).toHaveAttribute('aria-pressed','false');
       // Unsupported CBM keeps source cautions; the trader supplies reviewed MT.
@@ -749,10 +749,10 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(dialog.getByRole('button',{name:'Send to SPC',exact:true})).toBeDisabled();
       await eta.fill('25 OCT 2026');
       await eta.blur();
-      await expect(eta).toHaveValue('25 OCT');
+      await expect(eta).toHaveValue('25 OCT 2026');
       await eta.fill('26 OCT');
       await eta.blur();
-      await expect(eta).toHaveValue('26 OCT');
+      await expect(eta).toHaveValue('26 OCT 2026');
       state.failNext=true;
       await dialog.getByRole('textbox',{name:'Remarks',exact:true}).fill('REVIEWED REMARK');
       await expect(dialog.getByRole('alert')).toContainText(/fetch|load|network|saved/i);
@@ -774,7 +774,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await assertCardText(dialog.locator(`[data-commercial-id="${id}"]`),longVessel);
       await dialog.locator(`[data-commercial-id="${id}"]`).scrollIntoViewIfNeeded();await shot('saved-draft');
       assert.equal(state.records.get(id).source.rawText,raw);assert.equal(state.records.get(id).reviewed.remarks,'REVIEWED REMARK');
-      assert.equal(state.records.get(id).reviewed.eta,'26 OCT 2026','Editing the yearless field preserves the explicitly supplied year');
+      assert.equal(state.records.get(id).reviewed.eta,'26 OCT 2026','Editing the date without a year preserves the explicitly supplied year');
       assert.equal(state.records.get(id).reviewed.buyerId,null);
       assert.ok(state.records.get(id).reviewed.warnings.some(value=>value.includes('CBM')));
       assert.ok(await page.evaluate(id=>!Object.keys(localStorage).some(key=>localStorage.getItem(key)?.includes(id)),id),'No LIVE record persisted locally');
@@ -792,7 +792,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await dialog.locator('[data-commercial-id]').getByRole('button',{name:'Open '+longVessel,exact:true}).click();
       await expect(dialog.getByRole('textbox',{name:'Remarks',exact:true})).toHaveValue('REVIEWED REMARK');
       await expect(dialog.getByLabel('Raw enquiry',{exact:true})).toHaveValue(raw);
-      await expect(dialog.getByLabel('ETA',{exact:true})).toHaveValue('25 OCT');
+      await expect(dialog.getByLabel('ETA',{exact:true})).toHaveValue('25 OCT 2026');
       await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue(/\/ SG 25 OCT \/ VLSFO/);
       await expect(dialog.locator('.enquiry-review')).not.toContainText(dateWarning);
       await expect(dialog.locator('[data-incoming-id]')).toHaveCount(0);

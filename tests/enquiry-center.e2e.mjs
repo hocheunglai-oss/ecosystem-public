@@ -192,15 +192,17 @@ await scenario('Manual draft corrections persist across incoming selection and n
   await expect(dialog.getByLabel('Vessel', { exact: true })).toHaveValue('MANUALLY CONFIRMED DRAFT');
 });
 
-await scenario('Standard-format mismatch blocks Confirm and AI FIX restores a truthful local preview', async page => {
+await scenario('Standard format follows field changes and AI FIX preserves the preview when unavailable', async page => {
   await login(page);
   const dialog = await openCenter(page);
   await paste(dialog);
   const output = dialog.getByLabel('Standard format', { exact: true });
   const original = await output.inputValue();
-  await output.fill(original.replace('450', '1000'));
-  await expect(confirmButton(dialog)).toBeDisabled();
-  await expect(dialog).toContainText('Standard format differs from the details.');
+  await expect(output).toHaveJSProperty('readOnly', true);
+  const fuel = dialog.getByLabel('VLSFO', { exact: true });
+  await fuel.fill('500');
+  await expect(output).toHaveValue(original.replace('450', '500'));
+  await fuel.fill('450');
   await expect(dialog.getByRole('button', { name: 'Reset format', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'AI FIX', exact: true }).click();
   await expect(output).toHaveValue(original);

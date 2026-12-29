@@ -1,14 +1,15 @@
 import { useRef, useState } from 'react';
+import { etaInputText } from './lib/fixtureSchedule';
 import { retainEnquiryEtaYears, reviewEnquiryEta } from './lib/parser';
 
 export function EnquiryEtaInput({ value, referenceDay, review = reviewEnquiryEta(value, referenceDay),
   disabled, invalid = !review.eta, describedBy, onChange }: {
-  value: string; referenceDay?: string; review?: ReturnType<typeof reviewEnquiryEta>;
+  value: string; referenceDay: string; review?: ReturnType<typeof reviewEnquiryEta>;
   disabled?: boolean; invalid?: boolean; describedBy?: string; onChange: (value: string) => void;
 }) {
   const [editing, setEditing] = useState<string>();
   const original = useRef('');
-  return <input value={editing ?? (review.display || value)} disabled={disabled}
+  return <input value={editing ?? (etaInputText(review, referenceDay) || value)} disabled={disabled}
     aria-invalid={invalid} aria-describedby={describedBy}
     onFocus={() => { original.current = review.eta; }}
     onChange={event => {

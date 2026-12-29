@@ -16,7 +16,7 @@ const job = { id: 'example-job', claimToken: 'example-claim', groupName: group, 
 const bundle = Array.from({length:7},(_,i) => 'TEST VESSEL ' + i + ' (9876543) / SG ' + (10+i) + ' JAN / VLSFO 100 MT').join('\n\n');
 
 const shorter = '*AMENDED*\nTEST MERIDIAN (9876543) / SG 20 - 27 NOV / VLSFO 490 MT';
-function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pending, prior, plain, priorPending, slow, changeSearch, retyped, reply, delayedDuplicate, latePending, redraw, noBubble, recycle, wrongBody }) {
+function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pending, prior, plain, priorPending, slow, changeSearch, retyped, reply, delayedDuplicate, latePending, redraw, noBubble, recycle, wrongBody, callTip }) {
   return `<!doctype html><meta charset="utf-8"><style>
     #side { float:left; width:300px } #main { margin-left:310px } [role=row] { margin:6px; padding:12px }
     [role=textbox] { min-height:26px; padding:4px; border:1px solid; white-space:pre-wrap }
@@ -31,7 +31,14 @@ function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pend
     <div aria-label="Unrelated chat" id="composer" contenteditable="true" role="textbox"></div>
     ${reply ? '<button aria-label="Cancel reply">Cancel</button>' : ''}
     <button id="send" aria-label="Send">Send</button></div></div>
+  <div id="callTip" role="dialog" hidden style="position:fixed;right:15px;top:115px;width:255px">
+    Now you can make voice and video calls<br>on WhatsApp Web.
+    <button aria-label="Close"></button>
+  </div>
   <script>
+    const callTip=document.querySelector('#callTip');
+    callTip.hidden=${callTip !== 'idle'};
+    callTip.onclick=()=>{window.tipClicked=true;};
     const box=document.querySelector('#composer');
     // The live editor joins lines on insertText. Its plain-text paste handler
     // owns the native insertion and may finish asynchronously.
@@ -78,6 +85,7 @@ function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pend
       if(value() && ${Boolean(delayedDuplicate)})setTimeout(()=>exact.after(exact.cloneNode(true)),55);
     });
     exact.addEventListener('click',()=>{
+      if(${callTip === 'group' || callTip === 'incoming'})callTip.hidden=false;
       const open=()=>{box.setAttribute('aria-label','Type a message to group Test Group');box.textContent=${JSON.stringify(draft || '')};};
       if(slow==='open') setTimeout(open,445);else open();
       if(${Boolean(latePending)})setTimeout(()=>{
@@ -339,7 +347,41 @@ try {
       field.remove();
       const recovered = wa.prepareScreen(wa.screen()) && !overlay.isConnected && !search.innerText.trim();
       const preserved = banner.isConnected && box.innerText === 'Other chat draft';
-      return { changed, unknown, offline, dialog, menu, form, recovered, preserved };
+      const notice = document.querySelector('#callTip');
+      notice.hidden = false;
+      const passive = Boolean(wa.screen()) && !window.tipClicked;
+      notice.setAttribute('aria-modal', 'true');
+      const modal = !wa.screen();
+      notice.removeAttribute('aria-modal');
+      notice.setAttribute('role', 'alertdialog');
+      const alert = !wa.screen();
+      notice.setAttribute('role', 'dialog');
+      notice.append(field);
+      const editable = !wa.screen();
+      field.remove();
+      const close = notice.querySelector('button');
+      close.removeAttribute('aria-label');
+      const unidentified = !wa.screen();
+      close.innerHTML = '<span data-icon="x"></span>';
+      const iconOnly = Boolean(wa.screen());
+      close.setAttribute('aria-label','Answer');
+      const answer = !wa.screen();
+      close.setAttribute('aria-label','Close');
+      const second = close.cloneNode(true);
+      notice.append(second);
+      const multiple = !wa.screen();
+      second.remove();
+      close.remove();
+      const textOnly = Boolean(wa.screen());
+      const other = notice.cloneNode(true);
+      other.textContent = 'Incoming voice call';
+      document.body.append(other);
+      const incoming = !wa.screen();
+      other.remove();
+      banner.innerText = 'Computer not connected';
+      const stillOffline = !wa.screen();
+      return { changed, unknown, offline, dialog, menu, form, recovered, preserved, passive,
+        modal, alert, editable, unidentified, iconOnly, answer, multiple, textOnly, incoming, stillOffline };
     });
     for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
     console.log('PASS dispatcher · clear verified search and menu only, preserve drafts, alerts and dialogs');
@@ -347,6 +389,10 @@ try {
     await view.close();
   }
   for (const [label, options, expected, extra] of [
+    ['calling tip already visible at idle', { callTip: 'idle' }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['calling tip appears on opening the group', { callTip: 'group', dark: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['calling tip and a saved draft', { callTip: 'group', draft: 'Keep this' }, ['heartbeat','claim','failed-before-send'], { sends: 0, draft: 'Keep this' }],
+    ['calling tip becomes an incoming call after reserve', { callTip: 'incoming' }, ['heartbeat','claim','reserve','review'], { sends: 0 }],
     ['rich editor preserves diagnostic lines', { inputSearch: true, richEditor: 'paste' }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['rich editor preserves seven enquiries', { richEditor: 'paste', bundle }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['ignored paste never gets a permit', { richEditor: 'ignore' }, ['heartbeat','claim','review'], { sends: 0 }],
@@ -477,6 +523,9 @@ try {
             },text);
           }
           if (input.action === 'reserve' && options.expires) elapsed = 10000;
+          if (input.action === 'reserve' && options.callTip === 'incoming') {
+            await page.locator('#callTip').evaluate(tip => tip.innerText = 'Incoming video call');
+          }
           if (input.action === 'reserve' && options.secondTab) secondTab = true;
           if (input.action === 'reserve' && options.pause) state.paused = true;
           if (options.deny === input.action) return { ok: true, json: async () => ({ accepted: false }) };
@@ -607,6 +656,10 @@ try {
         assert.equal(await page.evaluate(() => window.sends), 0);
         console.log('PASS dispatcher · ' + label);
         continue;
+      }
+      if (options.callTip) {
+        assert.equal(await page.locator('#callTip').isVisible(), true);
+        assert.equal(await page.evaluate(() => window.tipClicked), undefined);
       }
       assert.equal(badge, result.sent ? '' : '!');
       await checkAlarm();

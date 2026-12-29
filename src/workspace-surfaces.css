@@ -134,13 +134,6 @@
 }
 
 /* Reading an enquiry follows one document, with a contextual margin. */
-.workspace:not(.is-home) .main-content .enquiry-layout {
-  grid-template-columns: minmax(0, 1.8fr) minmax(270px, 1fr);
-  gap: clamp(25px, 4vw, 65px);
-}
-.workspace:not(.is-home) .main-content .enquiry-main {
-  gap: 10px;
-}
 .workspace:not(.is-home) .main-content .input-card {
   padding-top: 0;
   border-top: 0;
@@ -202,18 +195,6 @@
   background: #f0f4e9;
   border: 0;
   color: #405858;
-}
-.workspace:not(.is-home) .main-content .enquiry-start {
-  align-items: flex-start;
-  text-align: left;
-  padding: 32px 0;
-}
-.workspace:not(.is-home) .main-content .enquiry-start .circle-icon {
-  background: transparent;
-  width: auto;
-  height: auto;
-  color: #5c823b;
-  margin-bottom: 17px;
 }
 .workspace:not(.is-home) .main-content .flow-mini {
   justify-content: flex-start;
@@ -526,9 +507,6 @@
 }
 
 @media (max-width: 1100px) {
-  .workspace:not(.is-home) .main-content .enquiry-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .workspace:not(.is-home) .main-content .context-column {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));

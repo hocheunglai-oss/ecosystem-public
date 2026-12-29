@@ -21,10 +21,20 @@ function preview(item: IncomingEnquiry) {
 const source = (item: IncomingEnquiry, test: boolean) =>
   `${item.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}${test ? ' (demo)' : ''}`;
 
-function DeliveryWarning({ count, open }: { count: number; open: () => void }) {
-  return count > 0 ? <button type="button" className="backup-alert" onClick={open}>
-    <TriangleAlert size={16} /> WhatsApp delivery · Check enquiries ({count}) <ArrowUpRight size={16} />
-  </button> : null;
+function BannerRow({ open, dismiss, label, children, warning }: {
+  open: () => void; dismiss: () => void; label: string; children: React.ReactNode; warning?: boolean;
+}) {
+  return <div className={warning ? 'backup-alert backup-alert-heading delivery-warning' : 'inbox-banner-row'}>
+    <button type="button" className="inbox-banner-open" onClick={open}>{children}<ArrowUpRight size={17} /></button>
+    <button type="button" className="inbox-banner-close" aria-label={label} onClick={dismiss}><X size={15} /></button>
+  </div>;
+}
+
+function DeliveryWarning({ open }: { open: () => void }) {
+  const { deliveryFailures, dismissDeliveryWarning } = useInbox();
+  return deliveryFailures > 0 ? <BannerRow warning open={open} dismiss={dismissDeliveryWarning} label="Dismiss WhatsApp delivery alert">
+    <TriangleAlert size={16} /><span>WhatsApp delivery · Check enquiries ({deliveryFailures})</span>
+  </BannerRow> : null;
 }
 
 const dispatcherWarning = (
@@ -74,7 +84,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
         </div>
       </div>
       <div className="inbox-scroll">
-        <DeliveryWarning count={deliveryFailures} open={() => { setExpanded(false); onOpen(); }} />
+        <DeliveryWarning open={() => { setExpanded(false); onOpen(); }} />
         {dispatcherStalled && dispatcherWarning}
         <PhoneChangeRequestQueue compact />
         <BackupAlert enabled={!testAvailable} />
@@ -170,39 +180,20 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
 }
 
 export function InboxBanner({ onOpen }: { onOpen: (batchId?: string) => void }) {
-  const { notifications, select, dismiss, testAvailable, deliveryFailures, dispatcherStalled } = useInbox();
+  const { notifications, select, dismiss, testAvailable, dispatcherStalled } = useInbox();
   const unread = notifications.filter((item) => !item.read);
   return <>
     {dispatcherStalled && dispatcherWarning}
-    <DeliveryWarning count={deliveryFailures} open={() => onOpen()} />
+    <DeliveryWarning open={() => onOpen()} />
     {unread.length > 0 && <aside className="inbox-banner" aria-label="New enquiry" aria-live="polite">
-      {unread.map(item => (
-        <div key={item.batchId ?? item.id} className="inbox-banner-row">
-          <button
-            type="button"
-            className="inbox-banner-open"
-            onClick={() => {
-              select(item.id, true);
-              onOpen(item.enquiryId ? undefined : item.batchId);
-            }}
-          >
-            {item.channel === "whatsapp" ? <MessageCircle size={18} /> : <Mail size={18} />}
-            <span>
-              <small>{source(item, testAvailable)}</small>
-              <strong>{preview(item)}</strong>
-            </span>
-            <ArrowUpRight size={17} />
-          </button>
-          <button
-            type="button"
-            className="inbox-banner-close"
-            aria-label={`Dismiss enquiry notification for ${preview(item)}`}
-            onClick={() => dismiss(item.id)}
-          >
-            <X size={15} />
-          </button>
-        </div>
-      ))}
+      {unread.map(item => <BannerRow key={item.batchId ?? item.id} dismiss={() => dismiss(item.id)}
+        label={`Dismiss enquiry notification for ${preview(item)}`} open={() => {
+          select(item.id, true);
+          onOpen(item.enquiryId ? undefined : item.batchId);
+        }}>
+        {item.channel === "whatsapp" ? <MessageCircle size={18} /> : <Mail size={18} />}
+        <span><small>{source(item, testAvailable)}</small><strong>{preview(item)}</strong></span>
+      </BannerRow>)}
     </aside>}
   </>;
 }

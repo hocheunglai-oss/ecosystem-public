@@ -35,7 +35,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
       const page = await context.newPage();
       const problems = [];
       page.on('pageerror', error => problems.push(error.message));
-      let actor = null, privateReads = 0, queueReads = 0;
+      let actor = null, privateReads = 0, queueReads = 0, deliveryFailureVersion = 1800000000000001;
       let device = { connected:false, paused:false, paired:false }, pairings = 0;
       let storeId = null, latest = '1.10.0';
       const member = {...owner, id:'10000000-0000-4000-8000-000000000019', displayName:'SYNTHETIC MEMBER',
@@ -80,7 +80,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           queueReads++;
           return respond({items:[{...queueRow,ownerId:actor.id,ownerName:actor.displayName,vessel:actor.displayName+' VESSEL'}],nextCursor:null});
         }
-        if (path === '/api/enquiries/inbox') return respond({items:[],nextCursor:null,unreadCount:0,deliveryFailures:actor?.displayName==='OPERATOR'?1:0});
+        if (path === '/api/enquiries/inbox') return respond({items:[],nextCursor:null,unreadCount:0,deliveryFailures:actor?.displayName==='OPERATOR'?1:0,deliveryFailureVersion});
         if (path.startsWith('/api/admin/')) return respond({items:[],count:0,nextCursor:null});
         return route.fulfill({status:404,json:{message:'No synthetic data.'}});
       });
@@ -194,6 +194,17 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await warning.click();
         await expect(page.getByRole('dialog',{name:'Enquiries',exact:true})).toBeVisible();
         await close();
+        await page.getByRole('button',{name:'Dismiss WhatsApp delivery alert'}).click();
+        await expect(warning).toHaveCount(0);
+        if (engine==='chromium' && width===1440) {
+          await page.reload();
+          await expect(page.locator('.hud-identity')).toContainText('OPERATOR');
+          await expect(warning).toHaveCount(0);
+          deliveryFailureVersion++;
+          await page.reload();
+          await expect(warning).toBeVisible();
+          await page.getByRole('button',{name:'Dismiss WhatsApp delivery alert'}).click();
+        }
         const operator=await details();
         const connect=speedBoard(operator).getByRole('button',{name:'Connect dispatcher',exact:true});
         await connect.scrollIntoViewIfNeeded();

@@ -86,3 +86,7 @@
   .sent-batch-state { grid-column: 2; }
   .sent-batch .email-batch-foot button { flex: 1 1 150px; }
 }
+.batch-row-fields {
+  grid-column: 1 / -1; display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fit,minmax(min(120px,100%),1fr)); max-width: 760px;
+}

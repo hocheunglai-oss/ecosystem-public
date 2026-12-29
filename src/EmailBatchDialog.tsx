@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Pencil, Send, Sparkles, X } from 'lucide-react';
+import { ExternalLink, Maximize2, Pencil, Send, Sparkles, X } from 'lucide-react';
 import { useSpcDestination } from './SpcDestinationPicker';
 import { type CommercialEnquiryMutation, type EmailBatchWrite, type SpcGroups } from '../shared/commercialEnquiries';
-import { combinedSingaporeMessage, formatSingaporeMessage } from '../shared/singaporeMessage';
-import { directoryImos, batchDraft, batchFields, batchProblem, outbound, suggestImo, vesselKey, type BatchDraft, type BatchLookups } from './lib/emailBatch';
+import { combineMessageParts, formatReviewedMessage } from '../shared/singaporeMessage';
+import { directoryImos, batchDraft, batchFields, batchProblem, batchQuantity, suggestImo, vesselKey, type BatchDraft, type BatchLookups } from './lib/emailBatch';
+import { EnquiryEtaInput } from './EnquiryEtaInput';
 import { vesselAndImo } from './lib/vesselSnippet';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 import { useDemo } from './store';
-import { Modal } from './ui';
+import { fixtureGrades as grades } from '../shared/fixtureWorkflow';
+import { Field, Modal } from './ui';
 import SentBatchDialog from './SentBatchDialog';
 import { useImoHandoff } from './useImoHandoff';
-import { useSubmission } from './FixtureDialogs';
+import { useFixtureWrite } from './FixtureDialogs';
 
 export default function EmailBatchDialog(props: React.ComponentProps<typeof SentBatchDialog> | React.ComponentProps<typeof DraftBatchDialog>) {
   return 'owner' in props ? <SentBatchDialog {...props} /> : <DraftBatchDialog {...props} />;
@@ -21,17 +23,16 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
   batchId: string;
   lookups: BatchLookups;
   onClose: () => void;
-  onComplete: (write: EmailBatchWrite, editId?: string) => void;
+  onComplete: (write: Omit<EmailBatchWrite, 'requestId'>, editId?: string) => void;
 }) {
   const { actor, state } = useDemo();
   const spc = useSpcDestination(spcGroups);
   const [rows, setRows] = useState<BatchDraft[]>([]);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { save, busy, error, setError } = useFixtureWrite();
   const [progress, setProgress] = useState('');
+  const [editing, setEditing] = useState<string>();
   const [dirty, setDirty] = useState(false);
   const [discard, setDiscard] = useState(false);
-  const submission = useSubmission();
   const controller = useRef<AbortController | null>(null);
   const ports = useRef(state.ports);
   useEffect(() => {
@@ -48,7 +49,10 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
     return () => run.abort();
   }, [actor.id, batchId, lookups]);
 
-  const issues = rows.map(batchProblem);
+  const messages = rows.map(({reviewed}) => formatReviewedMessage({
+    ...reviewed, specialTerms: reviewed.remarks.toUpperCase().split(/[/\n]/).map(term => term.trim()),
+  }));
+  const issues = rows.map((row, i) => batchProblem(row, messages[i]));
   const incomplete = issues.filter(Boolean).length;
   const locked = busy || rows.length < 2;
   const { openImo, pasteImo } = useImoHandoff(id => {
@@ -58,12 +62,11 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
     setRows(current => current.map(row => row.id === id ? { ...row, pasted } : row));
     setError(pasted ? '' : 'Check vessel and IMO');
   });
-  const awaitingConfirmation = rows.some(row => row.pasted);
-  const message = incomplete ? '' : combinedSingaporeMessage(rows.map(outbound));
-  const cannotSave = locked || !!progress || awaitingConfirmation;
+  const message = !incomplete && combineMessageParts(messages);
+  const cannotSave = locked || !!progress || rows.some(row => row.pasted);
   const cannotSend = cannotSave || !message || spc.required;
-  const names = [...new Set(rows.filter(row => !row.reviewed.imo.trim() && !row.suggestion && !row.pasted)
-    .map(row => vesselKey(row.reviewed.vessel)).filter(Boolean))];
+  const names = [...new Set(rows.flatMap(({reviewed, suggestion, pasted}) =>
+    reviewed.imo.trim() || suggestion || pasted ? [] : vesselKey(reviewed.vessel)).filter(Boolean))];
 
   async function lookup(targets: string[]) {
     if (progress || busy || !targets.length) return;
@@ -75,7 +78,7 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
     results.set(batchId, cached);
     setProgress('0 / ' + targets.length);
     function show(vessel: string, suggestion?: BatchDraft['suggestion'], lookupError = 'No verified match') {
-      const result = suggestion ? { suggestion, lookupError: '' } : { lookupError };
+      const result = { suggestion, lookupError: suggestion ? '' : lookupError };
       if (lookupError !== 'Lookup unavailable') cached.set(vessel, result);
       else cached.delete(vessel);
       setRows(current => current.map(row => vesselKey(row.reviewed.vessel) !== vessel || row.reviewed.imo.trim() || row.pasted
@@ -111,7 +114,7 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
     if (!signal.aborted && limited) for (const vessel of queue) show(vessel, undefined, 'Lookup unavailable');
     if (!signal.aborted) setProgress('');
   }
-  function edit(id: string, changes: { imo: string } | { vessel: string }) {
+  function edit(id: string, changes: Partial<BatchDraft['reviewed']>) {
     setDirty(true);
     setRows(current => current.map(row => row.id === id ? batchFields(row, changes) : row));
   }
@@ -123,19 +126,14 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
   async function submit(send: boolean, editId?: string) {
     if (send ? cannotSend : cannotSave) return;
     const items: CommercialEnquiryMutation[] = rows.map(({id, requestId, source, workingText, expectedRevision, reviewed}) => ({
-      dataMode: 'live', id, requestId, source, workingText, expectedRevision, reviewed, action: send ? 'confirm' : 'save',
+      id, requestId, source, workingText, expectedRevision, reviewed, dataMode: 'live', action: send ? 'confirm' : 'save',
       ...(send && spc.confirm),
     }));
     const body = { batchId, dataMode: 'live' as const, action: send ? 'confirm-batch' as const : 'save-batch' as const, items };
-    const write = { ...body, requestId: submission(body) };
-    setBusy(true); setError('');
     const signal = controller.current!.signal;
-    try {
-      await commercialEnquiryApi.writeBatch(write, signal);
-      if (!signal.aborted) onComplete(write, editId);
-    } catch (failure) {
-      if (!signal.aborted) setError(failure instanceof Error ? failure.message : 'Check the batch before retrying.');
-    } finally { if (!signal.aborted) setBusy(false); }
+    return save(body, write => commercialEnquiryApi.writeBatch(write, signal), () => {
+      if (!signal.aborted) onComplete(body, editId);
+    });
   }
   return <Modal title="REVIEW EMAIL BATCH"
     onClose={() => { if (!busy) dirty ? setDiscard(true) : onClose(); }}>
@@ -152,7 +150,7 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
         <div className="email-batch-rows">
           {rows.map((row, index) => {
             const r = row.reviewed;
-            const details = (formatSingaporeMessage(outbound(row)) || r.formattedText).split(' / ').slice(1).join(' / ');
+            const details = (messages[index] || r.formattedText).split(' / ').slice(1).join(' / ');
             const sourceLink = !row.suggestion?.edition && row.suggestion?.url;
             const url = sourceLink || 'https://www.google.com/search?q=' + encodeURIComponent(r.vessel + ' vessel IMO ' + (row.suggestion?.value || r.imo));
             const noMatch = row.lookupError === 'No verified match';
@@ -164,9 +162,14 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
                   onPaste={event => paste(event, row.id)}
                   onChange={event => edit(row.id, { vessel: event.target.value })} />
                 <span>{details}</span>
-                {rows.length >= 2 && <button type="button" className="icon-button" disabled={cannotSave}
-                  aria-label={'Save drafts and edit ' + r.vessel}
-                  onClick={() => void submit(false, row.id)}><Pencil size={16} /></button>}
+                {rows.length >= 2 && <div className="email-batch-actions">
+                  <button type="button" className="icon-button" disabled={locked}
+                    aria-label={'Edit date and quantities for ' + r.vessel} aria-expanded={editing === row.id}
+                    onClick={() => setEditing(editing === row.id ? undefined : row.id)}><Pencil size={16} /></button>
+                  <button type="button" className="icon-button" disabled={cannotSave}
+                    aria-label={'Save drafts and edit ' + r.vessel} title="OPEN FULL ENQUIRY"
+                    onClick={() => void submit(false, row.id)}><Maximize2 size={16} /></button>
+                </div>}
               </div>
               <div className="email-batch-imo">
                 <input aria-label={'IMO ' + (index + 1) + ' ' + r.vessel} inputMode="numeric" maxLength={7}
@@ -193,6 +196,20 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
                 : <label htmlFor={noMatch ? row.id : undefined} className={issues[index] ? 'batch-warning' : ''}>
                   {row.lookupError || issues[index] || 'Ready'}</label>}
               </div>
+              {editing === row.id && <div className="batch-row-fields">
+                <Field label="ETA">
+                  <EnquiryEtaInput value={r.eta} disabled={locked} referenceDay={row.referenceDay}
+                    onChange={eta => edit(row.id, { eta })} />
+                </Field>
+                {grades.map(grade => <Field key={grade} label={grade + ' MT'}>
+                  <input value={r.products.find(p => p.grade === grade)?.quantityText ?? ''} maxLength={100} disabled={locked}
+                    onBlur={event => {
+                      if (!event.target.value.trim() && grade !== 'LSMGO')
+                        edit(row.id, grade === 'HSFO' ? {rmk: false} : {viscosity: []});
+                    }}
+                    onChange={event => edit(row.id, batchQuantity(r, grade, event.target.value))} />
+                </Field>)}
+              </div>}
               {!row.pasted && row.suggestion?.edition && <a className="batch-citation" href={row.suggestion.url}
                 target="_blank" rel="noopener noreferrer">European Commission · EMSA · EU MRV {row.suggestion.edition}</a>}
               {r.warnings.filter(w => /^WARNING:|non-MT quantity unit/i.test(w)).map(w => <div className="batch-warning" key={w}>{w}</div>)}

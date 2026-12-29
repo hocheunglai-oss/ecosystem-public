@@ -112,6 +112,12 @@ test('IMO lookup searches with only the vessel name and requires a source-backed
   assert.equal(testResult.suggestions.some(item => item.field === 'imo'), false);
   await produceSuggestions(provider, { ...fix, current:{...fix.current, imo:'9876543'} });
   assert.equal(calls, 1);
+  const atlas = 'https://atlas.flexport.com/vessel/imo%3A' + verifiedImo + '/name%3Asample';
+  annotations = [{type:'url_citation', title:'Vessel: ' + name + ' (IMO ' + verifiedImo + '), Container Ship', url:atlas}];
+  assert.equal((await provider.lookupImo!(name))?.sourceUrl, atlas);
+  annotations = [{type:'url_citation', title:name + ' | Container Ship', url:atlas}];
+  assert.equal((await provider.lookupImo!(name))?.sourceUrl, atlas);
+  annotations = [{type:'url_citation', title, url}];
   for (const entries of [
     [{type:'url_citation', title:name + ' II, IMO ' + verifiedImo, url}],
     [{type:'url_citation', title, url:'https://vesselfinder.com.example.test/vessel'}],

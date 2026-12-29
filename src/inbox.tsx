@@ -298,6 +298,7 @@ type InboxStore = {
   notifications: IncomingEnquiry[];
   unreadCount: number;
   deliveryFailures: number;
+  dismissDeliveryWarning: () => void;
   dispatcherStalled: boolean;
   loading: boolean;
   busy: boolean;
@@ -314,7 +315,7 @@ type InboxStore = {
   markLinked: (id: string, enquiryId: string) => void;
   clearSelection: () => void;
 };
-type Snapshot = { scope: string; items: IncomingEnquiry[]; unreadCount: number; nextCursor: string | null; deliveryFailures?: number; dispatcherStalled?: boolean };
+type Snapshot = { scope: string; items: IncomingEnquiry[]; unreadCount: number; nextCursor: string | null; deliveryFailures?: number; deliveryFailureVersion?: number; dispatcherStalled?: boolean };
 const emptySnapshot = (scope: string): Snapshot => ({ scope, items: [], unreadCount: 0, nextCursor: null });
 const InboxContext = createContext<InboxStore | null>(null);
 
@@ -339,6 +340,9 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const polling = useRef<ReturnType<typeof createInboxPolling> | null>(null);
   const mutations = useRef(new Map<string, { input: InboxMutation; targets?: Set<string>; controller?: AbortController }>());
   const links = useRef<Record<string, string>>({});
+  // Keep acknowledgement local to this browser and owner, independent of delivery state.
+  const dismissalKey = scope + ':delivery';
+  const [dismissed, setDismissed] = useState(0);
   const storageFailed = useRef(false);
   const current = useCallback(() => mounted.current && allowed && currentScope.current === scope && isCurrentWorkspace(namespace) && !isSessionUnavailable(), [allowed, scope, namespace]);
   const publish = useCallback((next: Snapshot) => { if (!current()) return; snapshotRef.current = next; setSnapshot(next); }, [current]);
@@ -389,9 +393,11 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     if (current() && dataMode === 'test') {
       try { const saved = localStorage.getItem(key); const restored = saved ? deserializeInbox(saved, owner) : null; if (restored) initial = { ...initial, items: restored }; } catch { /* Empty TEST inbox when storage is unavailable. */ }
     }
-    // LIVE never loads old local messages. Only browser navigation links are retained.
+    setDismissed(0);
+    // LIVE never loads old local messages. Only navigation links and the alert timestamp are retained.
     if (current() && dataMode === 'live') {
       try {
+        setDismissed(Number(localStorage.getItem(dismissalKey)) || 0);
         const saved = JSON.parse(localStorage.getItem(`${namespace}:inbox-links`) ?? 'null');
         if (saved?.version === 1 && saved.links && typeof saved.links === 'object' && !Array.isArray(saved.links))
           for (const [id, enquiryId] of Object.entries(saved.links)) if (typeof enquiryId === 'string' && enquiryId.length <= 200) links.current[id] = enquiryId;
@@ -407,9 +413,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     polling.current = loop;
     loop.wake();
     const onWake = () => loop.wake();
-    window.addEventListener('focus', onWake);
-    window.addEventListener('online', onWake);
-    window.addEventListener('offline', onWake);
+    const wakeEvents = ['focus', 'online', 'offline'];
+    for (const event of wakeEvents) window.addEventListener(event, onWake);
     document.addEventListener('visibilitychange', onWake);
     return () => {
       mounted.current = false;
@@ -417,9 +422,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       if (polling.current === loop) polling.current = null;
       requestVersion.current++; readController.current?.abort();
       mutations.current.forEach(value => value.controller?.abort()); mutations.current.clear();
-      window.removeEventListener('focus', onWake);
-      window.removeEventListener('online', onWake);
-      window.removeEventListener('offline', onWake);
+      for (const event of wakeEvents) window.removeEventListener(event, onWake);
       document.removeEventListener('visibilitychange', onWake);
     };
   }, [scope, current, dataMode, key, namespace, owner, read]);
@@ -515,9 +518,16 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     const pending = [...mutations.current.values()].filter(value => !value.controller);
     if (pending.length) pending.forEach(({ input }) => { void mutate(input.action, input.id); }); else void refresh();
   }
+  const version = snapshot.deliveryFailureVersion;
+  function dismissDeliveryWarning() {
+    if (!current() || !version) return;
+    setDismissed(version);
+    try { localStorage.setItem(dismissalKey, String(version)); } catch { /* keep session dismissal */ }
+  }
   const visibleStatus = current() && status.scope === scope ? status : { loading: false, busy: false, error: '' };
   return <InboxContext.Provider value={{ items, notifications, selected, select, dismiss, clearNotifications, receiveDemo, testAvailable, markLinked,
-    deliveryFailures: active && !testAvailable ? snapshot.deliveryFailures ?? 0 : 0,
+    deliveryFailures: active && !testAvailable && (!version || version > dismissed) ? snapshot.deliveryFailures ?? 0 : 0,
+    dismissDeliveryWarning,
     dispatcherStalled: active && realUser?.isAdmin === true && !testAvailable && !!snapshot.dispatcherStalled,
     unreadCount: testAvailable ? notifications.filter(item => !item.read).length : active ? snapshot.unreadCount : 0,
     ...visibleStatus, hasMore: active && Boolean(snapshot.nextCursor), retry, loadMore: () => { void refresh(true); }, clearSelection: () => setSelection(null) }}>{children}</InboxContext.Provider>;

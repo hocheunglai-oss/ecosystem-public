@@ -66,6 +66,9 @@ test('parser workspace SQL against isolated native PostgreSQL 17', async t => {
       await assert.rejects(as(1,"select eco_private.remember_imo('{}',now())"),/permission denied/);
       await assert.rejects(query("set role anon;select public.eco_lookup_vessels(array['SHIP ONE'])"),/permission denied/);
       await assert.rejects(find(...Array(61).fill('SHIP ONE')),/Invalid vessel names/);
+      const atlas='https://atlas.flexport.com/vessel/imo%3A9222986/mmsi%3A636020770/name%3Asample';
+      await record('SAMPLE','9222986',atlas);
+      assert.deepEqual(await find('SAMPLE'),[{vessel:'SAMPLE',value:'9222986',url:atlas,edition:null}]);
       await record('Ship One','9310226');
       await record('SHIP TWO','9310227');
       await record('SHIP THREE','9214898','https://invalid.test/details');

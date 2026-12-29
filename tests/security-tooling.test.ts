@@ -34,6 +34,18 @@ test('build check blocks leaked files, source maps, symlinks and excessive paylo
     const lazy = await inspectBuild(root, limits);
     assert.equal(lazy.metrics.startupJavaScriptGzipBytes, startup);
     assert.ok(lazy.metrics.coreJavaScriptGzipBytes > startup);
+    const remote = join(root, 'assets', 'Remote-abc.js'), css = join(root, 'assets', 'Remote-def.css');
+    await writeFile(remote, 'export const remote=true;');
+    await writeFile(css, '.remote{display:flex}');
+    const remoteReport = await inspectBuild(root, limits);
+    assert.ok(remoteReport.findings.some(f => f.rule === 'budget:optionalRemoteGzipBytes'));
+    assert.equal(remoteReport.metrics.startupJavaScriptGzipBytes, startup);
+    const remoteCap = { ...limits, maxCssGzipBytes: 1, maxOptionalRemoteGzipBytes: remoteReport.metrics.optionalRemoteGzipBytes };
+    assert.deepEqual((await inspectBuild(root, remoteCap)).findings, []);
+    await writeFile(join(root, 'index.html'), '<link rel="modulepreload" href="/assets/Remote-abc.js"><link rel="stylesheet" href="/assets/Remote-def.css">');
+    assert.deepEqual((await inspectBuild(root, remoteCap)).findings.map(f => f.rule), ['budget:startupJavaScriptGzipBytes','budget:cssGzipBytes']);
+    await rm(remote); await rm(css);
+    await writeFile(join(root, 'index.html'), '<html></html>');
     const setup = join(root, 'assets', 'SpeedBoardSetup-abc.js');
     await writeFile(setup, 'export const setup=true;');
     const board = await inspectBuild(root, limits);

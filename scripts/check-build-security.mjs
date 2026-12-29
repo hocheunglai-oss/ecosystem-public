@@ -37,7 +37,7 @@ export function credentialFindings(content, environment = {}) {
 }
 
 export async function inspectBuild(directory, budgets, environment = {}) {
-  const metrics = { fileCount: 0, totalBuildBytes: 0, javaScriptGzipBytes: 0, coreJavaScriptGzipBytes: 0, startupJavaScriptGzipBytes: 0, optionalSpeedBoardGzipBytes: 0, optionalUserAdminGzipBytes: 0, optionalTableEditorGzipBytes: 0, optionalPdfJavaScriptGzipBytes: 0, optionalPdfAssetBytes: 0, cssGzipBytes: 0 };
+  const metrics = { fileCount: 0, totalBuildBytes: 0, javaScriptGzipBytes: 0, coreJavaScriptGzipBytes: 0, startupJavaScriptGzipBytes: 0, optionalSpeedBoardGzipBytes: 0, optionalUserAdminGzipBytes: 0, optionalTableEditorGzipBytes: 0, optionalRemoteGzipBytes: 0, optionalPdfJavaScriptGzipBytes: 0, optionalPdfAssetBytes: 0, cssGzipBytes: 0 };
   const entryHtml = await readFile(join(directory, 'index.html'), 'utf8');
   const findings = [];
   async function walk(current) {
@@ -58,6 +58,8 @@ export async function inspectBuild(directory, budgets, environment = {}) {
       if (!textExtensions.has(extension)) continue;
       const bytes = await readFile(file);
       for (const rule of credentialFindings(bytes.toString('utf8'), environment)) findings.push({ file: name, rule });
+      // Both assets must be loaded on demand. Keep preloads in the ordinary budgets.
+      const remote = /^assets\/Remote-[\w-]+\.(js|css)$/.test(name) && !entryHtml.includes(entry.name);
       if (extension === '.js' || extension === '.mjs') {
         const size = gzipSync(bytes, { level: 9 }).length;
         metrics.javaScriptGzipBytes += size;
@@ -65,6 +67,7 @@ export async function inspectBuild(directory, budgets, environment = {}) {
         // They remain scanned above and counted in total bytes; the core ceiling
         // stays unchanged instead of being increased for an optional reader.
         if (name.startsWith(pdfPreviewAssetPath) && /^(?:pdf(?:\.worker)?\.min\.mjs|wasm\/(?:jbig2|openjpeg)_nowasm_fallback\.js)$/.test(name.slice(pdfPreviewAssetPath.length))) metrics.optionalPdfJavaScriptGzipBytes += size;
+        else if (remote) metrics.optionalRemoteGzipBytes += size;
         // Only the separately loaded SPC trader setup qualifies. Preloading it incurs the full startup cost.
         else if (/^assets\/SpeedBoardSetup-[\w-]+\.js$/.test(name) && !entryHtml.includes(entry.name))
           metrics.optionalSpeedBoardGzipBytes += size;
@@ -81,7 +84,7 @@ export async function inspectBuild(directory, budgets, environment = {}) {
             metrics.startupJavaScriptGzipBytes += size;
         }
       }
-      if (extension === '.css') metrics.cssGzipBytes += gzipSync(bytes, { level: 9 }).length;
+      if (extension === '.css') metrics[remote ? 'optionalRemoteGzipBytes' : 'cssGzipBytes'] += gzipSync(bytes, { level: 9 }).length;
     }
   }
   await walk(directory);
@@ -107,6 +110,9 @@ export async function inspectBuild(directory, budgets, environment = {}) {
   const adminLimit = budgets.maxOptionalUserAdminGzipBytes ?? 0;
   if (!Number.isSafeInteger(adminLimit) || adminLimit < 0) throw new Error('Invalid user management budget');
   if (metrics.optionalUserAdminGzipBytes > adminLimit) findings.push({ file: 'dist', rule: 'budget:optionalUserAdminGzipBytes' });
+  const remoteLimit = budgets.maxOptionalRemoteGzipBytes ?? 0;
+  if (!Number.isSafeInteger(remoteLimit) || remoteLimit < 0) throw new Error('Invalid remote assistance budget');
+  if (metrics.optionalRemoteGzipBytes > remoteLimit) findings.push({ file: 'dist', rule: 'budget:optionalRemoteGzipBytes' });
   const editorLimit = budgets.maxOptionalTableEditorGzipBytes ?? 0;
   if (!Number.isSafeInteger(editorLimit) || editorLimit < 0) throw new Error('Invalid table editor budget');
   if (metrics.optionalTableEditorGzipBytes > editorLimit) findings.push({ file: 'dist', rule: 'budget:optionalTableEditorGzipBytes' });

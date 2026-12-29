@@ -5,6 +5,8 @@ import { ECO_2_RELEASE_NOTICE, ECO_VERSION_LABEL, isBuyerCreditWorkspace } from 
 import { useSharedFeedback } from './lib/useSharedFeedback';
 import {
   useEffect,
+  lazy,
+  Suspense,
   useCallback,
   useRef,
   useState,
@@ -373,7 +375,11 @@ function WorkspaceWindow({
   );
 }
 
+const Remote = lazy(() => import('./remote/Remote').catch(() => ({default: () => <span role="alert">Refresh ECO to load Remote.</span>})));
+
 function Workspace() {
+  const { developerMode } = useTestWorkspace();
+  const [remote,setRemote] = useState<boolean>();
   const mobile = useMobileInterface();
   const { background } = useWaterBackground();
   const { requested, toggleTheme, pending: themePending, error: themeError } = useTheme({ marine: false, background: 'flowing' });
@@ -556,6 +562,10 @@ function Workspace() {
       <footer className="flowing-footer">
       <FooterIdentity className="world-controls" />
       <div className="home-display-controls">
+        {session?.isAdmin && !developerMode && <button data-remote="" type="button" className="ui-button remote-launch" onClick={()=>setRemote(true)}>Remote</button>}
+        {session && !developerMode && (remote !== undefined || session.remoteInvitation) && <Suspense fallback={null}>
+          <Remote user={session} directory={!!remote} hide={()=>setRemote(false)} />
+        </Suspense>}
         {session && <KnowledgeUpdateButton className="theme-toggle ecosystem-feedback" aria-label="Feedback for ecosystem" onClick={() => setModal({ type: "feedback" })}>
           <MessageSquare size={15} aria-hidden="true" /> Feedback for ecosystem
         </KnowledgeUpdateButton>}

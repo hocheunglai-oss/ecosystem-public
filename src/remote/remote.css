@@ -1,0 +1,24 @@
+.remote-directory,.remote-prompt { display:grid; gap:14px; padding:0 20px 20px; width:min(440px,100%); margin:auto; }
+.remote-directory input { min-width:0; width:100%; }
+.remote-prompt p { margin:0; overflow-wrap:anywhere; line-height:1.55; }
+.remote-actions { display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; }
+.remote-users { max-height: min(48dvh,420px); overflow:auto; }
+#root .remote-users button { background:var(--ui-surface); color:var(--ui-ink); width:100%; min-height:54px; display:flex; align-items:center; justify-content:space-between; text-align:left; gap:10px; padding:10px; border:0; border-bottom:1px solid var(--ui-line); font-size:var(--ui-text-label); overflow-wrap:anywhere; }
+#root .remote-users button:is(:hover,:focus-visible) { background:var(--ui-selection); }
+.remote-users small { display:block; margin-top:3px; color:var(--ui-muted); }
+.remote-indicator,.remote-viewer { border:1px solid var(--ui-boundary); padding:0; background:var(--ui-surface); color:var(--ui-ink); box-shadow:var(--ui-window-shadow); }
+.remote-indicator { position:fixed; inset: max(6px,env(safe-area-inset-top)) 0 auto; margin:auto; max-width:calc(100vw - 12px); border-radius:var(--ui-radius-panel); }
+.remote-status { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 10px; font-size:var(--ui-text-label); }
+.remote-status strong { overflow-wrap:anywhere; }
+.remote-viewer[open] { display:flex; flex-direction:column; width:100vw; height:100dvh; margin:0; max-width:100vw; max-height:100dvh; padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom); }
+.remote-surface { flex:1; position:relative; display:grid; place-items:center; overflow:hidden; background:var(--ui-raised); }
+.remote-surface iframe { border:0; position:absolute; top:50%; left:50%; transform-origin:center; max-width:none; max-height:none; }
+@media(max-width:650px) {
+  .remote-directory,.remote-prompt { padding:0 12px 14px; }
+}
+
+#root [data-remote] > .modal.window-dialog[data-window-size="compact"] { width:min(480px,calc(100vw - 28px)); }
+#root .remote-directory input { min-height:var(--ui-field-height); border:1px solid var(--ui-boundary); background:var(--ui-field); color:var(--ui-ink); border-radius:var(--ui-radius-control); padding-inline:10px; }
+#root:has(.remote-indicator) dialog[open][data-window-size] { top:var(--remote-top); max-height:calc(100dvh - var(--remote-top) - 20px); }
+#root:has(.remote-indicator) .immersive-app { padding-top:var(--remote-top); }
+.remote-indicator .remote-status strong { max-width:60vw; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }

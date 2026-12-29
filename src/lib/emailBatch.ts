@@ -1,15 +1,16 @@
 import { hasEnquiryImo, type CommercialEnquiryMutation, type EmailBatchRow } from '../../shared/commercialEnquiries';
 import { PARSER_VERSION, emptyParserFields, publicImoSource, lookupName, mrvUrl } from '../../shared/parserService';
 import { isValidImo } from '../vendor/fcuno/lib/enquiryWorksheetParser';
+import { fixtureGrades as grades } from '../../shared/fixtureWorkflow';
 import { parseProductQuantity } from '../../shared/productQuantity';
 import { supplierPortById, supplierPortForLocation } from '../../shared/supplierPorts';
-import { formatSingaporeMessage } from '../../shared/singaporeMessage';
 import { captureParserSnapshot, reviewSavedEnquiryEta } from './parserCapture';
 import { compareEnquiryPreview, formatEnquiry, parseEnquiry, reviewEnquiryEta, type ParserPort } from './parser';
 import { parserApi } from './parserApi';
 import { reportingDate } from './reportingDate';
 
-export type BatchDraft = CommercialEnquiryMutation & {
+export type BatchDraft = Omit<CommercialEnquiryMutation, 'action' | 'dataMode'> & {
+  referenceDay: string;
   previewConflict?: boolean;
   suggestion?: { value: string; url: string; edition?: string };
   lookupError?: string;
@@ -39,27 +40,39 @@ export function batchDraft(row: EmailBatchRow, ports: (ParserPort & { country: s
     reviewed.eta = restored.eta;
     reviewed.warnings = restored.warnings;
   }
-  const standard = formatEnquiry({ ...reviewed, vlsfoMaxRemarks: reviewed.viscosity, buyerName: '', portName: port?.name ?? '' });
+  const standard = preview(reviewed, port?.name);
   reviewed.formattedText = restored?.preview ?? standard;
   const previewConflict = reviewed.formattedText !== standard && !compareEnquiryPreview(reviewed.formattedText,
     { ...reviewed, buyerId: '', portId: reviewed.portId ?? '', vlsfoMaxRemarks: reviewed.viscosity }, [], ports).matches;
   return {
-    action: 'save', dataMode: 'live', id: saved?.id ?? crypto.randomUUID(), expectedRevision: saved?.revision ?? 0,
-    requestId: crypto.randomUUID(), workingText, reviewed, previewConflict,
+    id: saved?.id ?? crypto.randomUUID(), expectedRevision: saved?.revision ?? 0,
+    requestId: crypto.randomUUID(), workingText, reviewed, previewConflict, referenceDay: day,
     source: saved?.source ?? { rawText: row.rawText, inboxId: row.inboxId, parserVersion: PARSER_VERSION,
       parsed: captureParserSnapshot(row.rawText, parsed, [], ports) },
   };
 }
 
+export function batchQuantity({ products }: BatchDraft['reviewed'], grade: typeof grades[number], quantityText: string) {
+  const next = grades.flatMap(key => {
+    const amount = key === grade ? quantityText : products.find(p => p.grade === key)?.quantityText;
+    return amount?.trim() ? [{grade: key, quantityText: amount}] : [];
+  });
+  return { products: next };
+}
+
+function preview(r: BatchDraft['reviewed'], portName = '') {
+  return formatEnquiry({ ...r, vlsfoMaxRemarks: r.viscosity, buyerName: '', portName });
+}
+
 export function batchFields(row: BatchDraft, changes: Partial<BatchDraft['reviewed']>): BatchDraft {
   const reviewed = { ...row.reviewed, ...changes };
   if (changes.imo === undefined && vesselKey(reviewed.vessel) !== vesselKey(row.reviewed.vessel)) reviewed.imo = '';
-  if (!row.previewConflict) reviewed.formattedText = formatEnquiry({ ...reviewed, vlsfoMaxRemarks: reviewed.viscosity,
-    buyerName: '', portName: supplierPortById(reviewed.portId ?? '')?.portName ?? '' });
+  if (!row.previewConflict) reviewed.formattedText = preview(reviewed, supplierPortById(reviewed.portId ?? '')?.portName);
+  if (!('imo' in changes || 'vessel' in changes)) return { ...row, reviewed };
   return { ...row, reviewed, pasted: undefined, suggestion: undefined, lookupError: undefined };
 }
 
-export function batchProblem(row: BatchDraft): string {
+export function batchProblem(row: BatchDraft, message: string): string {
   const r = row.reviewed;
   if (row.pasted) return 'Check IMO';
   if (row.previewConflict) return 'Check preview';
@@ -73,13 +86,8 @@ export function batchProblem(row: BatchDraft): string {
   })) return 'Check quantities';
   if (r.viscosity.length > 1 || (r.viscosity.length && !r.products.some(p => p.grade === 'VLSFO'))) return 'Check viscosity';
   if (!hasEnquiryImo(r.imo)) return row.suggestion ? 'Double-check IMO' : 'Check IMO';
-  if (!formatSingaporeMessage(r)) return 'Check details';
+  if (!message) return 'Check details';
   return '';
-}
-
-export function outbound(row: BatchDraft) {
-  const terms = row.reviewed.remarks.toUpperCase().split(/[/\n]/).map(term => term.trim());
-  return { ...row.reviewed, specialTerms: terms };
 }
 
 // One authenticated read for the whole batch. These are references, never reviewed fields.

@@ -1,6 +1,5 @@
 import type { IncomingEnquiry, InboxPage, InboxMutation, InboxMutationResult } from '../../shared/inbox';
-import { assertSessionAvailable } from './sessionGuard';
-import { assertLiveDataWritable } from './testWorkspaceGuard';
+import { liveEnquiryRequest } from './liveEnquiryRequest';
 
 const unavailable = () => new Error('Inbox unavailable. Try again.');
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -32,6 +31,7 @@ export function parseInboxPage(value: unknown, owner: string): InboxPage {
   if (new Set(items.map(value => value.id)).size !== items.length) throw unavailable();
   return { items, unreadCount: value.unreadCount, nextCursor: value.nextCursor as string | null,
     ...(count(value.deliveryFailures) && value.deliveryFailures ? { deliveryFailures: Number(value.deliveryFailures) } : {}),
+    ...(count(value.deliveryFailureVersion) ? {deliveryFailureVersion: Number(value.deliveryFailureVersion)} : {}),
     ...(value.dispatcherStalled === true ? { dispatcherStalled: true } : {}) };
 }
 export function parseInboxMutation(value: unknown, owner: string, input: InboxMutation): InboxMutationResult {
@@ -41,17 +41,10 @@ export function parseInboxMutation(value: unknown, owner: string, input: InboxMu
   return { requestId: input.requestId, action: input.action, item: result, changedCount: value.changedCount, unreadCount: value.unreadCount };
 }
 async function request(owner: string, input?: InboxMutation, cursor?: string, signal?: AbortSignal): Promise<unknown> {
-  // Reads are private too: TEST never contacts the LIVE inbox.
-  assertSessionAvailable(); assertLiveDataWritable();
   if (!uuid.test(owner)) throw unavailable();
   const query = new URLSearchParams({ limit: '50' });
   if (cursor) query.set('cursor', cursor);
-  const response = await fetch(`/api/enquiries/inbox${input ? '' : `?${query}`}`, {
-    method: input ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'X-Eco-Data-Mode': 'live', ...(input ? { 'Content-Type': 'application/json', 'X-Eco-Request': '1' } : {}) },
-    body: input ? JSON.stringify(input) : undefined,
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
-  });
+  const response = await liveEnquiryRequest(`/api/enquiries/inbox${input ? '' : `?${query}`}`, input, signal, 20000);
   if (!response.ok) throw Object.assign(unavailable(), { status: response.status });
   if (!response.headers.get('content-type')?.includes('application/json')) throw unavailable();
   const reader = response.body?.getReader();

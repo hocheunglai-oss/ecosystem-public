@@ -82,3 +82,6 @@
   color: var(--flow-panel-ink); border-color: var(--flow-edge); background: var(--flow-panel-hover);
 }
 #root .trader-hud .inbox-dropdown :is(button, a):focus-visible { outline-color: var(--flow-panel-ink); }
+.backup-alert.delivery-warning { padding: 4px 8px; }
+.delivery-warning .inbox-banner-open { padding: 6px; gap: 6px; font: inherit; }
+.delivery-warning .inbox-banner-open > svg:first-child { color: var(--ui-warning); }

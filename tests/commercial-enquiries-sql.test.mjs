@@ -48,7 +48,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
    for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry','eco_enquiry_vessel_history','eco_write_email_batch','eco_sent_email_batch'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261228022243');
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261229065521');
   });
   await t.test('only the assigned owner can select an SPC group and replies and retries keep that choice',async()=>{
     await seed();
@@ -961,7 +961,7 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     const next=(await op('claim')).job;
     assert.equal(next.event,'amend');assert.equal(next.id,items[1].id);assert.equal(next.items,undefined);
     assert.equal((await op('review',next)).accepted,true);
-    await assert.rejects(sentBatch({...cancel,items:[{...targets[1],expectedRevision:5}]}),/current batch/);
+    await assert.rejects(sentBatch({...cancel,items:[{...targets[1],expectedRevision:4}]}),/revision conflict/);
     assert.ok((await sentBatch()).items.every(row=>!row.batchCanResend));
     const individual={...targets[1],action:'resend-unconfirmed',dataMode:'live',expectedRevision:5,requestId:randomUUID()};
     await assert.rejects(mutate(0,individual),/not found/);
@@ -974,7 +974,11 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal((await op('sent',amended)).accepted,true);
     await assert.rejects(mutate(1,{...individual,expectedRevision:6,requestId:randomUUID()}),/delivery changed/);
     cancel.items=[{...targets[0],expectedRevision:3},{...targets[2],expectedRevision:4}];
+    // Cancel one delivered and one unconfirmed row together without retrying or claiming delivery.
+    await query(`update eco_private.whatsapp_deliveries set status='manual_review' where enquiry_id=${lit(targets[2].id)}`);
+    await assert.rejects(sentBatch(cancel,0),/unavailable/);
     const cancelled=await sentBatch(cancel);
+    assert.equal(await query(`select details->>'previousDelivery' from eco_private.commercial_enquiry_history where enquiry_id=${lit(targets[2].id)} and action='cancel'`),'manual_review');
     assert.deepEqual(cancelled,await sentBatch(cancel));
     assert.deepEqual((await sentBatch()).items.map(v=>v.id),[targets[1].id]);
     for(const {id} of cancel.items)assert.equal((await get(1,{id})).item.outcome,'cancelled');
@@ -1127,10 +1131,14 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal(first.queue.delivery,'failed_before_send');
     assert.equal(first.queue.outage,'offline');
     assert.equal((await list(1)).deliveryFailures,1);
+    const firstVersion=(await list(1)).deliveryFailureVersion;
+    assert.ok(Number.isSafeInteger(firstVersion) && firstVersion > 0);
+    assert.equal((await list(0)).deliveryFailureVersion,undefined);
     assert.equal((await list(0)).deliveryFailures,0);
     assert.equal((await get(1,{id:first.id})).item.queue.attempts,0);
     await assert.rejects(report(first),/current delivery/);
     const second=(await act(first,'retry-delivery')).item;
+    assert.notEqual((await list(1)).deliveryFailureVersion,firstVersion);
     assert.equal(second.queue.userRetries,1);
     assert.equal(second.queue.alert.automatic,true);
     await query(`update eco_private.users set is_spc_trader=true where id=${lit(users[0])}`);

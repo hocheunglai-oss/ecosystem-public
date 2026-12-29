@@ -5,7 +5,7 @@ import { useFixtureData, useFixtureWrite } from './FixtureDialogs';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 import { Modal } from './ui';
 
-const canCancel = (row: SentBatchRow) => row.queue?.delivery === 'sent' || row.queue?.delivery === 'failed_before_send';
+const canCancel = (row: SentBatchRow) => ['sent', 'failed_before_send', 'manual_review'].includes(row.queue?.delivery ?? '');
 const pending = (row: SentBatchRow) => ['queued', 'claimed', 'sending'].includes(row.queue?.delivery ?? '');
 
 export default function SentBatchDialog({ owner, batchId, initialAction, onClose, onComplete }: {

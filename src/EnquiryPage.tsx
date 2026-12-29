@@ -1,3 +1,4 @@
+import { EnquiryEtaInput } from './EnquiryEtaInput';
 import { useImoHandoff } from './useImoHandoff';
 import type { vesselSnippet } from './lib/vesselSnippet';
 import { useTimeZone } from './displayPreferences';
@@ -53,7 +54,6 @@ import {
   normalizeSuggestedPort,
   parseEnquiry,
   productsFromFields,
-  retainEnquiryEtaYears,
   reviewEnquiryEta,
   stripCommercialDetails,
   type ParsedEnquiry,
@@ -403,7 +403,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     notify(write.action === 'retry-batch' ? 'Queued one WhatsApp message for SPC.' : 'Enquiries cancelled.');
     void commercial.reload();
   }
-  function batchComplete(write: EmailBatchWrite, editId?: string) {
+  function batchComplete(write: Omit<EmailBatchWrite, 'requestId'>, editId?: string) {
     const links: Record<string, string> = {};
     for (const item of write.items) {
       links[item.source.inboxId!] = item.id;
@@ -789,8 +789,6 @@ function Composer({
     renderDraft(updated);
   }, []);
   const [operation, setOperation] = useState(editMode);
-  const [editingEta, setEditingEta] = useState<string | null>(null);
-  const etaBeforeEditing = useRef('');
   const [sending, setSending] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -1480,21 +1478,9 @@ function Composer({
                   {buyerCreditAvailable && !port && unmatchedPort && <span className="enquiry-unmatched">Port not found · <button className="text-button" type="button" onClick={() => onOpen("ports", { returnTo: "enquiry" })}>Countries & Ports</button></span>}
                 </Field>
                 <Field label="ETA">
-                  <input
-                    value={editingEta ?? (etaReview.display || fields.eta)}
-                    aria-invalid={Boolean(etaWarning)}
-                    aria-describedby={etaWarning ? 'enquiry-review-heading' : undefined}
-                    onFocus={() => { etaBeforeEditing.current = etaReview.eta; }}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      const eta = retainEnquiryEtaYears(value, etaBeforeEditing.current);
-                      const validated = reviewEnquiryEta(eta, referenceDay).eta;
-                      if (validated || !value.trim()) etaBeforeEditing.current = validated;
-                      setEditingEta(value);
-                      update("eta", validated ? validated.toUpperCase() : eta);
-                    }}
-                    onBlur={() => setEditingEta(null)}
-                  />
+                  <EnquiryEtaInput value={fields.eta} referenceDay={referenceDay} review={etaReview}
+                    invalid={!!etaWarning} describedBy={etaWarning ? 'enquiry-review-heading' : undefined}
+                    onChange={value => update("eta", value)} />
                 </Field>
               </div>
               <div className="enquiry-fuels">

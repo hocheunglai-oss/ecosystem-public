@@ -46,7 +46,7 @@ export function useFixtureWrite() {
       setBusy(false);
     }
   }
-  return { save, busy, error, clearError: () => setError('') };
+  return { save, busy, error, setError, clearError: () => setError('') };
 }
 
 type StemActions = { onClose: () => void; onSaved: () => void };

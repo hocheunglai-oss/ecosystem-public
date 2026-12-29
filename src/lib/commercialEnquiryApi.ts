@@ -4,8 +4,7 @@ import type {
   DispatchAlert, CommercialDeliveryRetry, CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquiryMutationResult,
   CommercialEnquiryPage, CommercialEnquiryScope, CommercialEnquirySummary, VesselHistoryRow, EnquiryVesselQuery,
 } from '../../shared/commercialEnquiries';
-import { assertSessionAvailable } from './sessionGuard';
-import { assertLiveDataWritable } from './testWorkspaceGuard';
+import { liveEnquiryRequest } from './liveEnquiryRequest';
 import {
   fixtureGrades, isFixtureDate, type FixtureAssignment, type FixtureMutation, type FixtureOptions,
 } from '../../shared/fixtureWorkflow';
@@ -68,15 +67,8 @@ export function commercialPage(value: unknown, owner: string, scope: CommercialE
   }), nextCursor: value.nextCursor };
 }
 async function request(query: URLSearchParams, input?: DispatchAlert | EnquiryVesselQuery | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | EmailBatchWrite | SentBatchWrite | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
-  // Keep LIVE records out of TEST.
-  assertSessionAvailable(); assertLiveDataWritable();
   const path = resource === 'fixture-history' ? '/api/access/fixture-history' : `/api/enquiries/${resource}`;
-  const response = await fetch(path + (query.size ? `?${query}` : ''), {
-    method: input ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
-    headers: { 'X-Eco-Data-Mode': 'live', ...(input ? { 'Content-Type': 'application/json', 'X-Eco-Request': '1' } : {}) },
-    body: input ? JSON.stringify(input) : undefined,
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25_000)]) : AbortSignal.timeout(25_000),
-  });
+  const response = await liveEnquiryRequest(path + (query.size ? `?${query}` : ''), input, signal, 25000);
   if (!response.headers.get('content-type')?.includes('application/json')) throw unavailable();
   const text = await response.text();
   if (text.length > 2_000_000) throw unavailable();

@@ -1059,13 +1059,6 @@ td.numeric {
 .journey-card .credit-home-title + .journey-numbers {
   margin-bottom: 27px;
 }
-.enquiry-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.85fr) minmax(290px, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-.enquiry-main,
 .context-column {
   display: flex;
   flex-direction: column;
@@ -1431,13 +1424,6 @@ td.numeric {
 .confirm-box input {
   margin-top: 4px;
 }
-.enquiry-start {
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  text-align: center;
-  padding: 40px 45px;
-}
 .circle-icon {
   display: grid;
   place-items: center;
@@ -1447,15 +1433,6 @@ td.numeric {
   color: #89a777;
   border-radius: 50%;
   margin-bottom: 22px;
-}
-.enquiry-start h2 {
-  font-size: 1.23rem;
-  margin-bottom: 12px;
-}
-.enquiry-start p {
-  font-size: 0.87rem;
-  color: #91a2ae;
-  max-width: 380px;
 }
 .flow-mini {
   display: flex;
@@ -2459,10 +2436,6 @@ td.numeric {
   .office-time {
     display: none;
   }
-  .enquiry-layout {
-    grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
-    gap: 19px;
-  }
   .card {
     padding: 21px;
   }
@@ -2665,9 +2638,6 @@ td.numeric {
   }
   .quick-stats span:not(.square-icon) {
     font-size: 0.65rem;
-  }
-  .enquiry-layout {
-    grid-template-columns: 1fr;
   }
   .context-column {
     display: grid;
@@ -2992,9 +2962,6 @@ td.numeric {
   .context-column {
     grid-template-columns: 1fr;
   }
-  .enquiry-layout {
-    gap: 10px;
-  }
   .raw-input {
     min-height: 210px;
     font-size: 0.84rem !important;
@@ -3038,9 +3005,6 @@ td.numeric {
   }
   .preview-foot .button {
     font-size: 0.76rem;
-  }
-  .enquiry-start {
-    padding: 30px 23px;
   }
   .context-label {
     margin-top: 15px;

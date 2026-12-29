@@ -314,15 +314,21 @@ export function normalizeEnquiryLabels(raw: string) {
     .replace(/^[\t ]*bunkering[\t ]+point[\t ]*[:：=]/gim, 'PORT:')
 }
 
-// Only correct these observed spellings on an explicit AI FIX with quoted port evidence.
-// The initial parser still leaves unknown ports for the trader to select.
 // Apply spelling corrections only to port evidence, never to names or the original message.
 function correctPortSpelling(text: string) {
-  return text.replace(/\b(?:SIGNAPORE|SINAGPORE)\b/gi, 'Singapore')
+  return text.replace(/\b(?:SIGNAPORE|SINAGPORE)\b/gi, (word, offset) => {
+    const prefix = text.slice(0, offset)
+    const segment = prefix.split(/[\n/]/).pop()!.trim()
+    return isEnquiryPortLabel(segment) || /(?:\b\d{7}\s*\/|@|\bport\s*:|\beta\b\s*:?)\s*$/i.test(prefix) ||
+      (scheduleLabel.test(segment) && !/\b(?:remarks?|rmk|notes?)\b/i.test(segment))
+      ? 'Singapore' : word
+  })
 }
 
+// Only correct these observed spellings on an explicit AI FIX with quoted port evidence.
+// The initial parser still leaves unknown ports for the trader to select.
 export function normalizeSuggestedPort(text: string) {
-  return correctPortSpelling(text).replace(/\b(?:SINGAPROE|SINGAPO)\b/gi, 'Singapore')
+  return text.replace(/\b(?:SINGAPROE|SINGAPO)\b/gi, 'Singapore')
 }
 
 export function isPortSelectionWarning(warning: string) {

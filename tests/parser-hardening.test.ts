@@ -16,6 +16,13 @@ test('Singapore transpositions apply to port evidence only and preserve conflict
     const unnamed = parse('Vessel: ' + typo + '\nETA: 8 JAN\nVLSFO: 250 MT');
     assert.equal(unnamed.vessel, typo.toUpperCase());
     assert.equal(unnamed.portId, '');
+    for (const prefix of ['', 'MV ', 'MV STAR ']) {
+      const header = parse(prefix + typo + ' / 9319466 / ETA 8 JAN / LSMGO 200 MT');
+      assert.equal(header.portId, '');
+      assert.ok(header.warnings.includes('Select the delivery port.'));
+    }
+    assert.equal(parse('SYNTHETIC / 9319466 / ' + typo + ' 8 JAN / LSMGO 200 MT').portId, 'sg');
+    assert.equal(parse('SYNTHETIC / 9319466 / ETA 8 JAN / RMK ' + typo).portId, '');
     assert.equal(parse(source.replace('Singapore', typo + 'X')).portId, '');
   }
 });

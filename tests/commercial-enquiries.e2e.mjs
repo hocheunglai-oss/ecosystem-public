@@ -650,6 +650,26 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       if (width===1440 && theme==='light') await exercisePagedReports(page,shot);
       if ([320,390,1440].includes(width)) {
         await exerciseBatch(page,shot,theme==='dark');
+        const emptyContext=await browser.newContext(settings);
+        try {
+          await installStagingCookies(emptyContext,base);
+          const emptyState=await fixture(emptyContext), editor=await emptyContext.newPage();
+          await editor.addInitScript(theme=>localStorage.setItem('ecosystem.theme.v1',theme),theme);
+          await editor.goto(base,{waitUntil:'domcontentloaded'});
+          const work=await openEnquiry(editor);
+          await work.locator(`[data-incoming-id="${receipt.id}"]`).getByRole('button',{name:'Open SHARED FIXTURE',exact:true}).click();
+          const input=work.getByLabel('Raw enquiry',{exact:true});
+          await expect(input).toHaveValue(raw);
+          if(theme==='dark') await input.fill('');
+          else await work.getByRole('button',{name:'CLEAR',exact:true}).click();
+          await expect(work.getByLabel('Vessel',{exact:true})).toHaveValue('');
+          await editor.screenshot({path:resolve(out,`${engine}-${width}-${theme}-empty-incoming.png`),animations:'disabled'});
+          await work.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
+          const cancel=editor.getByRole('dialog',{name:'CANCEL ENQUIRY',exact:true});
+          await cancel.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
+          await expect.poll(()=>[...emptyState.records.values()][0]?.outcome).toBe('cancelled');
+          assert.equal([...emptyState.records.values()][0].source.rawText,raw);
+        } finally {await emptyContext.close();}
         const choiceContext=await browser.newContext(settings);
         try {
           await installStagingCookies(choiceContext,base);

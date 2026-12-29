@@ -1194,7 +1194,7 @@ function Composer({
               <button type="button" className="ui-button ui-button--secondary" disabled={sending} onClick={onNew}>NEW ENQUIRY</button>
               <div className="center-draft-actions">
                 <button type="button" className="ui-button ui-button--secondary" disabled={!editable || !hasContent(draft)} onClick={clear}>CLEAR</button>
-                {acceptsDraft && !finalWrite && (hasContent(draft) || shared || saved) &&
+                {acceptsDraft && !finalWrite && (incoming || shared || saved || hasContent(draft)) &&
                   <button className="ui-button ui-button--secondary" type="button" disabled={sending} onClick={() => void cancelDraft()}>CANCEL ENQUIRY</button>}
               </div>
             </div>

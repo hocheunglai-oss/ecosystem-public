@@ -19,6 +19,7 @@ const record = (n, ship, extra = {}) => ({
   createdAt: '2026-11-20T02:00:00Z',
   updatedAt: '2026-11-20T02:00:00Z',
   canReply: true,
+  replyScope: 'a'.repeat(32),
   text: ship + ' (9876543) / SG 9 DEC / VLSFO 90 MT',
   previousText: '',
   ...extra,
@@ -314,6 +315,14 @@ for (const [width, colorScheme] of [
       );
       await row(4).getByRole('button', { name: 'Acknowledge amendment' }).click();
       await expect(row(4)).toHaveAttribute('data-amended', 'false');
+      await row(1).locator('.pick').click();
+      await row(2).locator('.pick').click();
+      await row(2).locator('.arrow').click();
+      await expect(wa.locator('#main header')).toHaveText('Buyer Desk');
+      await typeAfterQuote(records.slice(0,2).map(i=>i.text).join('\n'));
+      await composer.fill('');
+      await row(1).locator('.pick').click();
+      await row(2).locator('.pick').click();
       await row(2).locator('.arrow').click();
       await expect(wa.locator('#main header')).toHaveText('Buyer Desk');
       await typeAfterQuote(records[1].text);
@@ -481,6 +490,15 @@ for (const [width, colorScheme] of [
     await expect(row(10).locator('.duplicate')).toBeVisible();
     await row(10).locator('.pick').click();
     await expect(batchRow.locator('.pick')).toHaveAttribute('aria-pressed','mixed');
+    if (width === 1440) {
+      routeName = 'Buyer Desk';
+      await wa.evaluate(() => { select('Buyer Desk'); document.querySelector('footer [contenteditable]').innerText = ''; });
+      await row(12).locator('.pick').click();
+      await batchRow.locator('.arrow').click();
+      await typeAfterQuote([members[0].text,members[2].text].join('\n'));
+      await composer.fill('');
+      await row(12).locator('.pick').click();
+    }
     await row(10).locator('.pick').click();
     await toggle.click();
     await expect(toggle).toHaveAccessibleName('Expand batch');

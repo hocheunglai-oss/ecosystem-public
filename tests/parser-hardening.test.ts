@@ -410,3 +410,13 @@ test('repeated MT units preserve both LSFO range endpoints while ISO editions an
   assert.equal(parse(template.replace('950MT–1000MT', '1000MT–950MT')).vlsfo, '');
   assert.equal(parse(template.replace('950MT–1000MT', '950MT–1000CBM')).vlsfo, '');
 });
+
+test('punctuated month ranges and explicit MT ranges retain both endpoints', () => {
+  const dates = parse('Singapore 11th Jan.- 25th Jan. 2027');
+  assert.equal(dates.eta,'11 - 25 jan 2027');
+  assert.equal(parse('SGP / LSMG 200MTS').lsmgo,'200');
+  assert.equal(parse('LSMG 200 litres').lsmgo,'');
+  const fuel = parse('1) Qty: Min 210.000 MT Max 270.000 MT Description: ISO 8217:2010, Class RMG 380 cst Max 0,50% Sulphur\n2) Qty: Min 40.000 MT Max 75.000 MT Description: ISO 8217:2010, Class MGO DMA Max 0,10% Sulphur');
+  assert.equal(fuel.vlsfo,'210-270');
+  assert.equal(fuel.lsmgo,'40-75');
+});

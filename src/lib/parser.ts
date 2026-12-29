@@ -150,6 +150,7 @@ export const isDeliveryDateWarning = (message: string) => /\bdelivery (?:date|wi
 /** Keep date assumptions out of the reusable upstream modules. */
 function reviewedEta(source: string, fallbackEta: string, knownYear?: number, referenceDay?: string): { eta: string; warnings: string[] } {
   const spaced = source.replace(compactNamedDate, '$1 ')
+    .replace(new RegExp('\\b(' + monthToken + ')\\.(?=\\s*(?:-|\\d{4}))', 'gi'), '$1')
   const parts = spaced.replace(/(?<=\d)(?:st|nd|rd|th)\b/gi, '').replace(monthDash, '$1 ')
     .split(/\n|\s+\/\s+/).map(part => part.trim()).filter(Boolean)
   const labels = parts.flatMap((part, index) => {
@@ -355,6 +356,8 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
 
   const fields = { hsfo: '', vlsfo: '', lsmgo: '' }
   const fuelText = normalizeHsfoViscosity(source, 'validate')
+    .replace(/\bLSMG(?=\s+\d[\d,.-]*\s*MTS?\b)/gi, 'LSMGO')
+    .replace(/\bqty:\s*min\s+(\d+)\.000\s*MT\s+max\s+(\d+)\.000\s*MT\b/gi, 'Qty: $1-$2 MT')
   const mentionedGrades = [...new Set(gradesIn(fuelText))]
   const quantitySource = normalizeRepeatedMassRanges(fuelText
     .replace(/(\d[\d,.]*)\s+\/\s+(?=\d)/g, (match, value: string, index: number) =>

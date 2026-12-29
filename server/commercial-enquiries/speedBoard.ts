@@ -15,6 +15,7 @@ interface BoardRow {
   delivery: string | null;
   status: string;
   canReply: boolean;
+  replyScope?: string | null;
   event: string;
   eventRevision: number;
   message: SingaporeEnquiryMessage;
@@ -72,6 +73,7 @@ export async function readSupplierBoard(url: URL, account: string, gateway: Admi
       delivery: row.delivery,
       status: row.status,
       canReply: row.canReply,
+      ...(row.canReply && row.replyScope && /^[a-f0-9]{32}$/.test(row.replyScope) && { replyScope: row.replyScope }),
       vessel: row.message.vessel,
       text: formatSingaporeMessage(row.message),
       previousText: row.previous ? formatSingaporeMessage(row.previous) : '',

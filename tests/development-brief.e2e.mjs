@@ -79,11 +79,29 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
     const launcher = page.getByRole('button', { name: 'DEVELOPMENT BRIEF', exact: true });
     const dialog = page.getByRole('dialog', { name: 'DEVELOPMENT BRIEF', exact: true });
     const shot = async name => {
-      await page.screenshot({ path: `${out}/${engine}-${width}-${theme}-${name}.png`, fullPage: true });
+      // Chromium can briefly resize to 1×1 during full-page capture, triggering
+      // the mobile breakpoint and closing the desktop reader. It fits the viewport.
+      await page.screenshot({ path: `${out}/${engine}-${width}-${theme}-${name}.png`, fullPage: width < 760 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${name}: page overflow`);
     };
     try {
       await page.goto(base);
+      await expect(page.locator('.is-signed-in')).toBeVisible();
+      if (width < 760) {
+        await expect(launcher).toHaveCount(0);
+        await expect(page.locator('.development-brief-frame')).toHaveCount(0);
+        assert.equal(state.privateReads.length, 0);
+        await shot('home');
+        state.user = null;
+        await invalidateFixtureAuthority(page, { user: null });
+        await expect(page.locator('.access-login')).toBeVisible();
+        await expect(launcher).toHaveCount(0);
+        assert.deepEqual(state.writes, []);
+        assert.deepEqual(errors, []);
+        results.push({ engine, width, theme, passed: true });
+        console.log(`PASS ${engine} ${width} ${theme}: mobile launcher hidden, no brief loaded, signed out`);
+        continue;
+      }
       await expect(launcher).toBeVisible();
       assert.equal(state.privateReads.length, 0, 'The homepage must not fetch the private document or images');
       const bounds = await launcher.boundingBox();
@@ -172,9 +190,11 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
         await expect(frame.locator('main > article').first()).toBeVisible();
       }
       await dialog.getByRole('button', { name: 'Shrink window', exact: true }).click();
+      await expect(dialog).toHaveAttribute('data-window-size', 'compact');
       assert.equal(await instance(), firstInstance, 'Retain the loaded reader');
       await shot('compact');
       await dialog.getByRole('button', { name: 'Expand window', exact: true }).click();
+      await expect(dialog).toHaveAttribute('data-window-size', 'expanded');
       await shot('expanded');
 
       await page.evaluate(() => window.postMessage({ type: 'eco-brief-close' }, location.origin));
@@ -243,7 +263,12 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await launcher.click();
       assert.equal(await instance(), recoveredInstance);
       assert.equal(state.documentReads, beforeRecovery + 1, 'A recovered ready reader is retained without another request');
-      await dialog.getByRole('button', { name: 'Close workspace', exact: true }).click();
+      await page.setViewportSize({ width: 760, height: 900 });
+      await expect(launcher).toHaveCount(0);
+      await expect(dialog).not.toBeVisible();
+      await page.setViewportSize({ width, height: 1000 });
+      await expect(launcher).toBeVisible();
+      await expect(dialog).not.toBeVisible();
       state.user = null;
       await invalidateFixtureAuthority(page, { user: null });
       await expect(launcher).toHaveCount(0); await expect(page.locator('iframe')).toHaveCount(0);

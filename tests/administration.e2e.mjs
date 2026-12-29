@@ -431,7 +431,7 @@ for (const [engine, type] of [
           await page.locator(".personal-phone-form").scrollIntoViewIfNeeded();
           await shot("request-change");
           await page.getByRole("button", { name: "Cancel", exact: true }).click();
-          const users = settings.getByRole("button", { name: "User Management", exact: true });
+          const users = settings.getByRole("button", { name: "Users", exact: true });
           assert.equal(await users.evaluate(button => button.nextElementSibling.textContent), "Feedback");
           await users.click();
           const directory = page.locator(".users-access-list");
@@ -555,7 +555,7 @@ for (const [engine, type] of [
           await expect(page.getByText("Feedback deleted.", { exact: true })).toBeVisible();
           await expect(page.getByText("No matching feedback", { exact: true })).toBeVisible();
           assert.equal(state.items.length, 0);
-          await settings.getByRole("button", { name: "Personal details", exact: true }).click();
+          await settings.getByRole("button", { name: "Profile", exact: true }).click();
           await expect(zone).toHaveValue("America/New_York");
           await page.getByRole("button", { name: "Request change", exact: true }).click();
           await field.selectOption({ label: "Email" });

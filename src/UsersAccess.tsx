@@ -21,7 +21,7 @@ const permissions = [
   ['Lost records', view],
   ['SPC statistics', view],
   ['Speed Board · install', none, view, none, view],
-  ['User Management', none, none, edit],
+  ['Users', none, none, edit],
   ['Personal detail approvals', none, none, edit],
   ['Feedback management', none, none, edit],
   ['Parser reports', none, none, edit],
@@ -225,7 +225,7 @@ export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: 
   function phoneRequestReviewed(request: PhoneChangeRequest) {
     if (request.status === 'declined') return;
     // Refresh directory data, while retaining any unsaved editor draft for explicit review.
-    if (selectedRef.current?.id === request.userId) { setConflict(true); setError('Personal details changed. Reload this user before saving.'); }
+    if (selectedRef.current?.id === request.userId) { setConflict(true); setError('Profile changed. Reload this user before saving.'); }
     void accessRequest<{ users: AccessUser[]; offices: AccessOffice[] }>('users').then(result => {
       setUsers(result.users); setOffices(result.offices);
     }).catch(failure => setError(failureMessage(failure)));
@@ -266,7 +266,7 @@ export default function UsersAccess({ onPendingChange, reviewId }: { reviewId?: 
       </div>
     </aside> : null;
 
-  return <section className="users-access" aria-label="User Management" aria-busy={busy || loading}>
+  return <section className="users-access" aria-label="Users" aria-busy={busy || loading}>
     <PhoneChangeRequestQueue reviewId={reviewId} disabled={locked || loading} onReviewed={phoneRequestReviewed} />
     <div className="users-access-toolbar">
       <label className="sr-only" htmlFor="access-user-search">Search users</label>

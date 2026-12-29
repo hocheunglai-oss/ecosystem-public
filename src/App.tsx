@@ -385,7 +385,7 @@ function Workspace() {
   const { requested, toggleTheme, pending: themePending, error: themeError } = useTheme({ marine: false, background: 'flowing' });
   const { actor, state, toast, storageWarning, notify } = useDemo();
   const { user: session, signOut: logOut } = useAccess();
-  const briefAvailable = canOpenDevelopmentBrief(session);
+  const briefAvailable = !mobile && canOpenDevelopmentBrief(session);
   const { unreadCount: inboxUnreadCount } = useInbox();
   const unreadCount = canTrade(actor) ? inboxUnreadCount : 0;
   const buyerCreditAvailable = useBuyerCreditAvailable();
@@ -434,7 +434,7 @@ function Workspace() {
   }
   function openWorkspace(id: WorkspaceId, context?: WorkspaceNavigationContext) {
     if (id === 'development-brief' && !briefAvailable) return;
-    if (pendingAdminRequest && id !== "settings") { notify("Resolve the pending account request in User Management first.", true); return; }
+    if (pendingAdminRequest && id !== "settings") { notify("Resolve the pending account request in Users first.", true); return; }
     if (id === "countries") { id = "ports"; if (context?.country) context = { country: context.country }; }
     // Clone each request so even a previously visited detail follows the new link.
     setWorkspaceContexts((previous) => ({ ...previous, [id]: context ? { ...context } : undefined }));
@@ -562,7 +562,7 @@ function Workspace() {
       <footer className="flowing-footer">
       <FooterIdentity className="world-controls" />
       <div className="home-display-controls">
-        {session?.isAdmin && !developerMode && <button data-remote="" type="button" className="ui-button remote-launch" onClick={()=>setRemote(true)}>Remote</button>}
+        {session?.isAdmin && !mobile && !developerMode && <button data-remote="" type="button" className="ui-button remote-launch" onClick={()=>setRemote(true)}>Remote</button>}
         {session && !developerMode && (remote !== undefined || session.remoteInvitation) && <Suspense fallback={null}>
           <Remote user={session} directory={!!remote} hide={()=>setRemote(false)} />
         </Suspense>}

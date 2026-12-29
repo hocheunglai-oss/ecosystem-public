@@ -89,7 +89,7 @@ function SetupDetails({ done, exit }: { done: () => void; exit: ReactNode }) {
   }
 
   return <section className="personal-details">
-    <h2>Personal details</h2>
+    <h2>Profile</h2>
     {draft ? <form className="personal-phone-form" onSubmit={e => { e.preventDefault(); void save(); }}>
       {editable.map(f => {
         const update = (next: string) => {

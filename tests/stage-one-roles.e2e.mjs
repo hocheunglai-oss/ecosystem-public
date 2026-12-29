@@ -92,7 +92,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
       const details = async () => {
         await page.getByRole('button',{name:'Settings',exact:true}).click();
         const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
-        await dialog.getByRole('button',{name:'Personal details',exact:true}).click();
+        await dialog.getByRole('button',{name:'Profile',exact:true}).click();
         return dialog;
       };
       const speedBoard = scope => scope.getByRole('region',{name:'Speed Board for Chrome',exact:true});
@@ -127,8 +127,8 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(page.getByRole('button',{name:'Developer mode',exact:true})).toHaveCount(0);
         const account = await details();
         await expect(speedBoard(account)).toHaveCount(0);
-        await expect(account.getByRole('button',{name:'Personal details',exact:true})).toHaveAttribute('aria-current','page');
-        await expect(account.getByRole('button',{name:'User Management',exact:true})).toBeVisible();
+        await expect(account.getByRole('button',{name:'Profile',exact:true})).toHaveAttribute('aria-current','page');
+        await expect(account.getByRole('button',{name:'Users',exact:true})).toBeVisible();
         await expect(account.getByRole('button',{name:'Contribution',exact:true})).toHaveCount(0);
         await expect(account.locator('.window-foot')).toContainText('ECOSYSTEM 1.0 | FRATELLI COSULICH');
         assert.equal(await account.locator('.live-dot').evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(57, 196, 51)');
@@ -136,13 +136,13 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(account.getByRole('button',{name:'Connect dispatcher',exact:true})).toHaveCount(0);
         await shot('assigned-group');
         await expect(page.getByRole('button',{name:'View as',exact:true})).toHaveCount(0);
-        await account.getByRole('button',{name:'User Management',exact:true}).click();
+        await account.getByRole('button',{name:'Users',exact:true}).click();
         const access=account.locator('.access-table');
         await access.locator('summary').click();
         const supplierRow=access.getByRole('row').filter({hasText:'Singapore suppliers'});
         await expect(supplierRow.locator('[data-role="Trader"]')).toHaveText('View');
         await expect(supplierRow.locator('[data-role="SPC Trader"]')).toHaveText('Edit');
-        await expect(access.getByRole('row').filter({hasText:'User Management'}).locator('[data-role="Manager"]')).toHaveText('No access');
+        await expect(access.getByRole('row').filter({hasText:'Users'}).locator('[data-role="Manager"]')).toHaveText('No access');
         assert.ok(await access.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
         await expect(access.getByRole('row').filter({hasText:'SPC statistics'}).locator('td')).toHaveText(Array(7).fill('View'));
         await expect(access.getByRole('row').filter({hasText:'Fixtures · supply lines'}).locator('[data-role="SPC Trader"]')).toHaveText('Edit');
@@ -249,7 +249,7 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
           await expect(dialog.getByRole('button',{name:'Singapore queue',exact:true})).toHaveCount(0);
           await close();
           const privateDetails=await details();
-          await expect(privateDetails.getByRole('button',{name:'User Management',exact:true})).toHaveCount(0);
+          await expect(privateDetails.getByRole('button',{name:'Users',exact:true})).toHaveCount(0);
           const groups = role==='trader' ? 'Synthetic Member Group · Synthetic Fleet Group' : 'Synthetic Member Group';
           await expect(privateDetails.getByText(groups,{exact:true})).toBeVisible();
           if (role==='trader') await shot('spc-two-groups');

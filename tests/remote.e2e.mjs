@@ -75,11 +75,39 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
    signedOut=false;
    await invalidateFixtureAuthority(a,{user:admin});
    const u=await open(member);
-   await expect(button(a,'Remote')).toBeVisible();
-   assert.ok((await button(a,'Remote').boundingBox()).height>=44);
+   const remote=button(a,'Remote'), brief=button(a,'DEVELOPMENT BRIEF');
+   await expect(a.locator('.is-signed-in')).toBeVisible();
+   if (width<760) {
+    await expect(remote).toHaveCount(0);
+    await expect(brief).toHaveCount(0);
+    await expect(a.locator('.home-display-controls .ecosystem-feedback')).toBeVisible();
+    await snapshot(a,'mobile-home');
+    // A desktop admin can still help a mobile recipient.
+    await a.setViewportSize({width:1440,height:850});
+   }
+   await expect(remote).toBeVisible();
+   assert.ok((await remote.boundingBox()).height>=44);
+   await expect(u.locator('.is-signed-in')).toBeVisible();
    await expect(button(u,'Remote')).toHaveCount(0);
+   await expect(button(u,'DEVELOPMENT BRIEF')).toHaveCount(0);
+   const appearance=element=>{
+    const style=getComputedStyle(element);
+    return ['color','backgroundColor','backgroundImage','borderTop','borderRadius','boxShadow','textShadow',
+      'fontSize','fontWeight','letterSpacing','lineHeight','textAlign','textTransform'].map(key=>style[key]);
+   };
+   const expected=await brief.evaluate(appearance);
+   assert.deepEqual(await remote.evaluate(appearance),expected);
    await a.locator('.home-display-controls').scrollIntoViewIfNeeded();
    await snapshot(a,'home');
+   await remote.focus();
+   await expect(remote).toHaveCSS('outline-color','rgb(255, 255, 255)');
+   await expect(remote).toHaveCSS('outline-style','solid');
+   await expect(remote).toHaveCSS('outline-width','3px');
+   await expect(remote).toHaveCSS('outline-offset','-3px');
+   if (width===1440) {
+    await remote.hover();
+    assert.deepEqual(await remote.evaluate(appearance),expected);
+   }
    if (width===1440 && theme==='light') {
     await button(a,'Remote').click();
     await a.locator('.remote-users button').click();
@@ -106,7 +134,9 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
     await expect(view.locator('[data-remote],.hud-personal-menu')).toHaveCount(0);
     await snapshot(a,'connected');
     if (width===1440 && theme==='light' || width===320 && theme==='dark') {
-      await button(view,'Ports & Suppliers').click();
+      // The recipient can navigate while the administrator is connected.
+      await button(u,'Ports & Suppliers').click();
+      await expect(button(view,'Ports & Suppliers')).toHaveAttribute('aria-expanded','true');
       await button(view,'Countries & Ports').click();
       const local=u.locator('.workspace-window[open]'), mirror=view.locator('.workspace-window[open]');
       await expect(local).toHaveAttribute('data-workspace','ports');

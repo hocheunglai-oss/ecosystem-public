@@ -80,8 +80,8 @@ export function PersonalDetails({ dispatcherTarget }: { dispatcherTarget: HTMLDi
       setSubmitting(false);
     }
   }
-  return <section className="personal-details" aria-label="Personal details">
-    <h2>Personal details</h2>
+  return <section className="personal-details" aria-label="Profile">
+    <h2>Profile</h2>
     <dl className="personal-identity">
       <div><dt>Name</dt><dd>{realUser.displayName}</dd></div>
       <div><dt>Office</dt><dd>{realUser.officeName}</dd></div>
@@ -90,7 +90,7 @@ export function PersonalDetails({ dispatcherTarget }: { dispatcherTarget: HTMLDi
       <div className="personal-phone"><dt>WhatsApp phone</dt><dd>
         <span className="personal-phone-value">{realUser.phone || "—"}</span>
         {pending && <p className="personal-phone-status" role="status"><strong>Awaiting admin approval</strong><span>{pending.requestedPhone}</span></p>}
-        {!pending && !field && latest && latest.status !== 'approved' && <p className="personal-phone-status"><strong>{latest.status === 'declined' ? 'Declined' : 'Request superseded'}</strong><span>{latest.requestedPhone}</span></p>}
+        {!pending && !field && latest?.status === 'superseded' && <p className="personal-phone-status"><strong>Request superseded</strong><span>{latest.requestedPhone}</span></p>}
         {loadError && <div className="personal-phone-error" role="alert"><p>{loadError}</p><button type="button" className="ui-button" disabled={busy} onClick={() => void refresh()}>Refresh</button></div>}
       </dd></div>
       <WhatsAppRouteDetails key={realUser.id} target={realUser.isSpcTrader ? dispatcherTarget : null} />

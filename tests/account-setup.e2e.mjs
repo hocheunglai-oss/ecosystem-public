@@ -118,7 +118,7 @@ for (const engine of [chromium,webkit]) {
       expect(lateScripts).toEqual([]);
       await page.unroute('**/assets/*.js',noScripts);
       await btn('Continue').click();
-      await page.reload();await btn('Settings').click();await btn('User Management').click();
+      await page.reload();await btn('Settings').click();await btn('Users').click();
       await btn('Account setup').click();await page.locator('.setup-list > div').first().waitFor();await shot('admin');
       await btn('Review rollout (1)').click();await expect(page.locator('.setup-list > div')).toHaveCount(1);
       await shot('review');

@@ -79,7 +79,9 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
     const launcher = page.getByRole('button', { name: 'DEVELOPMENT BRIEF', exact: true });
     const dialog = page.getByRole('dialog', { name: 'DEVELOPMENT BRIEF', exact: true });
     const shot = async name => {
-      await page.screenshot({ path: `${out}/${engine}-${width}-${theme}-${name}.png`, fullPage: true });
+      // Chromium can briefly resize to 1×1 during full-page capture, triggering
+      // the mobile breakpoint and closing the desktop reader. It fits the viewport.
+      await page.screenshot({ path: `${out}/${engine}-${width}-${theme}-${name}.png`, fullPage: width < 760 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${name}: page overflow`);
     };
     try {
@@ -188,9 +190,11 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
         await expect(frame.locator('main > article').first()).toBeVisible();
       }
       await dialog.getByRole('button', { name: 'Shrink window', exact: true }).click();
+      await expect(dialog).toHaveAttribute('data-window-size', 'compact');
       assert.equal(await instance(), firstInstance, 'Retain the loaded reader');
       await shot('compact');
       await dialog.getByRole('button', { name: 'Expand window', exact: true }).click();
+      await expect(dialog).toHaveAttribute('data-window-size', 'expanded');
       await shot('expanded');
 
       await page.evaluate(() => window.postMessage({ type: 'eco-brief-close' }, location.origin));

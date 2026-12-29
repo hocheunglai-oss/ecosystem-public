@@ -18,7 +18,7 @@ Version 1.2.1 reports Pause to ECO immediately. A lost connection is detected af
 
 Version 1.2.2 checks a healthy idle queue every two seconds and backs off to five seconds on failure. A rejected connection code stops polling. Only one dispatcher can be paired for Singapore. To move it, choose **REPLACE DISPATCHER** in ECO and confirm **REPLACE CODE**. Copy the new code into the intended Chrome profile only. To resume the current dispatcher, use **RESUME** there.
 
-Update the same folder while the queue is idle. Reload **ECO WhatsApp Dispatcher** in Chrome Extensions, then refresh the WhatsApp Web tab. Check version **1.4.1** and **ONLINE** in the existing profile. Keep the connection code private.
+Update the same folder while the queue is idle. Reload **ECO WhatsApp Dispatcher** in Chrome Extensions, then refresh the WhatsApp Web tab. Check version **1.4.2** and **ONLINE** in the existing profile. Keep the connection code private.
 
 Version 1.3.0 uses the isolated WhatsApp Web content script to search, check the selected group and click Send once. Chrome's debugger permission is no longer needed. A worker reminder backs up the normal two-second poll. A fresh result from an active job keeps the queue online even after a slow search. The only automatic delivery retry remains a confirmed failure before staging.
 
@@ -27,6 +27,8 @@ Version 1.3.1 pastes multiline text through the WhatsApp editor. It checks each 
 Version 1.4.0 shows **ONLINE**, **OFFLINE**, **PAUSED** or **DISCONNECTED**. **PAUSE** keeps the pairing for **RESUME**. Confirm **DISCONNECT** to revoke the code in ECO and forget it on this computer. Group assignments and the WhatsApp login stay in place. Let queued work and pending receipts finish first. If the result is unconfirmed, the device pauses locally. Retry **DISCONNECT** when ECO is available. To reconnect after disconnection, use **CONNECT DISPATCHER** in ECO and enter the new code.
 
 Version 1.4.1 allows identical enquiries and batches. **RESEND** sends another copy even if the earlier message has a tick. Only a new outgoing message with the full text and its own tick confirms this attempt. Existing drafts stay protected.
+
+Version 1.4.2 keeps polling and sending through the English WhatsApp Web tip about voice and video calls. Dispatcher leaves the notice untouched. Modal prompts, other dialogs, call actions and drafts still stop sending.
 
 On an otherwise clear screen, Dispatcher can resume checking the queue five seconds after a click or scroll. Typing, searches and open menus still require 15 seconds of inactivity. The worker also reminds a delayed tab to check again after a delivery or interruption.
 

@@ -33,8 +33,24 @@ function whatsappPage() {
   };
   const fieldText = element => element.value ?? element.innerText;
   const shown = selector => [...document.querySelectorAll(selector)].filter(visible);
+  // The passive calling tip can appear as a dialog when a group opens.
+  // Leave it untouched. Both polling and pre-send checks use this same rule.
+  function callingTip(dialog) {
+    if (dialog.closest('#pane-side,[data-id],.message-in,.message-out,[contenteditable="true"]') ||
+        dialog.querySelector('a,input,textarea,select,form,[contenteditable="true"],[role="textbox"],[role="link"]')) return false;
+    if (!/^now you can make voice and video calls on whatsapp web\.?(?:\s*×)?$/.test(groupKey(dialog.innerText))) return false;
+    const controls = dialog.querySelectorAll('button,[role="button"]');
+    if (!controls.length) return true;
+    if (controls.length !== 1) return false;
+    const [close] = controls;
+    const label = groupKey(close.getAttribute('aria-label') || close.title || close.innerText);
+    return label ? /^(close|dismiss|×)$/.test(label) :
+      Boolean(close.querySelector('[data-icon="x"],[data-icon="wds-ic-x"]'));
+  }
   function blocked() {
-    if (!navigator.onLine || shown('dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"],[data-testid="media-editor"],[data-testid="media-preview"],[data-testid="attachment-preview"],[aria-label="Cancel reply"],[aria-label="Cancel edit"]').length) return true;
+    if (!navigator.onLine || shown('dialog[open],[role="alertdialog"],[aria-modal="true"],[data-testid="media-editor"],[data-testid="media-preview"],[data-testid="attachment-preview"],[aria-label="Cancel reply"],[aria-label="Cancel edit"]').length) return true;
+    const dialogs = shown('[role="dialog"]');
+    if (dialogs.length && (dialogs.length !== 1 || !callingTip(dialogs[0]))) return true;
     return shown('#side [role="alert"],#side [role="status"],#side [data-testid*="alert"]').some(element =>
       /^(?:computer not connected|phone not connected|connecting\b|waiting for network|no internet connection|whatsapp is open in another window)/i.test(clean(element.innerText)));
   }

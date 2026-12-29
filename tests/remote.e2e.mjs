@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium, webkit, expect } from '@playwright/test';
+import { installSharedLocations } from './fixtures/shared-locations.mjs';
 import { invalidateFixtureAuthority } from './fixtures/authority-transition.mjs';
 
 const base = process.env.ECO_ADMIN_UI_ORIGIN || 'http://127.0.0.1:4286';
@@ -36,6 +37,11 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
      const respond=json=>route.fulfill({json});
      if (path==='/api/access/session') return signedOut?route.fulfill({status:401,json:{}}):respond({user:session(user)});
      if (path==='/api/access/users') return respond({users:[member,admin,{...member,isActive:false,displayName:'Disabled'}],offices:[]});
+     if (path.startsWith('/api/location-knowledge/')) return route.fallback();
+     if (path==='/api/profile-tabs/list') {
+      const query=new URL(req.url()).searchParams;
+      return respond({target:{kind:query.get('kind'),id:query.get('id')},shared:{revision:0,tabs:[]},private:{revision:0,tabs:[]}});
+     }
      if (path==='/api/admin/remote'){
       const m=req.postDataJSON();
       assert.ok(!JSON.stringify(m).includes('TEST INPUT'));
@@ -58,6 +64,7 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
      }
      return respond({requests:[],items:[],routes:[],nextCursor:null,unreadCount:0,count:0});
     });
+    await installSharedLocations(context,{user:()=>user});
     await page.goto(base);
     return page;
    }
@@ -98,6 +105,32 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
     await expect(view.locator('.home-display-controls .ecosystem-feedback')).toBeVisible({timeout:8000});
     await expect(view.locator('[data-remote],.hud-personal-menu')).toHaveCount(0);
     await snapshot(a,'connected');
+    if (width===1440 && theme==='light' || width===320 && theme==='dark') {
+      await button(view,'Ports & Suppliers').click();
+      await button(view,'Countries & Ports').click();
+      const local=u.locator('.workspace-window[open]'), mirror=view.locator('.workspace-window[open]');
+      await expect(local).toHaveAttribute('data-workspace','ports');
+      await expect(mirror).toHaveAttribute('data-workspace','ports');
+      await expect(mirror.locator('.location-workspace-profile')).toBeVisible();
+      const layout=dialog=>[dialog.clientHeight,getComputedStyle(dialog.querySelector('.window-content')).overflowY];
+      await expect.poll(async()=>mirror.evaluate(layout)).toEqual(await local.evaluate(layout));
+      const menu=mirror.locator('.knowledge-settings-panel');
+      await expect(menu).toHaveCount(0);
+      await button(view,'Location settings').click();
+      await expect(menu).toBeVisible();
+      await expect(menu).toBeInViewport({ratio:0.99});
+      await button(view,'Location settings').click();
+      await expect(menu).toHaveCount(0);
+      if (width===320) {
+        await mirror.evaluate(e=>e.dispatchEvent(new WheelEvent('wheel',{deltaY:200,bubbles:true,cancelable:true})));
+        await expect.poll(()=>local.evaluate(e=>e.scrollTop)).toBeGreaterThan(0);
+        await expect.poll(()=>mirror.evaluate(e=>e.scrollTop)).toBe(await local.evaluate(e=>e.scrollTop));
+      }
+      await snapshot(a,'ports');
+      await button(view,'Close workspace').click();
+      await expect(local).toHaveCount(0);
+      await expect(mirror).toHaveCount(0);
+    }
     await view.locator('.home-display-controls .ecosystem-feedback').click();
     await expect(u.locator('.eco-feedback-portal')).toBeVisible();
     await expect(view.locator('.eco-feedback-portal input').first()).toBeVisible();

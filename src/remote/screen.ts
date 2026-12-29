@@ -6,14 +6,14 @@ const tags = new Set(('div main article aside section header footer nav span p e
   'button label input select option optgroup textarea table tbody thead tfoot tr td th colgroup col ' +
   'details summary dl dt dd ul ol li form fieldset legend time output dialog img a i br hr pre code mark sup sub progress').split(' '));
 const svg = new Set('svg g path polyline polygon rect circle line ellipse text image'.split(' '));
-const attrs = /^(class|role|type|placeholder|disabled|readonly|required|hidden|open|multiple|colspan|rowspan|rows|cols|min|max|step|maxlength|dir|aria-(label|selected|checked|current|pressed|expanded|disabled|hidden)|data-(theme|mode|group|design|interface|window-size|preserve-case|email-value|case-sensitive-value|state|active|background)|viewBox|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|d|width|height|x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|points)$/;
+const attrs = /^(class|role|type|placeholder|disabled|readonly|required|hidden|open|multiple|colspan|rowspan|rows|cols|min|max|step|maxlength|dir|aria-(label|selected|checked|current|pressed|expanded|disabled|hidden)|data-(theme|mode|group|design|interface|window-size|workspace|trader-hud|account-panel|label|size|status|grade|visibility|view|selected|tone|role|preserve-case|email-value|case-sensitive-value|state|active|background)|viewBox|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|d|width|height|x|y|x1|x2|y1|y2|cx|cy|r|rx|ry|points)$/;
 const excluded = '[data-remote],.test-workspace-control,.password-settings,.password-field,.personal-password,.users-access,.hud-personal-menu,.personal-settings .button-row,' +
-  'input:is([type=password],[type=file],[type=hidden]),[autocomplete*="password" i],[autocomplete="one-time-code"],[hidden],dialog:not([open])';
+  'input:is([type=password],[type=file],[type=hidden]),[autocomplete*="password" i],[autocomplete="one-time-code"],[hidden],dialog:not([open]),[popover]:not(:popover-open)';
 const actionable = 'button,input,textarea,select,summary,[role=button],[role=tab],[role=option],[role=menuitem],[tabindex],label,tr,td,th';
 const navigation = new Set(['Enter','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
 type Branch = {
   tag: string; id: number; attrs: Record<string,string>; children: (Branch|string)[];
-  value?: string; checked?: boolean; scroll?: [number, number];
+  value?: string; checked?: boolean; scroll?: [number, number]; dialogHeight?: number; popover?: [number, number];
 };
 export type Screen = { width: number; height: number; scroll: number; theme: string; mobile: boolean; root: Branch };
 export type Control = { id: number; kind: 'edit'|'click'|'double'|'focus'|'key'|'scroll'; value?: string; x?: number; y?: number };
@@ -45,6 +45,12 @@ export function shareScreen() {
     const node: Branch = { tag, id: entry.id, attrs: {}, children: [] };
     for (const { name, value } of e.attributes) if (attribute(name, value)) node.attrs[name] = value;
     if (e.scrollLeft || e.scrollTop) node.scroll = [e.scrollLeft, e.scrollTop];
+    // The connection banner reduces the recipient's available dialog height.
+    if (e instanceof HTMLDialogElement) node.dialogHeight = e.offsetHeight;
+    if (e.matches(':popover-open')) {
+      const { left, top } = e.getBoundingClientRect();
+      node.popover = [left,top];
+    }
     if (field(e)) node.value = e.value;
     if (tag === 'option') node.value = (e as HTMLOptionElement).value;
     if (e instanceof HTMLInputElement) node.checked = e.checked;
@@ -174,7 +180,20 @@ export function displayScreen(frame: HTMLIFrameElement, send: (c: Control) => vo
         e.setAttribute(name,value);
       }
       if (e.matches('input[type=password],input[type=file]')) throw new Error('Invalid field');
-      if (node.tag === 'dialog') { e.removeAttribute('open'); dialogs.push(e as HTMLDialogElement); }
+      if (node.tag === 'dialog') {
+        const dialog = e as HTMLDialogElement;
+        dialog.removeAttribute('open');
+        if (node.dialogHeight && Number.isSafeInteger(node.dialogHeight) && node.dialogHeight > 0)
+          dialog.style.maxHeight = node.dialogHeight + 'px';
+        dialogs.push(dialog);
+      }
+      if (node.tag === 'div' && node.popover?.length === 2 && node.popover.every(Number.isFinite)) {
+        const menu = e as HTMLDivElement;
+        menu.popover = 'manual';
+        menu.style.left = node.popover[0] + 'px';
+        menu.style.top = node.popover[1] + 'px';
+        restore.push(()=>menu.showPopover());
+      }
       for (const child of node.children) e.append(typeof child === 'string' ? child : render(child));
       if (typeof node.value === 'string' && (field(e) || node.tag === 'option')) (e as HTMLInputElement).value=node.value;
       if (node.checked) (e as HTMLInputElement).checked=true;

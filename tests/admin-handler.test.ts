@@ -98,3 +98,22 @@ test('audit descriptions preserve the recorded action, references and cursor', a
   assert.equal(result.status, 200);
   assert.deepEqual(await result.json(), { items: [{ ...event, description: 'Sample Trader skipped the password change reminder.' }], nextCursor });
 });
+
+test('remote controls require a signed-in administrator, same-origin request and no client identity override', async()=>{
+ const message={op:'request',tab:reqid,target:member.id,key:'fixture'};
+ for(const [user,status] of [[null,401],[member,403],[{...member,isAdmin:true},200]] as const){
+  const f=fixture(user);
+  assert.equal((await handleAdministration(request('remote',message),config,f.gateway)).status,status);
+  assert.equal(f.calls.length,status===200?1:0);
+ }
+ const f=fixture();
+ for(const [req,status] of [
+  [request('remote',{op:'approve',actor:reqid}),400],
+  [request('remote',{op:'approve'},{origin:'https://wrong.example.test'}),403],
+  [request('remote',{op:'sync',kind:'edit'}),403],
+  [request('remote',{op:'sync',payload:'a'.repeat(512001)}),413],
+  [request('remote',{op:'sync',payload:'a'.repeat(34000)}),200],
+ ] as const) assert.equal((await handleAdministration(req,config,f.gateway)).status,status);
+ assert.equal(f.calls.length,1);
+ assert.equal(f.calls[0].name,'eco_remote_assistance');
+});

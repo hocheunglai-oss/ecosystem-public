@@ -47,6 +47,48 @@ test('administration SQL against isolated native PostgreSQL',async t=>{
   await assert.rejects(as(0,"select eco_private.admin_finish(null,null,null)"),/permission denied/);
   await assert.rejects(as(0,`select public.eco_record_monitor_evidence('{}')`),/permission denied/);
  });
+ await t.test('remote approval binds both tabs, rejects stale sessions and never audits screen contents',async()=>{
+  await seed();
+  const a=randomUUID(),b=randomUUID(),key=Buffer.alloc(65,1).toString('base64'),payload=Buffer.alloc(64,5).toString('base64');
+  const send=(i,tab,input)=>call(i,'eco_remote_assistance',{tab,...input});
+  const start={op:'request',key,target:ids[1]};
+  await assert.rejects(as(0,'select * from eco_private.remote_sessions'),/permission denied/);
+  await assert.rejects(query("set role anon; select public.eco_remote_assistance('{}')"),/permission denied/);
+  await assert.rejects(send(2,a,start),/Denied/);
+  await assert.rejects(send(0,a,{...start,target:ids[0]}),/Denied/);
+  const {id}=await send(0,a,start);
+  const sync={op:'sync',id};
+  assert.equal((await call(1,'eco_current_user')).remoteInvitation.id,id);
+  assert.equal((await call(2,'eco_current_user')).remoteInvitation,undefined);
+  assert.equal((await send(0,a,sync)).state,'waiting');
+  await assert.rejects(send(0,a,{...sync,kind:'click',payload}),/Denied/);
+  await assert.rejects(send(1,b,{...sync,payload}),/Denied/);
+  await assert.rejects(send(0,a,{op:'approve',key,id}),/Denied/);
+  await assert.rejects(send(0,a,start),/Busy/);
+  assert.equal((await send(2,b,{op:'approve',key,id})).state,'ended');
+  assert.equal((await send(1,b,{op:'approve',key,id})).key,key);
+  await assert.rejects(send(1,a,sync),/Denied/);
+  await assert.rejects(send(0,b,sync),/Denied/);
+  await assert.rejects(send(1,a,{op:'approve',key,id}),/Denied/);
+  assert.equal((await call(1,'eco_current_user')).remoteInvitation,undefined);
+  await send(1,b,{...sync,payload});
+  assert.equal((await send(0,a,sync)).payload,payload);
+  assert.equal((await send(0,a,{...sync,seen:1})).payload,null);
+  assert.equal((await send(0,a,{...sync,payload,kind:'click'})).busy,true);
+  assert.equal((await send(1,b,sync)).payload,payload);
+  assert.equal((await send(1,b,{...sync,seen:1})).payload,null);
+  assert.equal(await query("select count(*) from eco_private.access_audit where action='remote-click' and actor_id="+lit(ids[0])+" and target_id="+lit(ids[1])), '1');
+  assert.ok(!(await query('select * from eco_private.access_audit')).includes(payload));
+  await query('delete from auth.sessions where id='+lit(sessions[0]));
+  assert.equal((await send(1,b,sync)).state,'ended');
+  assert.equal(await query('select count(*) from eco_private.remote_sessions'),'0');
+  await seed();
+  for(const i of [0,1]){
+   const {id}=await send(0,a,start);
+   await send(i,i?b:a,{id,op:'end'});
+   assert.equal((await send(1,b,{id,op:'approve',key})).state,'ended');
+  }
+ });
  await t.test('shared UI/API options match the applied database contract on every upgrade',async()=>{
   for(const [table,field,values] of [['feedback','category',[...feedbackCategories,'profile-change']],['feedback','status',[...feedbackStatuses,'closed']],['feedback','priority',['low','normal','high']],['import_jobs','kind',importKinds],['import_jobs','status',importStatuses]]){
    const definition=await query(`select pg_get_constraintdef(oid) from pg_constraint where conrelid='eco_private.${table}'::regclass and conname='${table}_${field}_check'`);

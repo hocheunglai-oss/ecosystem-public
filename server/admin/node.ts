@@ -11,11 +11,12 @@ export async function serveAdministration(req: IncomingMessage & {body?: unknown
   try {
     const config = authConfig(environment), headers = new Headers();
     for(const [key,value] of Object.entries(req.headers)) if(value) headers.set(key,Array.isArray(value)?value.join(', '):value);
+    const limit = req.url === '/api/admin/remote' ? 512000 : 32768;
     let body: string | undefined;
     if(req.method !== 'GET' && req.method !== 'HEAD') {
       if(req.body !== undefined) body = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
-      else { const chunks: Buffer[] = []; let size=0; for await (const chunk of req) { const b=Buffer.from(chunk);size+=b.length;if(size>32768){res.statusCode=413;res.end(JSON.stringify({message:'Request too large.'}));return;}chunks.push(b); } body=Buffer.concat(chunks).toString('utf8'); }
-      if(Buffer.byteLength(body ?? '', 'utf8')>32768){res.statusCode=413;res.end(JSON.stringify({message:'Request too large.'}));return;}
+      else { const chunks: Buffer[] = []; let size=0; for await (const chunk of req) { const b=Buffer.from(chunk);size+=b.length;if(size>limit){res.statusCode=413;res.end(JSON.stringify({message:'Request too large.'}));return;}chunks.push(b); } body=Buffer.concat(chunks).toString('utf8'); }
+      if(Buffer.byteLength(body ?? '', 'utf8')>limit){res.statusCode=413;res.end(JSON.stringify({message:'Request too large.'}));return;}
     }
     const request = new Request(new URL(req.url ?? '/',config.origin),{method:req.method,headers,body});
     const response = await handleAdministration(request,config,createAuthGateway(request,config),services ?? {

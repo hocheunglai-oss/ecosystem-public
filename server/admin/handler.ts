@@ -18,13 +18,21 @@ export async function handleAdministration(request: Request, config: AuthConfig,
       const origin = request.headers.get('origin');
       if((origin !== config.origin && (!config.deploymentOrigin || origin !== config.deploymentOrigin)) || request.headers.get('x-eco-request') !== '1' || request.headers.get('sec-fetch-site') === 'cross-site') throw new ApiError(403,'Access denied.');
       if(request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') throw new ApiError(415,'JSON required.');
-      const raw = await request.text(); if(Buffer.byteLength(raw,'utf8') > 32768) throw new ApiError(413,'Request too large.');
+      const raw = await request.text(); if(Buffer.byteLength(raw,'utf8') > (path === '/api/admin/remote' ? 512000 : 32768)) throw new ApiError(413,'Request too large.');
       try {body = JSON.parse(raw);} catch {throw new ApiError(400,'Invalid request.');}
       if(!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError(400,'Invalid request.');
     }
     const user = await gateway.currentUser(); if(!user) throw new ApiError(401,'Sign in required.');
     const isAdmin = user.isAdmin;
     const call = <T>(name: string, args?: Record<string,unknown>) => gateway.authenticatedRpc<T>(name,args);
+    if (path === '/api/admin/remote' && request.method === 'POST') {
+      if ((body.op === 'request' || body.kind !== undefined) && !isAdmin) throw new ApiError(403,'Access denied.');
+      if (!['request','approve','sync','end'].includes(String(body.op)) ||
+        Object.keys(body).some(key => !['op','target','id','tab','key','seen','payload','kind'].includes(key))) {
+        throw new ApiError(400,'Invalid request.');
+      }
+      return respond(await call('eco_remote_assistance',{p_input:body}));
+    }
     if(path === '/api/admin/feedback/contributions' && request.method === 'GET') {
       const period = url.searchParams.get('period') ?? '7d';
       if(!['7d','28d','month','all'].includes(period) || [...url.searchParams.keys()].some(k=>k!=='period')) throw new ApiError(400,'Invalid period.');

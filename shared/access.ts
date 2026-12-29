@@ -12,6 +12,7 @@ export interface SetupRoster {
 }
 export interface AccessUser {
   setup?: AccountSetup;
+  remoteInvitation?: { id: string; name: string };
   id: string;
   email: string;
   displayName: string;

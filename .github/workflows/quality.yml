@@ -152,6 +152,7 @@ jobs:
             scripts: |
               tests/theme-toggle.e2e.mjs
               tests/administration.e2e.mjs
+              tests/remote.e2e.mjs
               tests/contribution-actions.e2e.mjs
               tests/auth-session-persistence.e2e.mjs
               tests/admin-health-refresh.e2e.mjs

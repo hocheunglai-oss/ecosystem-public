@@ -213,3 +213,5 @@ begin
    execute replace(definition,change.anchor,change.replacement);
  end loop;
 end;$patch$;
+
+update eco_private.platform_versions set migration_head='20261230170242' where component='whatsapp-dispatch';

@@ -109,8 +109,9 @@ async function checkTab(tabId) {
   }
 }
 
-async function send(tabId, documentId, token, job, beforeUncertainDelivery) {
-  const { groupName, message } = job;
+class DuplicateGroup extends DispatcherError {}
+
+function groupSession(tabId, documentId, token, groupName) {
   const target = documentId ? { documentId } : { frameId: 0 };
   async function evaluate(step, ...args) {
     const reply = await chrome.tabs.sendMessage(tabId, { type: 'delivery', step, args }, target);
@@ -123,52 +124,79 @@ async function send(tabId, documentId, token, job, beforeUncertainDelivery) {
     const result = await chrome.tabs.sendMessage(tabId, { type }, target);
     if (result?.ready !== true) throw new DispatcherError('WhatsApp session changed.');
   }
-  await checkSession('prepare');
-  let staged = false, pressed = false, searched = false;
-  try {
-    searched = true;
-    if (!await evaluate('startSearch', groupName)) throw new DispatcherError('Check WhatsApp search.');
-    const findGroup = async (select = false) => {
-      const result = await evaluate('openGroup', groupName, select);
-      if (result === 'duplicate') throw new DispatcherError('Several groups have the same name.');
-      if (result === 'changed') throw new DispatcherError('WhatsApp search changed.');
-      return result;
-    };
-    // Search can briefly show stale rows while WhatsApp updates its list.
-    const row = await waitFor([250, 350, 500, 650, 850, 1000, 1200, 1500, 2000], async () => {
-      if (!await findGroup()) return null;
-      await wait(500);
-      return findGroup();
-    });
-    if (!row) throw new DispatcherError('Group not found. Check WhatsApp.');
-    await checkSession();
-    if (!await findGroup(true)) throw new DispatcherError('Search result changed.');
-    const open = () => evaluate('groupOpen', groupName);
-    if (!await waitFor([120, 200, 350, 500, 750, 1000, 1200, 1500, 1900], open)) {
-      throw new DispatcherError('Group did not open.');
+  async function openGroup() {
+    try {
+      if (!await evaluate('startSearch', groupName)) throw new DispatcherError('Check WhatsApp search.');
+      const findGroup = async (select = false) => {
+        const result = await evaluate('openGroup', groupName, select);
+        if (result === 'duplicate') throw new DuplicateGroup('Several groups have the same name.');
+        if (result === 'changed') throw new DispatcherError('WhatsApp search changed.');
+        return result;
+      };
+      // Search can briefly show stale rows while WhatsApp updates its list.
+      const row = await waitFor([250, 350, 500, 650, 850, 1000, 1200, 1500, 2000], async () => {
+        if (!await findGroup()) return null;
+        await wait(500);
+        return findGroup();
+      });
+      if (!row) throw new DispatcherError('Group not found. Check WhatsApp.');
+      await checkSession();
+      if (!await findGroup(true)) throw new DispatcherError('Search result changed.');
+      const open = () => evaluate('groupOpen', groupName);
+      if (!await waitFor([120, 200, 350, 500, 750, 1000, 1200, 1500, 1900], open)) {
+        throw new DispatcherError('Group did not open.');
+      }
+    } finally {
+      await evaluate('clearSearch', groupName).catch(() => {});
     }
-    await evaluate('clearSearch', groupName);
-    searched = false;
-    // Allow a saved draft to render with the conversation.
-    await wait(300);
+    await wait(300); // Give saved drafts time to render.
+  }
+  return { evaluate, checkSession, openGroup };
+}
+
+// Persist only the WhatsApp row identity and a digest of the text already
+// verified in its group. A recovery record can never construct a message.
+async function fingerprint(group, body) {
+  const bytes = new TextEncoder().encode(JSON.stringify([group, body]));
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].join('.');
+}
+async function proofs() {
+  await securedStorage;
+  return (await local.get('proofs')).proofs || [];
+}
+async function saveProof(job, value) {
+  const remaining = (await proofs()).filter(item => item.claimToken !== job.claimToken);
+  if (value) remaining.push(value);
+  await local.set({ proofs: remaining });
+}
+
+async function deliver(tabId, documentId, token, job, onAction) {
+  const { groupName, message } = job;
+  let staged = false, reserved = false, pressed = false;
+  const { evaluate, checkSession, openGroup } = groupSession(tabId, documentId, token, groupName);
+  await checkSession('prepare');
+  try {
+    await openGroup();
     await checkSession();
     if (await evaluate('matchingDraft', groupName, message)) {
-      beforeUncertainDelivery();
+      onAction('review');
       throw new DispatcherError('Matching draft found. Check the group.');
     }
-    if (!await evaluate('focusEmptyComposer', groupName)) throw new DispatcherError('Check the group and any existing draft.');
-    // An interrupted paste can leave a sendable draft, even if the command throws.
-    beforeUncertainDelivery();
+    if (!await evaluate('focusEmptyComposer', groupName)) {
+      onAction('review');
+      throw new DispatcherError('Check the group and any existing draft.');
+    }
+    onAction('review');
     staged = true;
     if (!await evaluate('stage', groupName, message)) throw new DispatcherError('Check the staged message.');
-    const submission = () => evaluate('submission', groupName, message);
     if (!await waitFor([100, 200, 350, 600, 1000, 1400], async () => {
-      if (!await open()) throw new DispatcherError('WhatsApp changed groups.');
-      return submission();
+      if (!await evaluate('groupOpen', groupName)) throw new DispatcherError('WhatsApp changed groups.');
+      return evaluate('submission', groupName, message);
     })) throw new DispatcherError('Check the message and Send button.');
 
-    await checkConnection(token);
+    await checkSession();
     const started = performance.now(), wallTime = Date.now();
+    reserved = true; // Even a lost HTTP response could have granted the permit.
     const permit = await request('reserve', token, job);
     if (permit?.accepted !== true || permit.sendWindowMs !== 10000) throw new DispatcherError('Send not authorised.');
     await checkSession();
@@ -177,29 +205,99 @@ async function send(tabId, documentId, token, job, beforeUncertainDelivery) {
       throw new DispatcherError('Send interrupted. Check the group.');
     }
     renewWake(tabId);
-    // From here even a lost tab response may mean the click happened.
-    pressed = true;
+    pressed = true; // Losing the tab response does not prove the click failed.
     if (!await evaluate('submission', groupName, message, deadline)) {
       throw new DispatcherError('WhatsApp changed before sending.');
     }
-    const tick = await waitFor([200, 300, 500, 750, 1000, 1250, 1500, 2000, 2000, 2500, 3000, 3000], async () => {
-      if (!await open()) throw new DispatcherError('WhatsApp changed groups.');
-      return evaluate('acknowledged', groupName, message);
-    });
-    if (!tick) throw new DispatcherError('No tick. Check the group before retrying.');
+    let pinned;
+    try {
+      const delays = [200, 300, 500, 750, 1000, 1250, 1500, 2000, 2000, 2500, 3000, 3000, ...Array(14).fill(3000)];
+      for (const delay of delays) {
+        await wait(delay);
+        renewWake(tabId);
+        const result = await evaluate('acknowledged', groupName, message);
+        if (result === true) return 'sent';
+        if (!pinned && result?.id) {
+          const digest = await fingerprint(groupName, result.expected);
+          pinned = { id: job.id, claimToken: job.claimToken, rowId: result.id, digest, started: Date.now(), next: Date.now() + 60000 };
+          await saveProof(job, pinned);
+        }
+      }
+    } catch (error) {
+      if (!pinned) throw error;
+      // A lost tab or network cannot justify another click. Resume by ID.
+      return 'deferred';
+    }
+    if (pinned) return 'watch';
+    throw new DispatcherError('No tick. Check the group before retrying.');
+  } catch (error) {
+    if (error instanceof DuplicateGroup) onAction('duplicate');
+    throw error;
   } finally {
-    // Any draft after the press may belong to the operator.
-    if (staged && !pressed) await evaluate('clearOwnDraft', groupName, message).catch(() => {});
-    if (searched) await evaluate('clearSearch', groupName).catch(() => {});
+    if (staged && !pressed) {
+      const empty = await evaluate('clearOwnDraft', groupName, message).catch(() => false);
+      if (!reserved && empty === true) onAction('failed-before-send');
+    }
   }
 }
 
-// Only these terminal reports are idempotent for a given claim. Keep the
-// receipt in extension-only session memory across worker restarts. Never
-// persist message text, the group, or anything that can repeat the click.
+// No paste, reservation or send path here. Ask ECO whether the original
+// attempt is still current before revisiting the group, and only when idle.
+async function revisit(tabId, documentId, token, proof) {
+  const state = await request('watch', token, proof, 5000);
+  if (state?.accepted === false) {
+    await saveProof(proof, null);
+    return;
+  }
+  if (state?.accepted !== true || !state.groupName) return;
+  const { groupName } = state;
+  const { evaluate, checkSession, openGroup } = groupSession(tabId, documentId, token, groupName);
+  await checkSession('prepare');
+  if (!await evaluate('groupOpen', groupName)) await openGroup();
+  await checkSession();
+  const row = await evaluate('checkReceipt', groupName, proof.rowId);
+  for (const body of row?.bodies ?? []) {
+    if (await fingerprint(groupName, body) !== proof.digest) continue;
+    if (row.tick === true) return finish(token, proof, 'sent', '');
+    if (row.failed === true) {
+      // A retry control in WhatsApp is not a one-use ECO permit.
+      await saveProof(proof, null);
+      return finish(token, proof, 'review', 'WhatsApp reported a failure. Check the original message.');
+    }
+    return;
+  }
+  // A missing or edited row cannot be used as proof. Keep looking by ID,
+  // but let the owner resolve it if it stays unavailable.
+  if (!proof.reviewed && Date.now() - proof.started >= 180000) {
+    await saveProof(proof, { ...proof, reviewed: true, next: Date.now() + 60000 });
+    return finish(token, proof, 'review', 'Check the original WhatsApp message.');
+  }
+}
+
+
+async function finish(token, job, action, lastIssue) {
+  const receipt = { action, id: job.id, claimToken: job.claimToken,
+    expires: action === 'sent' ? Number.MAX_SAFE_INTEGER : Date.now() + 42000 };
+  if (action === 'sent') await local.set({ sentProof: receipt });
+  await session.set({ receipt, lastIssue });
+  return report(token, receipt);
+}
+
+async function pendingReport() {
+  return (await session.get('receipt')).receipt || (await local.get('sentProof')).sentProof;
+}
+
+async function forgetReport(receipt) {
+  if (receipt.action === 'sent') {
+    if ((await proofs()).some(item => item.claimToken === receipt.claimToken)) await saveProof(receipt, null);
+    await local.remove(['sentProof']);
+  }
+  await session.remove('receipt');
+}
+
 async function report(token, receipt) {
   const { action, expires } = receipt;
-  if (!['sent', 'review', 'failed-before-send'].includes(action)) throw new Error('Invalid report.');
+  if (!['sent', 'review', 'failed-before-send', 'duplicate', 'watch'].includes(action)) throw new Error('Invalid report.');
   const delays = [0, 500, 1500];
   for (const [attempt, delay] of delays.entries()) {
     if (delay) await wait(delay);
@@ -213,12 +311,12 @@ async function report(token, receipt) {
       continue;
     }
     if (result?.accepted !== true) break;
-    await session.remove('receipt');
+    await forgetReport(receipt);
     await session.set({ connectionIssue: '' });
     setWarning(action !== 'sent');
     return { sent: action === 'sent' };
   }
-  await session.remove('receipt');
+  await forgetReport(receipt);
   await session.set({ lastIssue: 'Status unconfirmed. Check ECO and WhatsApp.' });
   setWarning(true);
   return { sent: false };
@@ -228,7 +326,8 @@ async function processQueue(tabId, documentId, reportOnly, blocked) {
   clearTimeout(pollTimer);
   const current = await credential();
   if (!current.token || current.paused) return;
-  const { receipt, lastIssue: previousIssue } = await session.get(['receipt', 'lastIssue']);
+  const receipt = await pendingReport();
+  const { lastIssue: previousIssue } = await session.get('lastIssue');
   if (receipt) return report(current.token, receipt);
   if (changing) return;
   let token = current.nextToken ? await rotate(current.token, current.nextToken) : current.token;
@@ -257,20 +356,32 @@ async function processQueue(tabId, documentId, reportOnly, blocked) {
     await session.set({ lastPoll: Date.now(), lastTab: tabId, connectionIssue: '' });
     renewWake(tabId);
     if (!job) {
-      setWarning(Boolean(previousIssue));
+      const pending = await proofs();
+      const proof = pending.find(item => item.next <= Date.now() || item.next > Date.now() + 60000);
+      if (proof) {
+        await saveProof(proof, { ...proof, next: Date.now() + 15000 });
+        const result = await revisit(tabId, documentId, token, proof);
+        if (result) return result;
+      }
+      setWarning(Boolean(previousIssue || pending.length));
       return { idle: true };
     }
     delivering = true;
-    await send(tabId, documentId, token, job, () => { action = 'review'; });
-    action = 'sent';
+    action = await deliver(tabId, documentId, token, job, value => { action = value; });
+    if (action === 'watch' || action === 'deferred') {
+      lastIssue = 'No tick. Checking the original message.';
+      if (action === 'deferred') {
+        await session.set({ lastIssue });
+        setWarning(true);
+        return { sent: false };
+      }
+    }
   } catch (error) {
-    if (!job) return;
+    if (!job) throw error;
     lastIssue = error instanceof DispatcherError ? error.message : 'Check WhatsApp and ECO.';
   }
 
-  const pending = { action, id: job.id, claimToken: job.claimToken, expires: Date.now() + 42000 };
-  await session.set({ receipt: pending, lastIssue });
-  return report(token, pending);
+  return finish(token, job, action, lastIssue);
 }
 
 const alarmName = 'check-dispatcher';
@@ -303,8 +414,8 @@ async function disconnect() {
   // Let an idle queue check finish. Never interrupt a delivery or discard a
   // pending receipt, even if the service worker has just restarted.
   if (active && !delivering) await waitFor([50, 100, 200, 300], () => !active || delivering);
-  const { receipt } = await session.get('receipt');
-  if (active || (receipt && receipt.expires > Date.now())) {
+  const receipt = await pendingReport();
+  if (active || (receipt && receipt.expires > Date.now()) || (await proofs()).length) {
     throw new DispatcherError('Delivery in progress. Try again shortly.');
   }
   const current = await credential();
@@ -331,7 +442,7 @@ async function disconnect() {
     }
   }
   releaseWake();
-  await local.remove(['token', 'nextToken', 'paused']);
+  await local.remove(['token', 'nextToken', 'paused', 'proofs', 'sentProof']);
   await session.clear();
   setWarning(false);
 }
@@ -340,13 +451,13 @@ async function control(input) {
   if (input.type === 'disconnect') return disconnect();
   if (input.type === 'configure') {
     if (!tokenFormat.test(input.code ?? '')) throw new DispatcherError('Check the connection code.');
-    const { receipt } = await session.get('receipt');
-    if (active || (receipt && receipt.expires > Date.now())) throw new DispatcherError('Dispatcher busy. Try again shortly.');
+    const receipt = await pendingReport();
+    if (active || (receipt && receipt.expires > Date.now()) || ((await credential()).token && (await proofs()).length)) throw new DispatcherError('Dispatcher busy. Try again shortly.');
     await securedStorage;
     await request('heartbeat', input.code);
     await session.clear();
     setWarning(false);
-    await local.set({ token: input.code, nextToken: null, paused: false });
+    await local.set({ token: input.code, nextToken: null, paused: false, proofs: [] });
   }
   if (input.type === 'pause') {
     let { token, nextToken } = await credential();
@@ -380,7 +491,8 @@ async function popup(input) {
     try { await control(input); } finally { changing = false; }
   }
   const { token, paused } = await credential();
-  const { lastPoll, lastTab, lastIssue, connectionIssue, receipt } = await session.get(['lastPoll','lastTab','lastIssue','connectionIssue','receipt']);
+  const receipt = await pendingReport();
+  const { lastPoll, lastTab, lastIssue, connectionIssue } = await session.get(['lastPoll','lastTab','lastIssue','connectionIssue']);
   if (!token) return { connected: false, status: 'Disconnected', lastIssue: connectionIssue };
   const issues = [connectionIssue, lastIssue].filter(Boolean).join('\n');
   if (paused) return { connected: true, paused, status: 'Paused', lastIssue: issues };

@@ -102,7 +102,12 @@ export async function serveFeedbackDelivery(req: Input, res: ServerResponse, env
       if (health) {
         try {
           const incident = await rpc('eco_claim_dispatch_health', { p_screen_only: screenOnly });
-          if (incident || screenOnly) return reply(200, { job: incident });
+          if (incident) return reply(200, { job: incident });
+          if (req.headers['x-eco-delivery-issues'] === '1') {
+            const issue = await rpc('eco_claim_dispatch_issue', {});
+            if (issue) return reply(200, { job: issue });
+          }
+          if (screenOnly) return reply(200, { job: null });
         } catch {
           if (screenOnly) return reply(503);
           // Failures in this monitor must not starve the existing notice queues.

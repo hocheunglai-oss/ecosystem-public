@@ -155,38 +155,55 @@ function whatsappPage() {
     beforeClick.expanded = messageId(row) || row;
     button.click();
   }
-  function matchesBody(row, expected) {
-    // A later amendment can remove the final grade. Never accept a prefix of the earlier message.
-    const bodies = row.querySelectorAll('[data-testid="msg-text"], .selectable-text, [data-pre-plain-text]');
-    if (!bodies.length) {
-      const line = messageKey(row.innerText);
-      return line === expected || line.replace(/\s+\d{1,2}:\d{2}(?:\s*[ap]m)?$/i, '') === expected;
-    }
-    return [...bodies].some(body =>
-      !body.closest(quoted) &&
-      messageKey(body.innerText) === expected);
+  function bodies(row) {
+    const nodes = row.querySelectorAll('[data-testid="msg-text"], .selectable-text, [data-pre-plain-text]');
+    if (nodes.length) return [...nodes].filter(node => !node.closest(quoted)).map(node => messageKey(node.innerText));
+    const line = messageKey(row.innerText);
+    return [line, line.replace(/\s+\d{1,2}:\d{2}(?:\s*[ap]m)?$/i, '')];
+  }
+  function outgoing(row) {
+    if (!visible(row) || row.closest(quoted)) return false;
+    return row.matches('.message-out,[data-id^="true_"]') || [...row.querySelectorAll('[aria-label]')].some(
+      node => !node.closest(quoted) && /^(you|你|您):?$/i.test(clean(node.getAttribute('aria-label'))));
+  }
+  function hasTick(row) {
+    const icons = '[data-icon="msg-check"],[data-icon="msg-dblcheck"],[data-icon="msg-dblcheck-ack"],[data-icon="wds-ic-read"],[data-testid="msg-check"],[aria-label="wds-ic-read"]';
+    return [...row.querySelectorAll(icons + ',[aria-label]')].some(node =>
+      !node.closest(quoted + ',[hidden],[aria-hidden="true"] [aria-label]') &&
+      (node.matches(icons) || /^(?:\d{1,2}:\d{2}\s*(?:[ap]m)?\s*)?(sent|delivered|read|已发送|已傳送|已送达|已送達|已读|已讀)$/i.test(clean(node.getAttribute('aria-label')))));
+  }
+  function exactRow(id) {
+    const candidates = messageRows().filter(row => messageId(row) === id && outgoing(row));
+    return candidates.length === 1 ? candidates[0] : null;
+  }
+  // Read only. After a disconnect never infer identity from text or position.
+  function checkReceipt(group, id) {
+    if (!id || !composer(group)) return null;
+    const row = exactRow(id);
+    if (!row || row.querySelector('[data-testid="caption-read-more-button"]')) return null;
+    const failed = [...row.querySelectorAll('[data-icon="msg-error"],[data-testid="msg-error"],[aria-label="Failed to send"]')]
+      .some(icon => !icon.closest(quoted));
+    return { tick: hasTick(row), failed, bodies: bodies(row) };
   }
   function acknowledged(group, message) {
     if (!beforeClick || !composer(group)) return false;
     const rows = messageRows();
-    // Only the newest outgoing row can confirm this click. Older ticks, including
-    // a remounted row with the same WhatsApp ID, never confirm a pending resend.
-    for (const row of rows.reverse()) {
-      if (!visible(row) || row.closest(quoted)) continue;
-      const labels = [...row.querySelectorAll('[aria-label]')].map(element => clean(element.getAttribute('aria-label')).toLowerCase());
-      if (!row.matches('.message-out,[data-id^="true_"]') && !labels.some(label => /^(you|你|您):?$/.test(label))) continue;
-      const id = messageId(row);
-      if (beforeClick.nodes.has(row) || (id ? beforeClick.ids.has(id) : rows.length <= beforeClick.count)) return false;
-      if (beforeClick.expanded && beforeClick.expanded !== (id || row)) return false;
-      const expected = messageKey(message);
-      const more = row.querySelectorAll('[data-testid="caption-read-more-button"]');
-      if (more.length) {
-        if (more.length === 1) expandReceipt(row, more[0], expected);
-        return false;
-      }
-      if (!matchesBody(row, expected)) return false;
-      return Boolean(labels.some(label => /^(?:\d{1,2}:\d{2}\s*(?:[ap]m)?\s*)?(sent|delivered|read|已发送|已傳送|已送达|已送達|已读|已讀)$/.test(label)) ||
-        row.querySelector('[data-icon="msg-check"],[data-icon="msg-dblcheck"],[data-icon="msg-dblcheck-ack"],[data-icon="wds-ic-read"],[data-testid="msg-check"],[aria-label="wds-ic-read"]'));
+    const row = beforeClick.pinned ? exactRow(beforeClick.pinned) : rows.reverse().find(outgoing);
+    if (!row) return false;
+    const id = messageId(row);
+    if (beforeClick.nodes.has(row) || (id ? beforeClick.ids.has(id) : rows.length <= beforeClick.count)) return false;
+    if (beforeClick.expanded && beforeClick.expanded !== (id || row)) return false;
+    const expected = messageKey(message);
+    const more = row.querySelectorAll('[data-testid="caption-read-more-button"]');
+    if (more.length) {
+      if (more.length === 1) expandReceipt(row, more[0], expected);
+      return false;
+    }
+    if (!bodies(row).includes(expected)) return false;
+    if (hasTick(row)) return true;
+    if (id && id.startsWith('true_') && id.length <= 512 && exactRow(id) === row) {
+      beforeClick.pinned = id;
+      return { id, expected };
     }
     return false;
   }
@@ -210,7 +227,7 @@ function whatsappPage() {
       return Boolean(element && messageKey(element.innerText || element.textContent) === messageKey(message));
     },
     groupOpen: name => Boolean(composer(name)),
-    acknowledged,
+    acknowledged, checkReceipt,
     clearReceipt: () => { beforeClick = undefined; },
     startSearch: name => {
       const current = screen();
@@ -263,7 +280,9 @@ function whatsappPage() {
     clearOwnDraft: (name, message) => {
       const element = composer(name);
       const locate = () => composer(name) === element && plainComposer(element) ? element : null;
-      return Boolean(element && locate() && fieldText(element) === message && clearField(element, message, locate));
+      if (!element || !locate() || blocked() || shown('[role="menu"]').length) return false;
+      // A failed paste may have inserted nothing. Never touch partial or foreign text.
+      return !clean(fieldText(element)) || (fieldText(element) === message && clearField(element, message, locate));
     },
     submission: (name, message, deadline) => {
       const element = composer(name);

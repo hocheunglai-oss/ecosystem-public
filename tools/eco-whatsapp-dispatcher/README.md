@@ -34,6 +34,8 @@ Version 1.4.3 expands **Read more** once on a new outgoing batch when its previe
 
 Version 1.4.4 reports a screen it cannot use after four seconds of obstruction, allowing 15 seconds on startup. It leaves unknown dialogs alone. The notice worker contacts the configured ECO owner by email and WhatsApp. Its independent minute check also looks for 45 seconds of silence, excluding paused or busy devices. A healthy check re-arms alerts. Version 1.4.5 automatically replaces the private code on a healthy, idle Singapore connection after 60 days. The previous code stops working immediately. An interrupted update resumes with the same replacement. If the connection cannot renew, email reminders go out 14 days and one day before expiry. Expired, replaced or revoked codes require a fresh connection. WhatsApp controls its own linked-device session.
 
+Version 1.4.6 recognises the WhatsApp tip about viewing recent calls with up to 32 people. It focuses the verified search field directly and leaves the tip alone. A covered group row or Send button still stops delivery.
+
 On an otherwise clear screen, Dispatcher can resume checking the queue five seconds after a click or scroll. Typing, searches and open menus still require 15 seconds of inactivity. The worker also reminds a delayed tab to check again after a delivery or interruption.
 
 The extension connects only to live ECO and keeps the local credential in extension-only storage. An asleep device, closed tab or logged-out WhatsApp Web session delays dispatch. Compare held deliveries with WhatsApp before authorizing any manual send. Keep the legacy dispatcher in place through the pilot.

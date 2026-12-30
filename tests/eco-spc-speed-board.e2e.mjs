@@ -182,6 +182,9 @@ for (const [width, colorScheme] of [
     await expect(feed).toContainText('TEST FIRST');
     await expect(board.locator('#state')).toHaveText('ECO ONLINE');
     await expect(board.locator('#checked')).toHaveText(/^SYNC [0-9:]{8}$/);
+    await expect(board.locator('#state')).toHaveCSS('font-size', '14px');
+    assert.ok(await board.locator('#sync').evaluate(el =>
+      el.clientWidth >= el.scrollWidth && el.offsetHeight >= (matchMedia('(max-width: 760px), (pointer: coarse)').matches ? 44 : 36)));
     assert.ok(await board.locator('header').evaluate(el => el.scrollWidth <= el.clientWidth));
     if (width === 1440 && colorScheme === 'light') {
       // A more recently used non-live tab must not hide the working session.

@@ -48,11 +48,11 @@ body {
 }
 header {
   flex: none;
-  height: 46px;
+  min-height: 46px;
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 11px 12px 2px 16px;
+  padding: 5px 12px 5px 16px;
 }
 .logo {
   width: min(178px, 44%);
@@ -126,26 +126,29 @@ button:disabled {
 #sync {
   display: grid;
   flex: none;
-  justify-items: start;
-  gap: 2px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  padding: 3px 6px;
+  place-content: center;
+  justify-items: center;
+  min-height: var(--ui-control-height);
+  padding: 2px 12px;
   color: var(--ui-muted);
-  font-size: 10px;
-  line-height: 1.2;
+  font-size: var(--ui-text-action);
+  line-height: 1.1;
+  white-space: nowrap;
 }
-#sync:hover { background: var(--ui-surface); }
+#sync:hover { border-color: var(--ui-muted); }
 #state { display: flex; align-items: center; gap: 5px; font-weight: 800; }
 #state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-#checked { font-size: 9px; font-variant-numeric: tabular-nums; }
+#checked { font-size: inherit; font-variant-numeric: tabular-nums; }
 #sync[data-state='online'] #state { color: var(--supplier); }
 #sync[data-state='offline'] #state { color: var(--changed); }
 @media (max-width: 575px) {
-  header .logo { width: min(32%, 128px); }
+  header .logo { width: min(32%, 128px); min-width: 0; }
+  header #brent { flex: none; }
   header #brent svg { display: none; }
-  header #sync { font-size: 9px; padding-inline: 1px; }
+}
+@media (max-width: 389px) {
+  header { flex-wrap: wrap; }
+  header #sync { order: 1; width: 100%; display: flex; align-items: center; gap: 12px; }
 }
 #connection {
   padding: 16px;

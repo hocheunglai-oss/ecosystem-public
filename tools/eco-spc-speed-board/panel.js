@@ -237,6 +237,7 @@ function status(online, reason) {
   const state = online ? 'online' : 'offline';
   $('sync').dataset.state = state;
   $('sync').title = reason || 'CHECK CONNECTION';
+  $('reconnect').hidden = online || !navigator.onLine || !$('connection').hidden;
   if ($('state').textContent !== state.toUpperCase()) $('state').textContent = state.toUpperCase();
 }
 function cover() {

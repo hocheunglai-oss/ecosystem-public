@@ -261,12 +261,21 @@ async function trade(tabId, input) {
     if (!reply && recent[fingerprint] > Date.now()) fail('CHECK WHATSAPP FOR THE PREVIOUS SEND');
     const draft = { ...values, message };
     if (await page('empty', values)) {
+      if (reply) {
+        await active(id);
+        if (!(await page('paste-reply', draft))) fail('CHECK THE WHATSAPP DRAFT');
+        // WhatsApp can render asynchronously. Only re-read, never paste twice.
+        for (let i = 0; i < 12; i++) {
+          if (await page('matches', draft)) return { ok: true };
+          await delay(80);
+        }
+        fail('CHECK THE WHATSAPP DRAFT');
+      }
       await insert(message, 'focus-empty', values);
       if (!(await page('matches', draft))) fail('CHECK THE WHATSAPP DRAFT');
     } else if (reply || !(await page('matches', draft))) {
       fail('FINISH THE EXISTING WHATSAPP DRAFT');
     }
-    if (reply) return { ok: true };
     // The native Send control can appear after WhatsApp accepts the draft.
     let ready = false;
     for (let i = 0; i < 16; i++) {

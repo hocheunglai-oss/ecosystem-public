@@ -39,6 +39,24 @@ function rows(){pane.replaceChildren();let duplicateVisible=false;for(const name
  if(name==='Test Supplier A'){const count=document.createElement('span');count.setAttribute('aria-label','3 unread messages');count.textContent='3';row.append(count);}
  row.onclick=e=>{if(e.isTrusted)setTimeout(()=>select(name),window.openDelay||0)};pane.append(row);}}
 search.oninput=rows;select('Test Supplier A');
+// A rich composer can keep just the first line of native multiline typing.
+// Its plain-text paste handler can render a little later.
+window.pastes=[];
+box.addEventListener('beforeinput', e=>{
+  if(window.richEditor && e.inputType==='insertText' && e.data?.includes('\\n')){
+    e.preventDefault();
+    document.execCommand('insertText',false,e.data.split('\\n')[0]);
+  }
+});
+box.addEventListener('paste',e=>{
+  e.preventDefault();
+  const text=e.clipboardData.getData('text/plain');
+  window.pastes.push(text);
+  if(window.richEditor==='ignore')return;
+  const insert=()=>document.execCommand('insertText',false,text);
+  if(window.richEditor)setTimeout(insert,60);
+  else insert();
+});
 const sendButton=document.querySelector('footer [title="Send"]');
 box.oninput=()=>{sendButton.disabled=true;clearTimeout(window.enableSend);window.enableSend=setTimeout(()=>{sendButton.disabled=false},350)};
 document.querySelector('[aria-label="Schedule message"]').onclick=()=>window.scheduled=true;
@@ -171,9 +189,12 @@ for (const [width, colorScheme] of [
     const row = (n) => board.locator('[data-id="' + records[n - 1].id + '"]');
     const feed = board.getByRole('list', { name: 'Singapore enquiries' });
     const sync = board.locator('#sync');
+    const reconnect = board.getByRole('button', { name: /RECONNECT/ });
     await expect(sync).toHaveAttribute('title', 'SIGN IN TO ECO');
-    await expect(sync).toHaveText('OFFLINE');
+    await expect(board.locator('#state')).toHaveText('OFFLINE');
     await expect(board.locator('#connection')).toBeHidden();
+    await expect(reconnect).toBeVisible();
+    assert.ok(await board.locator('header').evaluate(el => el.scrollWidth <= el.clientWidth));
     if (process.env.ECO_SPEED_BOARD_UI_OUTPUT) {
       await mkdir(process.env.ECO_SPEED_BOARD_UI_OUTPUT, { recursive: true });
       await board.locator('header').screenshot({
@@ -182,7 +203,7 @@ for (const [width, colorScheme] of [
     }
     if (width === 1440 && colorScheme === 'light') {
       const count = browser.pages().length;
-      await sync.click();
+      await reconnect.click();
       await expect.poll(() => eco.evaluate(() => document.visibilityState)).toBe('visible');
       assert.equal(browser.pages().length, count);
       await wa.bringToFront();
@@ -190,7 +211,8 @@ for (const [width, colorScheme] of [
     role = 200;
     await expect(feed).toContainText('TEST FIRST');
     await expect(board.locator('#state')).toHaveText('ONLINE');
-    await expect(sync).toHaveText('ONLINE');
+    await expect(sync).toHaveText('ONLINE', { useInnerText: true });
+    await expect(reconnect).toHaveCount(0);
     await expect(board.locator('#state')).toHaveCSS('font-size', '14px');
     assert.ok(await board.locator('#sync').evaluate(el =>
       el.clientWidth >= el.scrollWidth && el.offsetHeight >= (matchMedia('(max-width: 760px), (pointer: coarse)').matches ? 44 : 36)));
@@ -213,13 +235,13 @@ for (const [width, colorScheme] of [
       });
       await sync.click();
       await expect(sync).toHaveAttribute('title', 'REFRESH ECO TAB');
-      await expect(sync).toHaveText('OFFLINE');
+      await expect(board.locator('#state')).toHaveText('OFFLINE');
       await expect(board.locator('#connection')).toBeHidden();
       await expect(feed).toBeHidden();
       assert.equal(navigations, 0);
-      await sync.click();
+      await reconnect.click();
       await expect.poll(() => navigations).toBe(1);
-      await expect(sync).toHaveText('ONLINE', { timeout: 10000 });
+      await expect(sync).toHaveText('ONLINE', { useInnerText: true, timeout: 10000 });
       await expect(feed).toBeVisible();
       assert.equal(await wa.evaluate(() => document.visibilityState), 'visible');
       assert.equal(browser.pages().length, pageCount);
@@ -242,7 +264,7 @@ for (const [width, colorScheme] of [
       assert.equal(browser.pages().length, tabsBefore);
       role = 503;
       await board.locator('#sync').click();
-      await expect(sync).toHaveText('OFFLINE');
+      await expect(board.locator('#state')).toHaveText('OFFLINE');
       await expect(board.locator('#connection')).toBeHidden();
       await expect(feed).toBeHidden();
       role = 200;
@@ -345,6 +367,8 @@ for (const [width, colorScheme] of [
     async function typeAfterQuote(text) {
       await expect(composer).toBeFocused();
       await expect(composer).toContainText(text.split('\n')[0]);
+      if (await feed.locator('[data-selected="true"]').count()) await expect(board.locator('#send')).toBeEnabled();
+      await expect(board.locator('#action-error')).toBeEmpty();
       await wa.keyboard.type('here');
       // Chromium renders empty lines as <div><br></div>. innerText counts the placeholder twice.
       const lines = await composer.evaluate(el => [...el.childNodes].map(node => node.textContent));
@@ -403,7 +427,22 @@ for (const [width, colorScheme] of [
       await expect(wa.locator('#main header')).toHaveText('Buyer Desk');
       await typeAfterQuote(records.slice(0,2).map(i=>i.text).join('\n'));
       await composer.fill('');
+      // Keep the same buyer group open, change one of the two selected vessels.
       await row(1).locator('.pick').click();
+      await row(3).locator('.pick').click();
+      await wa.evaluate(() => { window.richEditor = 'paste'; window.pastes = []; });
+      await row(2).locator('.arrow').click();
+      const secondQuote = [records[1].text, records[2].text].join('\n');
+      await typeAfterQuote(secondQuote);
+      assert.deepEqual(await wa.evaluate(() => window.pastes), [secondQuote + '\n\n']);
+      await composer.fill('');
+      await wa.evaluate(() => { window.richEditor = 'ignore'; });
+      await row(3).locator('.arrow').click();
+      await expect(board.getByRole('alert')).toContainText('CHECK THE WHATSAPP DRAFT');
+      await expect(composer).toBeEmpty();
+      assert.equal(await wa.evaluate(() => window.pastes.length), 2);
+      await wa.evaluate(() => { window.richEditor = ''; });
+      await row(3).locator('.pick').click();
       await row(2).locator('.pick').click();
       await row(2).locator('.arrow').click();
       await expect(wa.locator('#main header')).toHaveText('Buyer Desk');
@@ -650,7 +689,7 @@ for (const [width, colorScheme] of [
     await eco.evaluate(() => (document.documentElement.dataset.ecoDataMode = 'test'));
     assert.deepEqual(await detectVersion(), []);
     await expect(sync).toHaveAttribute('title', 'OPEN THE LIVE ECO WORKSPACE');
-    await expect(sync).toHaveText('OFFLINE');
+    await expect(board.locator('#state')).toHaveText('OFFLINE');
     await expect(feed).toBeHidden();
     role = 403;
     await eco.evaluate(() => (document.documentElement.dataset.ecoDataMode = 'live'));

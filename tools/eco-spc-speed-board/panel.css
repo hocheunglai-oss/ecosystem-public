@@ -124,9 +124,10 @@ button:disabled {
   line-height: 1;
 }
 #sync {
-  display: grid;
+  display: flex;
   flex: none;
-  place-items: center;
+  align-items: center;
+  gap: 6px;
   min-height: var(--ui-control-height);
   padding: 0;
   border: 0;
@@ -150,6 +151,24 @@ button:disabled {
 #state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 #sync:is(:hover, :focus-visible) #state { background: color-mix(in srgb, currentColor 15%, var(--ui-surface)); }
 #sync:active #state { box-shadow: inset 0 0 0 1px currentColor; }
+#reconnect {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: var(--ui-radius-action);
+  background: var(--ui-ink);
+  color: var(--ui-surface);
+  font-weight: 650;
+}
+#sync:is(:hover, :focus-visible) #reconnect { background: var(--ui-muted); }
+@media (max-width: 670px) {
+  header:has(#reconnect:not([hidden])) #brent svg { display: none; }
+}
+@media (max-width: 519px) {
+  header:has(#reconnect:not([hidden])) { flex-wrap: wrap; }
+  #sync:has(#reconnect:not([hidden])) { order: 1; margin-inline: auto; flex-basis: 100%; justify-content: center; }
+}
 @media (max-width: 575px) {
   header .logo { width: min(32%, 128px); min-width: 0; }
   header #brent { flex: none; }

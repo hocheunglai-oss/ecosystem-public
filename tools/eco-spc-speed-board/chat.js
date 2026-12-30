@@ -315,10 +315,19 @@
       return box.contains(selection.anchorNode);
     }
     if (step === 'empty') return plainComposer(box) && !inputText(box);
-    if (step === 'focus-empty') {
+    if (step === 'focus-empty' || step === 'paste-reply') {
       if (!plainComposer(box) || inputText(box)) return false;
       box.focus();
-      return document.activeElement === box;
+      if (document.activeElement !== box || composer(name, expectedKind) !== box ||
+          !plainComposer(box) || inputText(box)) return false;
+      if (step === 'focus-empty') return true;
+      // As in Dispatcher, let the rich editor handle one plain-text paste.
+      // Native multiline typing can leave just the first enquiry in a reused chat.
+      if (!message || expectedKind !== 'group') return false;
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', message);
+      box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+      return true;
     }
     if (step === 'matches') return plainComposer(box) && draftText(inputText(box)) === draftText(message);
     if (step === 'send-point') {

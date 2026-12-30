@@ -153,16 +153,16 @@ const content = await readFile(new URL('content.js', directory), 'utf8');
 // Content polling accelerates only an unequivocal send acknowledged by ECO.
 {
   const timers = [], replies = [{ ok: true, sent: true }, { ok: true, idle: true }, { ok: false, sent: true }, null];
-  let ready = true, polls = 0, reports = 0, nudge;
+  let ready = true, polls = 0, reports = 0, incidents = 0, now = 0, nudge;
   const current = { value: '' };
   const events = {};
   const scope = {
     whatsappPage: () => ({ screen: () => ready ? current : null, sameScreen: (a, b) => a === b }),
-    performance: { now: () => 0 },
+    performance: { now: () => now },
     window: { addEventListener: (name, fn) => { events[name] = fn; } },
     navigator: { onLine: true },
-    chrome: { runtime: { id: 'synthetic', onMessage: { addListener: fn => { nudge = fn; } }, sendMessage: async ({ type }) => {
-      if (type === 'report-only') { reports++; return {}; }
+    chrome: { runtime: { id: 'synthetic', onMessage: { addListener: fn => { nudge = fn; } }, sendMessage: async ({ type, blocked }) => {
+      if (type === 'report-only') { reports++; if (blocked) { incidents++; return { ok:true, reported:true }; } return {}; }
       polls++;
       const reply = replies.shift();
       if (!reply) throw new Error('Connection lost');
@@ -183,6 +183,14 @@ const content = await readFile(new URL('content.js', directory), 'utf8');
   assert.equal(polls, 4);
   assert.equal(timers.shift().delay, 5000);
   assert.equal(reports, 1);
+  now=5000;
+  await events.online();
+  assert.equal(incidents,0);
+  now=16000;
+  await events.online();
+  await events.online();
+  assert.equal(incidents,1);
+  assert.equal(polls,4);
   ready = true;
   scope.navigator.onLine = false;
   await events.online();
@@ -529,6 +537,10 @@ try {
           assert.equal(request.headers.Authorization, 'Bearer '+code);
           const input = JSON.parse(request.body);
           actions.push(input.action);
+          if (input.action === 'blocked') {
+            assert.deepEqual(input,{action:'blocked'});
+            return {ok:true,json:async()=>({accepted:true})};
+          }
           if (input.action === 'disconnect') {
             assert.deepEqual(input, { action:'disconnect' });
             assert.equal((await invoke({type:'disconnect'},popup)).ok,false);
@@ -600,6 +612,12 @@ try {
       }
       await invoke({ type: 'report-only' }, whatsapp);
       assert.deepEqual(actions, ['heartbeat']);
+      if (options.concurrent) {
+        const blocked = await invoke({type:'report-only',blocked:true},whatsapp);
+        assert.equal(blocked.reported,true);
+        assert.equal(actions.pop(),'blocked');
+        assert.deepEqual(actions,['heartbeat']);
+      }
       const first = invoke({ type: 'poll' }, whatsapp);
       if (options.concurrent) await invoke({ type: 'poll' }, { ...whatsapp, tab: { id: 12 } });
       let result = await first;

@@ -33,11 +33,41 @@ const fail = (message) => {
   throw new Error(message);
 };
 
+// Probe only the extension bridge. Only one tab reads ECO at a time.
+// A frozen document must not leave the panel waiting indefinitely.
+async function boardMessage(id, message, timeout) {
+  let timer;
+  try {
+    const result = await Promise.race([
+      tabMessage(id, message),
+      new Promise(resolve => { timer = setTimeout(() => resolve({ status: 408 }), timeout); }),
+    ]);
+    return result ?? { status: 428 };
+  } catch {
+    return { status: 428 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 async function read(query = {}) {
   const tabs = await chrome.tabs.query({ url: ecoOrigin + '*' });
-  const tab = tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
-  if (!tab?.id) return { status: 404 };
-  return await tabMessage(tab.id, { action: 'board-read', query }).catch(() => ({ status: 428 }));
+  if (!tabs.length) return { status: 404 };
+  const candidates = tabs.filter(t => t.id && !t.discarded && !t.frozen)
+    .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+  if (!candidates.length) return { status: 423 };
+  const probes = candidates.map(t => boardMessage(t.id, { action: 'board-presence' }, 1000));
+  let unavailable = 428;
+  for (const [index, tab] of candidates.entries()) {
+    const probe = await probes[index];
+    if (probe.status === 200) {
+      const reply = await boardMessage(tab.id, { action: 'board-read', query }, 9000);
+      // Never route around an authentication or access decision. Drop a
+      // bridge only if it disappeared or left live mode during the request.
+      if (![409, 428].includes(reply.status)) return reply;
+      unavailable = reply.status;
+    } else if (probe.status !== 428) unavailable = probe.status;
+  }
+  return { status: unavailable };
 }
 
 async function currentRows(account, refs) {
@@ -283,6 +313,18 @@ chrome.runtime.onMessage.addListener((input, sender, respond) => {
   const id = sender.tab.id;
   async function handle() {
     if (input.action === 'feed') return read(input.query);
+    if (input.action === 'visit-eco') {
+      // Only this explicit user click can focus a tab. Re-query in case a
+      // workspace was opened while the disconnected notice was visible.
+      const tabs = await chrome.tabs.query({ url: ecoOrigin + '*' });
+      const existing = tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
+      if (!existing?.id) await chrome.tabs.create({ url: ecoOrigin });
+      else {
+        await chrome.tabs.update(existing.id, { active: true });
+        await chrome.windows.update(existing.windowId, { focused: true });
+      }
+      return { ok: true };
+    }
     if (input.action === 'inspect')
       return tabMessage(id, {
         action: 'board-chat',

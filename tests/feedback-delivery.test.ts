@@ -115,3 +115,18 @@ test('WhatsApp receipts require the alert channel and carry an independent outco
   assert.equal((await post(input,{},headers)).status,200);
   assert.deepEqual(calls,[['eco_finish_dispatch_alert',{p_id:job.id,p_claim:job.claim,p_outcome:'accepted',p_whatsapp:'failed'}]]);
 });
+
+test('only a health-capable worker can claim a screen incident without touching the other queues', async () => {
+  const { post, calls, job } = fixture();
+  const headers = { 'x-eco-dispatch-alerts':'1', 'x-eco-dispatch-whatsapp':'1', 'x-eco-dispatcher-health':'1' };
+  assert.equal((await post({action:'claim-health'})).status,400);
+  assert.equal((await post({action:'claim-health',phone:'+12025550100'}, {}, headers)).status,400);
+  assert.equal((await post({action:'claim-health'}, {}, headers)).status,200);
+  const receipt = { action:'finish-health', id:job.id, claim:job.claim, outcome:'accepted', whatsapp:'unconfirmed' };
+  assert.equal((await post(receipt)).status,400);
+  assert.equal((await post(receipt, {}, headers)).status,200);
+  assert.deepEqual(calls,[['eco_claim_dispatch_health',{p_screen_only:true}],
+    ['eco_finish_dispatch_health',{p_id:job.id,p_claim:job.claim,p_outcome:'accepted',p_whatsapp:'unconfirmed'}]]);
+  assert.equal((await post({action:'claim'}, {}, headers)).result.job.kind,'dispatch');
+  assert.deepEqual(calls.slice(2),[['eco_claim_dispatch_health',{p_screen_only:false}],['eco_claim_dispatch_mail',{}]]);
+});

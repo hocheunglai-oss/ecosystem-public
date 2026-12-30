@@ -88,12 +88,13 @@ function reset(message) {
   $('opening').value = '';
   toggleOpening(false);
   $('connection').replaceChildren(message);
-  const link = element('a', '', 'OPEN ECO');
-  link.href = 'https://eco.fcuno.com/';
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  $('connection').append(link);
   $('connection').hidden = false;
+  if (message === statusMessage[403] || !Object.values(statusMessage).includes(message)) return;
+  const label = message === statusMessage[404] ? 'OPEN ECO' : 'GO TO ECO';
+  $('connection').append(button(label, async () => {
+    const result = await call({ action: 'visit-eco' }).catch(() => null);
+    if (!result?.ok) void refresh();
+  }));
 }
 function save() {
   if (!prefs || !account) return;
@@ -143,7 +144,8 @@ const statusMessage = {
   403: 'SPC TRADER OR ADMIN ACCESS REQUIRED',
   404: 'OPEN THE LIVE ECO WORKSPACE',
   409: 'OPEN THE LIVE ECO WORKSPACE',
-  428: 'REFRESH THE ECO TAB',
+  423: 'WAKE THE EXISTING ECO TAB',
+  428: 'REFRESH THE EXISTING ECO TAB',
 };
 async function feed(query = {}) {
   const response = await call({ action: 'feed', query });
@@ -170,8 +172,6 @@ async function snapshot(oldToken, retry = true) {
     data = await feed(initial);
   }
   if (data.token === oldToken && data.account === account) {
-    main.hidden = false;
-    $('connection').hidden = true;
     return;
   }
   let next = data.items;
@@ -195,7 +195,7 @@ async function snapshot(oldToken, retry = true) {
         if (changed.account !== data.account) reset('CONNECTING TO ECO');
         // Never publish a partial snapshot. After one retry defer to the next poll.
         if (retry) return snapshot('', false);
-        return;
+        throw Error('SYNCING CHANGES');
       }
       changed.items.forEach((row) => cached.set(row.id, row));
     }
@@ -230,8 +230,6 @@ async function snapshot(oldToken, retry = true) {
   });
   token = data.token;
   for (const [id, k] of selected) if (find(id)?.key !== k || removed.has(id) || !open(find(id))) selected.delete(id);
-  $('connection').hidden = true;
-  main.hidden = false;
   renderFeed();
 }
 function connectionWarning(level) {
@@ -239,22 +237,82 @@ function connectionWarning(level) {
   $('connection').dataset.warning = level;
   window.parent.postMessage({ type: 'eco-spc-warning', level }, 'https://web.whatsapp.com');
 }
+let lastSync, generation = 0, failures = 0, nextCheck = 0;
+function status(level, label) {
+  $('sync').dataset.state = level;
+  if ($('state').textContent !== label) $('state').textContent = label;
+  $('checked').textContent = lastSync
+    ? 'SYNC ' + lastSync.toLocaleTimeString('en-GB', {hour12:false})
+    : 'CHECK NOW';
+}
+function cover(message) {
+  main.hidden = true;
+  queue.splice(1);
+  $('connection').textContent = message;
+  $('connection').hidden = false;
+}
 function refresh() {
-  if (!loading)
-    loading = snapshot(token)
-      .then(() => connectionWarning(''))
-      .catch((e) => {
-        reset(e.message || 'ENQUIRIES UNAVAILABLE');
-        if (e.required) {
-          connectionWarning('update');
-          void notify('version', null, e.required);
-        } else connectionWarning(Object.values(statusMessage).includes(e.message) ? '' : 'offline');
-      })
-      .finally(() => {
-        loading = undefined;
-      });
+  if (loading) return loading;
+  const attempt = generation;
+  if (!navigator.onLine) {
+    cover('OFFLINE · WAITING FOR NETWORK');
+    status('offline', 'OFFLINE');
+    connectionWarning('offline');
+    return;
+  }
+  if (main.hidden) status('checking', failures ? 'RETRYING' : 'CONNECTING');
+  const slow = setTimeout(() => {
+    if (attempt !== generation || main.hidden) return;
+    status('checking', 'SYNC DELAY');
+    cover('WAITING FOR ECO');
+    connectionWarning('offline');
+  }, 6000);
+  loading = snapshot(token)
+    .then(() => {
+      if (attempt !== generation) return;
+      lastSync = new Date();
+      failures = nextCheck = 0;
+      status('online', 'ECO ONLINE');
+      connectionWarning('');
+      main.hidden = !active || document.hidden;
+      $('connection').hidden = !main.hidden;
+    })
+    .catch((e) => {
+      if (attempt !== generation) return;
+      if (e.required || Object.values(statusMessage).includes(e.message)) {
+        lastSync = undefined;
+        reset(e.message);
+        status('offline', e.required ? 'UPDATE' : 'CHECK ECO');
+        connectionWarning(e.required ? 'update' : '');
+        if (e.required) void notify('version', null, e.required);
+      } else {
+        // Hide stale data and cancel queued actions. Keep the local editor and
+        // selections until a complete, same-account snapshot can be verified.
+        cover('RECONNECTING TO ECO');
+        status('offline', 'RETRYING');
+        connectionWarning('offline');
+      }
+      failures++;
+      nextCheck = Date.now() + Math.min(15000, 1000 * 2 ** Math.min(failures - 1, 4));
+    })
+    .finally(() => {
+      clearTimeout(slow);
+      loading = undefined;
+      if (attempt !== generation && active && !document.hidden) void refresh();
+    });
   return loading;
 }
+function recheck() {
+  generation++;
+  nextCheck = 0;
+  cover('CHECKING ECO');
+  status('checking', 'CHECKING');
+  if (active && !document.hidden) void refresh();
+}
+$('sync').onclick = () => { if (!loading) void refresh(); };
+window.addEventListener('online', recheck);
+window.addEventListener('offline', recheck);
+window.addEventListener('pageshow', e => { if (e.persisted) recheck(); });
 async function notify(kind, item, required) {
   const id =
     kind === 'version' ? 'version:' + required.replaceAll('.', '-') : [kind, account, item.id, ''].join(':');
@@ -353,7 +411,7 @@ async function perform({ owner, kind, rows, chat, message }) {
     if (!current) throw Error('OPEN A WHATSAPP CHAT');
   }
   await write;
-  if (owner !== account || !active || document.hidden) return;
+  if (owner !== account || !active || document.hidden || main.hidden) return;
   if (chat && !prefs.chats.some(c => c.id === chat.id && c.name === chat.name && c.kind === chat.kind))
     throw Error('CHECK THE WHATSAPP CHAT');
   if (rows.some(row => removed.has(row.id) || find(row.id)?.key !== row.key))
@@ -820,22 +878,18 @@ document.addEventListener('pointerdown', (e) => {
 window.addEventListener('message', (e) => {
   if (e.origin !== 'https://web.whatsapp.com' || e.source !== parent || e.data?.type !== 'eco-spc-visibility')
     return;
-  active = e.data.expanded === true;
-  if (!active) queue.splice(1);
-  main.hidden = true;
-  if (active) void refresh();
+  const expanded = e.data.expanded === true;
+  if (active === expanded) return;
+  active = expanded;
+  recheck();
 });
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) queue.splice(1);
-  main.hidden = true;
-  if (!document.hidden && active) void refresh();
-});
+document.addEventListener('visibilitychange', recheck);
 setInterval(() => {
-  if (active && !document.hidden) void refresh();
+  if (active && !document.hidden && Date.now() >= nextCheck) void refresh();
 }, 2000);
 setInterval(() => {
-  if (!active && !document.hidden) void refresh();
-}, 300_000);
+  if ((!active || document.hidden) && Date.now() >= nextCheck) void refresh();
+}, 30000);
 setInterval(() => {
   void unread();
 }, 4000);

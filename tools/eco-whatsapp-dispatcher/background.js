@@ -204,13 +204,20 @@ async function report(token, receipt) {
   return { sent: false };
 }
 
-async function processQueue(tabId, documentId, reportOnly) {
+async function processQueue(tabId, documentId, reportOnly, blocked) {
   clearTimeout(pollTimer);
   const { token, paused } = await credential();
   if (!token || paused) return;
   const { receipt, lastIssue: previousIssue } = await session.get(['receipt', 'lastIssue']);
   if (receipt) return report(token, receipt);
-  if (reportOnly) return;
+  if (reportOnly) {
+    if (!blocked) return;
+    await checkTab(tabId);
+    await request('blocked', token, undefined, 6000);
+    setWarning(true);
+    await session.set({ lastPoll: 0, connectionIssue: 'Check WhatsApp Web. Screen blocked.' });
+    return { reported: true };
+  }
 
   await checkTab(tabId);
   const claim = await request('claim', token);
@@ -369,7 +376,7 @@ chrome.runtime.onMessage.addListener((input, sender, respond) => {
     const reportOnly = input.type === 'report-only';
     let delay = 5500;
     try {
-      const result = await processQueue(id, sender.documentId, reportOnly);
+      const result = await processQueue(id, sender.documentId, reportOnly, input.blocked === true);
       if (reportOnly || result?.idle || result?.sent) delay = 2500;
       return result;
     } catch (error) {

@@ -25,7 +25,7 @@ function deliveryStore(config: AuthConfig) {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: (url, init) => fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(6000) }) },
   });
-  return async (name: string, params: Record<string, string>) => {
+  return async (name: string, params: Record<string, string | boolean | null>) => {
     const { data, error } = await client.rpc(name, params);
     if (error) throw Error('Delivery unavailable');
     return data;
@@ -58,12 +58,13 @@ async function command(req: Input) {
     return { action: 'monitor', availability: input.home && input.session ? 'healthy'
       : input.home || input.session ? 'degraded' : 'unavailable', status: input.status } as const;
   }
+  if (input.action === 'claim-health' && fields === 'action') return { action: 'claim-health' } as const;
   if (input.action === 'claim' && fields === 'action') return { action: 'claim' } as const;
   const combined = fields === 'action,claim,id,outcome,whatsapp' && typeof input.whatsapp === 'string' &&
     ['accepted','failed','unconfirmed'].includes(input.whatsapp);
-  if (input.action !== 'finish' || (!combined && fields !== 'action,claim,id,outcome') || typeof input.outcome !== 'string' ||
+  if ((input.action !== 'finish' && input.action !== 'finish-health') || (!combined && fields !== 'action,claim,id,outcome') || typeof input.outcome !== 'string' ||
       !['accepted', 'failed', 'retry', 'unconfirmed'].includes(input.outcome)) throw Error();
-  return { action: 'finish', id: uuid(input.id), claim: uuid(input.claim), outcome: input.outcome, whatsapp: combined ? String(input.whatsapp) : null } as const;
+  return { action: 'finish', health: input.action === 'finish-health', id: uuid(input.id), claim: uuid(input.claim), outcome: input.outcome, whatsapp: combined ? String(input.whatsapp) : null } as const;
 }
 
 export async function serveFeedbackDelivery(req: Input, res: ServerResponse, env = process.env,
@@ -94,7 +95,20 @@ export async function serveFeedbackDelivery(req: Input, res: ServerResponse, env
     }
     const supportsProfile = req.headers['x-eco-notice-version'] === '2';
     const dispatch = req.headers['x-eco-dispatch-alerts'] === '1';
-    if (input.action === 'claim') {
+    const health = dispatch && req.headers['x-eco-dispatch-whatsapp'] === '1' && req.headers['x-eco-dispatcher-health'] === '1';
+    if (input.action === 'claim-health' || input.action === 'claim') {
+      const screenOnly = input.action === 'claim-health';
+      if (screenOnly && !health) return reply(400);
+      if (health) {
+        try {
+          const incident = await rpc('eco_claim_dispatch_health', { p_screen_only: screenOnly });
+          if (incident || screenOnly) return reply(200, { job: incident });
+        } catch {
+          if (screenOnly) return reply(503);
+          // Failures in this monitor must not starve the existing notice queues.
+          console.warn('Dispatcher health check unavailable');
+        }
+      }
       const alert = dispatch && await rpc('eco_claim_dispatch_mail', {});
       if (alert) {
         const { phone, ...notice } = alert as Record<string, unknown>;
@@ -104,6 +118,10 @@ export async function serveFeedbackDelivery(req: Input, res: ServerResponse, env
       return reply(200, { job: job ?? await rpc('eco_claim_feedback_mail', {}) });
     }
     const receipt = { p_id: input.id, p_claim: input.claim, p_outcome: input.outcome };
+    if (input.health) {
+      if (!health) return reply(400);
+      return reply(await rpc('eco_finish_dispatch_health', { ...receipt, p_whatsapp: input.whatsapp }) === true ? 200 : 409);
+    }
     if (input.whatsapp) {
       if (!dispatch || req.headers['x-eco-dispatch-whatsapp'] !== '1') return reply(400);
       return reply(await rpc('eco_finish_dispatch_alert', { ...receipt, p_whatsapp: input.whatsapp }) === true ? 200 : 409);

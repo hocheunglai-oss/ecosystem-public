@@ -15,6 +15,7 @@
   function setBoard(expanded) {
     if (!dock?.isConnected) {
       if (!document.getElementById('pane-side')) return;
+      toggle?.remove();
       dock = document.createElement('iframe');
       dock.id = 'eco-spc-dock';
       dock.title = 'ECO SPC Speed Board';
@@ -35,9 +36,24 @@
   function ready() {
     if (!document.getElementById('pane-side')) return;
     observer.disconnect();
-    setBoard(true);
+    setBoard(!dock?.hidden);
+    // WhatsApp can rebuild its shell. Restore a removed panel without
+    // opening another ECO tab, expanding a collapsed board or replaying actions.
+    observer.observe(document.body, { childList: true });
   }
-  const observer = new MutationObserver(ready);
+  const observer = new MutationObserver(() => {
+    if (dock?.isConnected && toggle?.isConnected) return;
+    if (!chrome.runtime?.id) return observer.disconnect();
+    if (dock?.isConnected) {
+      document.body.append(toggle);
+      return;
+    }
+    if (!document.getElementById('pane-side')) {
+      observer.observe(document.body, { childList: true, subtree: true });
+      return;
+    }
+    ready();
+  });
   observer.observe(document.body, { subtree: true, childList: true });
   ready();
   window.addEventListener('message', (event) => {

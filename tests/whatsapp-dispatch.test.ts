@@ -150,3 +150,32 @@ test('only a paired dispatcher can request its own disconnect without extra fiel
   }
   assert.equal(account.calls.length, 0);
 });
+
+test('screen reports require the paired credential and cannot include content or claim work', async () => {
+  const calls: unknown[] = [];
+  const run = async (args:unknown) => { calls.push(args); return {accepted:true}; };
+  const headers = { authorization:'Bearer '+code };
+  assert.equal((await handleWhatsAppDispatch(post({action:'blocked'}),config,gateway(),run)).status,401);
+  assert.equal((await handleWhatsAppDispatch(post({action:'blocked',phone:'other'},headers),config,gateway(),run)).status,400);
+  assert.equal((await handleWhatsAppDispatch(post({action:'blocked'},headers),config,gateway(),run)).status,200);
+  assert.deepEqual(calls,[{p_action:'blocked',p_token_hash:createHash('sha256').update(code).digest('hex')}]);
+});
+
+test('a production wake sends only a scoped identity to the fixed worker', async () => {
+  const { wakeDispatchWorker } = await import('../server/whatsapp-dispatch/node.ts');
+  const { ecoConnections: p } = await import('../config/ecoConnections.ts');
+  const env={VERCEL_ENV:'production',VERCEL_PROJECT_ID:p.vercel.projectId,VERCEL_ORG_ID:p.vercel.teamId,ECO_ORIGIN:p.productionOrigin};
+  const token = async (options?:{audience?:string}) => {assert.equal(options?.audience,p.feedbackDelivery.wakeUrl);return 'synthetic';};
+  let attempts=0;
+  const send:typeof fetch=async(url,init)=>{
+    assert.equal(url,p.feedbackDelivery.wakeUrl);
+    assert.equal(init?.redirect,'error');
+    assert.equal(init?.body,undefined);
+    assert.equal(new Headers(init?.headers).get('authorization'),'Bearer synthetic');
+    attempts++;
+    return new Response(null,{status:204});
+  };
+  await wakeDispatchWorker({...env,VERCEL_ENV:'preview'}, token, send);
+  await wakeDispatchWorker(env,token,send);
+  assert.equal(attempts,1);
+});

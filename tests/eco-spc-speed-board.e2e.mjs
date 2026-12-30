@@ -171,8 +171,53 @@ for (const [width, colorScheme] of [
     const row = (n) => board.locator('[data-id="' + records[n - 1].id + '"]');
     const feed = board.getByRole('list', { name: 'Singapore enquiries' });
     await expect(board.locator('#connection')).toContainText('SIGN IN TO ECO');
+    if (width === 1440 && colorScheme === 'light') {
+      const count = browser.pages().length;
+      await board.getByRole('button', { name:'GO TO ECO' }).click();
+      await expect.poll(() => eco.evaluate(() => document.visibilityState)).toBe('visible');
+      assert.equal(browser.pages().length, count);
+      await wa.bringToFront();
+    }
     role = 200;
     await expect(feed).toContainText('TEST FIRST');
+    await expect(board.locator('#state')).toHaveText('ECO ONLINE');
+    await expect(board.locator('#checked')).toHaveText(/^SYNC [0-9:]{8}$/);
+    await expect(board.locator('#state')).toHaveCSS('font-size', '14px');
+    assert.ok(await board.locator('#sync').evaluate(el =>
+      el.clientWidth >= el.scrollWidth && el.offsetHeight >= (matchMedia('(max-width: 760px), (pointer: coarse)').matches ? 44 : 36)));
+    assert.ok(await board.locator('header').evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (width === 1440 && colorScheme === 'light') {
+      // A more recently used non-live tab must not hide the working session.
+      const stale = await browser.newPage();
+      await stale.goto('https://eco.fcuno.com/');
+      await stale.evaluate(() => { document.documentElement.dataset.ecoDataMode = 'test'; });
+      await wa.bringToFront();
+      const count = reads.delta;
+      await board.locator('#sync').click();
+      await expect.poll(() => reads.delta).toBeGreaterThan(count);
+      await expect(feed).toBeVisible();
+      await stale.close();
+      const tabsBefore = browser.pages().length;
+      await wa.evaluate(() => document.getElementById('eco-spc-dock').remove());
+      await expect(feed).toBeVisible();
+      await expect(wa.locator('#eco-spc-dock')).toHaveCount(1);
+      await expect(wa.locator('#eco-spc-open')).toHaveCount(1);
+      assert.equal(browser.pages().length, tabsBefore);
+      role = 503;
+      await board.locator('#sync').click();
+      await expect(board.locator('#connection')).toContainText('RECONNECTING');
+      await expect(feed).toBeHidden();
+      await expect(board.locator('#state')).toHaveText('RETRYING');
+      role = 200;
+      await expect(board.locator('#state')).toHaveText('ECO ONLINE');
+      await expect(feed).toBeVisible();
+      await browser.setOffline(true);
+      await expect(board.locator('#state')).toHaveText('OFFLINE');
+      await expect(feed).toBeHidden();
+      await browser.setOffline(false);
+      await expect(feed).toBeVisible();
+      await expect(board.locator('#state')).toHaveText('ECO ONLINE');
+    }
     await expect(row(1)).toContainText('DUP-EXACT');
     await expect(row(2)).toContainText('DUP-PARTIAL');
     await expect(row(5)).toHaveCount(0);

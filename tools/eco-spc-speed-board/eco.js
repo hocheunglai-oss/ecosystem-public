@@ -25,10 +25,14 @@
     if (
       sender.id !== chrome.runtime.id ||
       sender.tab ||
-      (sender.url && sender.url !== worker) ||
-      input?.action !== 'board-read'
+      (sender.url && sender.url !== worker)
     )
       return;
+    if (input?.action === 'board-presence') {
+      respond({ status: live() ? 200 : 409 });
+      return;
+    }
+    if (input?.action !== 'board-read') return;
     read(input.query)
       .then(respond)
       .catch(() => respond({ status: 503 }));

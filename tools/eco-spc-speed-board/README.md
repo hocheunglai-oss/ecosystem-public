@@ -6,6 +6,10 @@ SPC Traders can open **Speed Board for Chrome** under **Settings → Personal De
 
 Developers can package with `node scripts/package-spc-speed-board.mjs <new-folder>`. Keep WhatsApp Web and a signed-in LIVE ECO tab in the trader’s Chrome profile. Refresh both tabs after reloading an unpacked extension. ECO checks the real administrator or SPC trader permission on every read. TEST cannot use the board.
 
+## Connection
+
+ECO ONLINE shows the last complete sync time. Select the status to check again. Version 1.4.6 looks for a responsive live ECO workspace across existing tabs. GO TO ECO returns to an existing tab. Refresh that tab once after an extension update if prompted. The board checks every two seconds while open and every 30 seconds in the background when Chrome allows it. It checks again when the network returns or you reopen the board. Unverified records stay hidden during recovery.
+
 ## Moving to the Chrome Web Store
 
 Install from Settings once in the Chrome profile that runs WhatsApp Web. Chrome then manages updates. If an update is waiting, finish any sends and restart Chrome. Settings shows the running version starting with 1.4.0. Refresh ECO after installing or reloading the extension. Earlier builds cannot report their version.

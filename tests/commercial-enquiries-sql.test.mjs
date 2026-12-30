@@ -1039,6 +1039,68 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal(await query('select count(*) from eco_private.commercial_enquiries'),'1');
     assert.equal(await query('select count(*) from eco_private.whatsapp_deliveries'),'1');
   });
+  await t.test('screen and offline alarms coalesce per outage, renewals never use WhatsApp',async()=>{
+    await seed();
+    const key='1'.repeat(64);
+    await query(`update eco_private.users set is_spc_trader=true,phone='+12025550100' where id=${lit(users[0])};
+      insert into eco_private.owner_capabilities(owner_id) values(${lit(users[0])});
+      insert into eco_private.whatsapp_routes(centre,owner_id,group_name,may_connect,enabled_at)
+        values('singapore',${lit(users[0])},'Synthetic operator',true,now())`);
+    await as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(key)})`);
+    const rpc=sql=>query('set role service_role;select public.'+sql);
+    const block=()=>rpc(`eco_dispatch_blocked(${lit(key)})`);
+    const op=action=>rpc(`eco_whatsapp_dispatch(${lit(key)},${lit(action)})`);
+    const claim=(screen=false)=>rpc(`eco_claim_dispatch_health(${screen})`);
+    const finish=(r,outcome,wa=null)=>rpc(`eco_finish_dispatch_health(${lit(r.id)},${lit(r.claim)},${lit(outcome)},${wa?lit(wa):'null'})`);
+    await assert.rejects(as(0,'select public.eco_claim_dispatch_health(false)'),/permission denied/);
+    await assert.rejects(rpc("eco_dispatch_blocked('unpaired')"),/not connected/);
+    await op('heartbeat');
+    assert.equal(await claim(),'');
+    assert.equal(await query('select eco_private.dispatch_outage()'),'ready');
+    assert.equal(await block(),'t');
+    assert.equal(await query('select eco_private.dispatch_outage()'),'offline');
+    assert.equal(await block(),'f');
+    const screen=JSON.parse(await claim(true));
+    assert.equal(screen.reason,'screen');
+    assert.equal(screen.recipient,'commercial-fixture-0@example.test');
+    assert.equal(screen.phone,'+12025550100');
+    assert.equal(await claim(),'');
+    assert.equal(await finish(screen,'accepted'),'f');
+    assert.equal(await finish(screen,'retry','unconfirmed'),'t');
+    assert.equal(await finish(screen,'accepted','accepted'),'f');
+    await query("update eco_private.dispatch_health_notices set mail_after=now()");
+    const retry=JSON.parse(await claim());
+    assert.equal(retry.phone,undefined);
+    assert.equal(await finish(retry,'accepted'),'t');
+    assert.equal(await block(),'f');
+    await op('claim');
+    assert.equal(await query('select eco_private.dispatch_outage()'),'ready');
+    assert.equal(await block(),'t');
+    await op('claim');
+    assert.equal(await claim(),'');
+    await op('pause');
+    await query("update eco_private.whatsapp_dispatchers set last_seen_at=now()-interval '2 minutes'");
+    assert.equal(await block(),'f');
+    assert.equal(await claim(),'');
+    await op('heartbeat');
+    await query("update eco_private.whatsapp_dispatchers set last_seen_at=now()-interval '2 minutes'");
+    assert.equal(await claim(true),'');
+    const offline=JSON.parse(await claim());
+    assert.equal(offline.reason,'offline');
+    assert.equal(await finish(offline,'accepted','accepted'),'t');
+    assert.equal(await block(),'f');
+    assert.equal(await claim(),'');
+    await op('claim');
+    for(const [days,reason] of [[77,'renew14'],[89,'renew1']]){
+      await query(`update eco_private.whatsapp_dispatchers set issued_at=now()-interval '${days} days'`);
+      const notice=JSON.parse(await claim());
+      assert.equal(notice.reason,reason);
+      assert.equal(notice.phone,undefined);
+      assert.equal(await finish(notice,'accepted'),'t');
+      assert.equal(await claim(),'');
+    }
+    assert.equal(await query('select count(*) from eco_private.whatsapp_deliveries'),'0');
+  });
   await t.test('disconnect revokes only an idle device, preserves routes and allows a fresh pairing',async()=>{
     await seed();
     const key='4'.repeat(64), next='5'.repeat(64);

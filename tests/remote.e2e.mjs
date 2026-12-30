@@ -36,6 +36,7 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
      const req=route.request(),path=new URL(req.url()).pathname;
      const respond=json=>route.fulfill({json});
      if (path==='/api/access/session') return signedOut?route.fulfill({status:401,json:{}}):respond({user:session(user)});
+     if (path==='/api/enquiries/inbox') return respond({items:[],nextCursor:null,unreadCount:0,remoteInvitationId:session(user).remoteInvitation?.id});
      if (path==='/api/access/users') return respond({users:[member,admin,{...member,isActive:false,displayName:'Disabled'}],offices:[]});
      if (path.startsWith('/api/location-knowledge/')) return route.fallback();
      if (path==='/api/profile-tabs/list') {
@@ -108,23 +109,33 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
     await remote.hover();
     assert.deepEqual(await remote.evaluate(appearance),expected);
    }
-   if (width===1440 && theme==='light') {
+   // Let the recipient discover the request without forcing a session refresh or a tab switch.
+   const request = async () => {
     await button(a,'Remote').click();
+    await expect(a.locator('.remote-users button')).toHaveCount(1);
+    await snapshot(a,'list');
+    const start=Date.now();
     await a.locator('.remote-users button').click();
     await expect(a.getByText(/Waiting for approval/i)).toBeVisible();
-    await invalidateFixtureAuthority(u,{user:session(member)});
+    await expect(button(u,'Approve')).toBeVisible({timeout:10_000});
+    console.log(label,'prompt in',Date.now()-start,'ms');
+    await expect(u.locator('.remote-prompt p')).toHaveText(admin.displayName+' requests remote control.');
+    await expect(button(u,'Decline')).toBeVisible();
+    await expect(a.locator('iframe')).toHaveCount(0);
+   };
+   if (width===1440 && theme==='light') {
+    await request();
     await button(u,'Decline').click();
     await expect(a.getByText('Request closed')).toBeVisible();
     await expect(a.locator('iframe')).toHaveCount(0);
     await button(a,'Close dialog').click();
    }
-   await button(a,'Remote').click();
-   await expect(a.locator('.remote-users button')).toHaveCount(1);
-   await snapshot(a,'list');
-   await a.locator('.remote-users button').click();
-   await expect(a.getByText(/Waiting for approval/i)).toBeVisible();
-   await invalidateFixtureAuthority(u,{user:session(member)});
-   await expect(button(u,'Approve')).toBeVisible();
+   if (width===390 && theme==='dark') {
+    await request();
+    await button(a,'Cancel').click();
+    await expect(button(u,'Approve')).toHaveCount(0,{timeout:10_000});
+   }
+   await request();
    await snapshot(u,'approve');
    await button(u,'Approve').click();
    await expect(button(u,'Disconnect')).toBeVisible();
@@ -152,7 +163,8 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
       await button(view,'Location settings').click();
       await expect(menu).toHaveCount(0);
       if (width===320) {
-        await mirror.evaluate(e=>e.dispatchEvent(new WheelEvent('wheel',{deltaY:200,bubbles:true,cancelable:true})));
+        // A new screen replaces the dialog. Resolve the target when dispatching the wheel event.
+        await mirror.dispatchEvent('wheel',{deltaY:200,bubbles:true,cancelable:true});
         await expect.poll(()=>local.evaluate(e=>e.scrollTop)).toBeGreaterThan(0);
         await expect.poll(()=>mirror.evaluate(e=>e.scrollTop)).toBe(await local.evaluate(e=>e.scrollTop));
       }

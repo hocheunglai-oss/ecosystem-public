@@ -24,6 +24,7 @@ export const ecoConnections = Object.freeze({
   // FCUNO's production worker collects feedback and profile notices and reports its watchdog checks.
   feedbackDelivery: Object.freeze({
     path: '/api/admin/feedback/delivery',
+    wakeUrl: 'https://fcuno.com/api/cron/eco-feedback-notices',
     teamSlug: 'hocheunglai-6535s-projects',
     projectName: 'bunker-map-c2ks',
     projectId: 'prj_8OifIFDF7Gcpd2i4VSRJOHjL3A9Q',

@@ -4,6 +4,7 @@
   const navigationIdleMs = 5000;
   let timer, busy = false, dispatching = false;
   let editing = false, pressed = false;
+  let obstructedSince, lastReport = -Infinity;
   let observed, unchangedSince, offered, lastActivity = -Infinity, lastEdit = -Infinity;
 
   function activity(event) {
@@ -27,6 +28,12 @@
   function inspect() {
     const current = page.screen();
     const now = performance.now();
+    if (current) {
+      obstructedSince = undefined;
+      lastReport = -Infinity;
+    } else {
+      obstructedSince ??= now;
+    }
     if (!page.sameScreen(observed, current)) {
       observed = current;
       unchangedSince = now;
@@ -48,7 +55,13 @@
         offered = inspect();
         // A pending receipt can be reported even when a screen blocks new work.
         const reportOnly = !offered;
-        const result = await chrome.runtime.sendMessage({ type: reportOnly ? 'report-only' : 'poll' });
+        // Allow initial loading and short transitions. Normal operator activity,
+        // a known menu or a stale search are not an unexpected screen.
+        const now = performance.now();
+        const blocked = obstructedSince !== undefined && now >= idleMs && now - obstructedSince >= 4000 &&
+          now - lastActivity >= navigationIdleMs && now - lastReport >= 60000;
+        const result = await chrome.runtime.sendMessage({ type: reportOnly ? 'report-only' : 'poll', ...(blocked ? { blocked } : {}) });
+        if (blocked && result?.reported) lastReport = now;
         // A blocked screen is rechecked locally without claiming any work.
         if (result?.ok && result.sent) delay = 0;
         else if (result?.ok && (result.idle || reportOnly)) delay = 2000;

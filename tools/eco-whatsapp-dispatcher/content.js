@@ -103,7 +103,7 @@
           result = edit(() => page[step](...args));
           break;
         case 'openGroup': case 'groupOpen': case 'matchingDraft':
-        case 'focusEmptyComposer': case 'acknowledged':
+        case 'focusEmptyComposer': case 'acknowledged': case 'checkReceipt':
           result = page[step](...args);
           break;
         case 'submission':

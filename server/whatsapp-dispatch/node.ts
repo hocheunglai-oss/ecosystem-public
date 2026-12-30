@@ -41,10 +41,10 @@ export async function serveWhatsAppDispatch(req: IncomingMessage & { body?: unkn
           : await client.rpc('eco_whatsapp_dispatch', args);
       if (error?.code === '28000') throw new ApiError(401, 'Connect the ECO dispatcher.');
       if (error) throw new ApiError(503, 'Dispatcher unavailable. Try again.');
-      if (blocked) {
-        if (data === true) waitUntil(wakeDispatchWorker(env).catch(() => console.warn('Dispatcher notice awaiting scheduled collection')));
-        return { accepted: true };
+      if (blocked ? data === true : data?.wake === true) {
+        waitUntil(wakeDispatchWorker(env).catch(() => console.warn('Dispatcher notice awaiting scheduled collection')));
       }
+      if (blocked) return { accepted: true };
       return data;
     });
     res.statusCode = response.status;

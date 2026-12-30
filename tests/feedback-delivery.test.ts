@@ -46,6 +46,7 @@ function fixture() {
     const res = { setHeader() {}, end(value: string) { output = value; } } as unknown as ServerResponse;
     await serveFeedbackDelivery(req, res, settings, () => async (name, params) => {
       calls.push([name, params]);
+      if (name === 'eco_claim_dispatch_issue') return { ...job, kind: 'dispatcher', reason: 'receipt' };
       if (name === 'eco_claim_dispatch_mail') return {...job,kind:'dispatch'};
       if (name === 'eco_claim_feedback_mail') return job;
       if (name === 'eco_claim_profile_mail') return {...job,kind:'profile'};
@@ -129,4 +130,13 @@ test('only a health-capable worker can claim a screen incident without touching 
     ['eco_finish_dispatch_health',{p_id:job.id,p_claim:job.claim,p_outcome:'accepted',p_whatsapp:'unconfirmed'}]]);
   assert.equal((await post({action:'claim'}, {}, headers)).result.job.kind,'dispatch');
   assert.deepEqual(calls.slice(2),[['eco_claim_dispatch_health',{p_screen_only:false}],['eco_claim_dispatch_mail',{}]]);
+});
+
+test('only a worker that understands receipt alerts can claim them on a wake or scheduled poll', async () => {
+  const { post, calls } = fixture();
+  const headers = { 'x-eco-dispatch-alerts':'1', 'x-eco-dispatch-whatsapp':'1', 'x-eco-dispatcher-health':'1', 'x-eco-delivery-issues':'1' };
+  for (const action of ['claim-health','claim']) {
+    assert.equal((await post({action}, {}, headers)).result.job.reason, 'receipt');
+    assert.deepEqual(calls.splice(0), [['eco_claim_dispatch_health',{p_screen_only:action==='claim-health'}], ['eco_claim_dispatch_issue',{}]]);
+  }
 });

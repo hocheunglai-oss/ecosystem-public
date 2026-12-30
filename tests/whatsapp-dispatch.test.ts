@@ -252,3 +252,18 @@ test('an interrupted rotation resumes with the saved proposal before any new cla
   assert.equal(local.nextToken, null);
   assert.deepEqual(calls, ['claim', 'renew', 'renew', 'claim']);
 });
+
+test('watch and duplicate require an exact authenticated job and accept no destination or message', async () => {
+  for (const action of ['watch','duplicate']) {
+    const input = { action, id:job.id, claimToken:job.claimToken };
+    const headers = { authorization:'Bearer '+code };
+    const calls:unknown[] = [];
+    const run = async (args:unknown) => { calls.push(args); return {accepted:true}; };
+    assert.equal((await handleWhatsAppDispatch(post(input),config,gateway(),run)).status,401);
+    for (const extra of [{claimToken:undefined},{groupName:job.groupName},{message:'duplicate'}]) {
+      assert.equal((await handleWhatsAppDispatch(post({...input,...extra},headers),config,gateway(),run)).status,400);
+    }
+    assert.equal((await handleWhatsAppDispatch(post(input,headers),config,gateway(),run)).status,200);
+    assert.deepEqual(calls,[{p_action:action,p_token_hash:createHash('sha256').update(code).digest('hex'),p_enquiry:job.id,p_claim:job.claimToken}]);
+  }
+});

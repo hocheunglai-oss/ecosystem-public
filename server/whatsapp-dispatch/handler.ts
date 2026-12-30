@@ -85,7 +85,7 @@ export async function handleWhatsAppDispatch(request: Request, config: AuthConfi
       if (typeof result?.renewed !== 'boolean') throw new ApiError(503, 'Dispatcher unavailable. Try again.');
       return respond({ renewed: result.renewed });
     }
-    const jobAction = ['reserve','sent','review','failed-before-send'].includes(action);
+    const jobAction = ['reserve','sent','review','failed-before-send','duplicate','watch'].includes(action);
     if (jobAction ? Object.keys(input).length !== 3 || typeof input.id !== 'string' || !uuid.test(input.id)
       || typeof input.claimToken !== 'string' || !uuid.test(input.claimToken)
       : !['heartbeat','claim','pause','disconnect','blocked'].includes(action) || Object.keys(input).length !== 1) throw new ApiError(400, 'Invalid dispatcher request.');

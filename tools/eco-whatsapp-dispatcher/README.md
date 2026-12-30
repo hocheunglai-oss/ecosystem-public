@@ -2,7 +2,7 @@
 
 Load this unpacked extension in the designated Chrome profile and keep its English WhatsApp Web session open. Use the **CONNECT DISPATCHER** action in **SETTINGS → PERSONAL DETAILS → SPEED BOARD FOR CHROME** on the live ECO site. Copy the connection code into the extension popup. The first successful connection enables the assigned pilot group for future Singapore confirmations. Your assigned group is shown in Personal Details. The code is a private 90-day dispatcher credential. It can be replaced using the same ECO action. Pause dispatch from the extension popup.
 
-The ECO device reads its own purchasing-centre queue. It has no access to legacy SPC accounts or queues. It verifies a unique group, the exact group composer and the staged message before requesting a one-use server reservation. It sends one click and checks WhatsApp's outgoing acknowledgement. Drafts and uncertain sends require review. Delivery records distinguish a WhatsApp acknowledgement from group members reading the message.
+The ECO device reads its own purchasing-centre queue. It has no access to legacy SPC accounts or queues. It verifies a unique group, the exact group composer and the staged message before requesting a one-use server reservation. It sends one click and checks WhatsApp's outgoing acknowledgement. Existing drafts stay untouched. A missing tick triggers a check of the original message. Delivery records distinguish a WhatsApp acknowledgement from group members reading the message.
 
 Version 1.0.2 compares complete outgoing messages so removing a grade cannot match part of an older amendment. It reports failure before staging separately. ECO retries that outcome once after five seconds before recording FAILED TO SEND. The owner can then retry individually or review failed batch items together against the unchanged route. If a send is uncertain, check the group before using RESEND. Reload the installed extension and its WhatsApp Web tab after updating.
 
@@ -18,7 +18,7 @@ Version 1.2.1 reports Pause to ECO immediately. A lost connection is detected af
 
 Version 1.2.2 checks a healthy idle queue every two seconds and backs off to five seconds on failure. A rejected connection code stops polling. Only one dispatcher can be paired for Singapore. To move it, choose **REPLACE DISPATCHER** in ECO and confirm **REPLACE CODE**. Copy the new code into the intended Chrome profile only. To resume the current dispatcher, use **RESUME** there.
 
-Update the same folder while the queue is idle. Reload **ECO WhatsApp Dispatcher** in Chrome Extensions, then refresh the WhatsApp Web tab. Check version **1.4.5** and **ONLINE** in the existing profile. Keep the connection code private.
+Update the same folder while the queue is idle. Reload **ECO WhatsApp Dispatcher** in Chrome Extensions, then refresh the WhatsApp Web tab. Check version **1.5.0** and **ONLINE** in the existing profile. Keep the connection code private.
 
 Version 1.3.0 uses the isolated WhatsApp Web content script to search, check the selected group and click Send once. Chrome's debugger permission is no longer needed. A worker reminder backs up the normal two-second poll. A fresh result from an active job keeps the queue online even after a slow search. The only automatic delivery retry remains a confirmed failure before staging.
 
@@ -35,6 +35,10 @@ Version 1.4.3 expands **Read more** once on a new outgoing batch when its previe
 Version 1.4.4 reports a screen it cannot use after four seconds of obstruction, allowing 15 seconds on startup. It leaves unknown dialogs alone. The notice worker contacts the configured ECO owner by email and WhatsApp. Its independent minute check also looks for 45 seconds of silence, excluding paused or busy devices. A healthy check re-arms alerts. Version 1.4.5 automatically replaces the private code on a healthy, idle Singapore connection after 60 days. The previous code stops working immediately. An interrupted update resumes with the same replacement. If the connection cannot renew, email reminders go out 14 days and one day before expiry. Expired, replaced or revoked codes require a fresh connection. WhatsApp controls its own linked-device session.
 
 Version 1.4.6 recognises the WhatsApp tip about viewing recent calls with up to 32 people. It focuses the verified search field directly and leaves the tip alone. A covered group row or Send button still stops delivery.
+
+Version 1.5.0 sends once and checks the original outgoing message. A late tick updates ECO, even after a restart when the original row ID and complete text can still be verified. The extension stores a receipt identifier and a digest in protected local storage. It never saves the message text. If the write to ECO fails, only the receipt is retried.
+
+A missing group or a verified empty composer after a failed paste or unavailable Send button gets one shared retry after five seconds, before reservation only. Duplicate group names stop dispatch immediately. ECO queues an owner alert for a duplicate name or a receipt still missing after 60 seconds. The independent minute worker covers interrupted connections. Existing drafts, changed text and unreadable receipts require review. No automatic second click is permitted.
 
 On an otherwise clear screen, Dispatcher can resume checking the queue five seconds after a click or scroll. Typing, searches and open menus still require 15 seconds of inactivity. The worker also reminds a delayed tab to check again after a delivery or interruption.
 

@@ -1268,9 +1268,15 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     await mutate(1,{dataMode:'live',requestId:randomUUID(),action:'resend-unconfirmed',id:stale.id,expectedRevision:stale.revision});
     assert.equal((await op('sent',prior)).accepted,false);
     const dup=(await op('claim')).job;
+    const behindDuplicate=await confirm('QUEUED BEHIND DUPLICATE');
+    await query("update eco_private.whatsapp_dispatchers set last_seen_at=now()-interval '25 seconds'");
     assert.equal((await op('duplicate',dup)).accepted,true);
     assert.equal((await op('duplicate',dup)).accepted,true);
     assert.equal((await op('sent',dup)).accepted,false);
+    const stillQueued=(await op('claim')).job;
+    assert.equal(stillQueued?.id,behindDuplicate.id,'A slow duplicate report must not mark the next enquiry offline');
+    assert.equal((await op('reserve',stillQueued)).accepted,true);
+    assert.equal((await op('sent',stillQueued)).accepted,true);
     assert.equal((await op('claim')).job,null);
     assert.equal((await issue()).reason,'duplicate');
     assert.equal(await issue(),'');

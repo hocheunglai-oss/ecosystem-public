@@ -175,6 +175,8 @@ begin
     if p_action='duplicate' then
       if job.status='failed_before_send' then return '{"accepted":true}'::jsonb; end if;
       if job.status<>'claimed' or job.lease_until<=stamp then return '{"accepted":false}'::jsonb; end if;
+      -- Preserve readiness for the next enquiry before releasing a slow search.
+      update eco_private.whatsapp_dispatchers set last_seen_at=stamp where centre=device.centre and not paused;
       update eco_private.whatsapp_deliveries set status='failed_before_send',lease_until=null,updated_at=stamp
         where enquiry_id=job.enquiry_id or bundle_id=job.bundle_id;
       return jsonb_build_object('accepted',true,'wake',eco_private.queue_delivery_issue(job,'duplicate'));

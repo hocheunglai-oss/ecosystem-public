@@ -16,6 +16,17 @@ function fixture(actor:AccessUser|null=user){
 function get(suffix='',headers:Record<string,string>={}){return new Request(url+suffix,{headers:{'X-Eco-Data-Mode':'live',...headers}});}
 function post(body:unknown,headers:Record<string,string>={}){return new Request(url,{method:'POST',headers:{'X-Eco-Data-Mode':'live','X-Eco-Request':'1','Content-Type':'application/json',origin,...headers},body:JSON.stringify(body)});}
 function noStore(r:Response){assert.match(r.headers.get('cache-control')??'',/private.*no-store/);assert.equal(r.headers.get('pragma'),'no-cache');assert.equal(r.headers.get('x-content-type-options'),'nosniff');}
+test('only a first-page LIVE read hints at the authenticated recipient’s pending remote request', async () => {
+  const remoteInvitation = { id: randomUUID(), name: 'Example administrator' };
+  const recipient = fixture({ ...user, remoteInvitation });
+  const page = { items: [], nextCursor: null, unreadCount: 0 };
+  const response = await handleInbox(get(), config, recipient.gateway);
+  noStore(response);
+  assert.deepEqual(await response.json(), { ...page, remoteInvitationId: remoteInvitation.id });
+  assert.equal(recipient.calls.length, 1);
+  assert.deepEqual(await (await handleInbox(get('?cursor=older'), config, recipient.gateway)).json(), page);
+  assert.deepEqual(await (await handleInbox(get(), config, fixture().gateway)).json(), page);
+});
 test('inbox rejects missing authentication and inactive/unactivated users',async()=>{
  for(const actor of [null,{...user,isActive:false},{...user,activated:false}])for(const r of [get(),post({requestId:randomUUID(),action:'dismiss-all'})]){const f=fixture(actor);const response=await handleInbox(r,config,f.gateway);assert.equal(response.status,401);noStore(response);assert.deepEqual(f.calls,[]);}
 });

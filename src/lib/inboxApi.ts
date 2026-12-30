@@ -30,6 +30,7 @@ export function parseInboxPage(value: unknown, owner: string): InboxPage {
   const items = value.items.map(value => item(value, owner));
   if (new Set(items.map(value => value.id)).size !== items.length) throw unavailable();
   return { items, unreadCount: value.unreadCount, nextCursor: value.nextCursor as string | null,
+    ...(typeof value.remoteInvitationId === 'string' && uuid.test(value.remoteInvitationId) ? { remoteInvitationId: value.remoteInvitationId } : {}),
     ...(count(value.deliveryFailures) && value.deliveryFailures ? { deliveryFailures: Number(value.deliveryFailures) } : {}),
     ...(count(value.deliveryFailureVersion) ? {deliveryFailureVersion: Number(value.deliveryFailureVersion)} : {}),
     ...(value.dispatcherStalled === true ? { dispatcherStalled: true } : {}) };

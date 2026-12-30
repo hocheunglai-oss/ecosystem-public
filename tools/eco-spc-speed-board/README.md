@@ -8,7 +8,7 @@ Developers can package with `node scripts/package-spc-speed-board.mjs <new-folde
 
 ## Connection
 
-ECO ONLINE shows the last complete sync time. Select the status to check again. Version 1.4.6 looks for a responsive live ECO workspace across existing tabs. GO TO ECO returns to an existing tab. Refresh that tab once after an extension update if prompted. The board checks every two seconds while open and every 30 seconds in the background when Chrome allows it. It checks again when the network returns or you reopen the board. Unverified records stay hidden during recovery.
+ONLINE means a complete sync succeeded. Select it to check again. Select OFFLINE to recover the connection. If an extension update left an existing ECO tab without its connection, Speed Board refreshes that tab in the background. It opens ECO if no tab exists, or takes you there if you need to sign in or switch to LIVE. Automatic checks never reload tabs. The board checks every two seconds while open and every 30 seconds in the background when Chrome allows it. It checks again when the network returns or you reopen the board. Unverified records stay hidden during recovery.
 
 ## Moving to the Chrome Web Store
 

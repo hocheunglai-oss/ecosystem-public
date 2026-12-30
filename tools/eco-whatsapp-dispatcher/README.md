@@ -18,7 +18,7 @@ Version 1.2.1 reports Pause to ECO immediately. A lost connection is detected af
 
 Version 1.2.2 checks a healthy idle queue every two seconds and backs off to five seconds on failure. A rejected connection code stops polling. Only one dispatcher can be paired for Singapore. To move it, choose **REPLACE DISPATCHER** in ECO and confirm **REPLACE CODE**. Copy the new code into the intended Chrome profile only. To resume the current dispatcher, use **RESUME** there.
 
-Update the same folder while the queue is idle. Reload **ECO WhatsApp Dispatcher** in Chrome Extensions, then refresh the WhatsApp Web tab. Check version **1.4.4** and **ONLINE** in the existing profile. Keep the connection code private.
+Update the same folder while the queue is idle. Reload **ECO WhatsApp Dispatcher** in Chrome Extensions, then refresh the WhatsApp Web tab. Check version **1.4.5** and **ONLINE** in the existing profile. Keep the connection code private.
 
 Version 1.3.0 uses the isolated WhatsApp Web content script to search, check the selected group and click Send once. Chrome's debugger permission is no longer needed. A worker reminder backs up the normal two-second poll. A fresh result from an active job keeps the queue online even after a slow search. The only automatic delivery retry remains a confirmed failure before staging.
 
@@ -32,7 +32,7 @@ Version 1.4.2 keeps polling and sending through the English WhatsApp Web tip abo
 
 Version 1.4.3 expands **Read more** once on a new outgoing batch when its preview matches. Only the complete message and its own WhatsApp tick confirm the send. A hidden or different ending still requires review.
 
-Version 1.4.4 reports a screen it cannot use after four seconds of obstruction, allowing 15 seconds on startup. It leaves unknown dialogs alone. The notice worker contacts the configured ECO owner by email and WhatsApp. Its independent minute check also looks for 45 seconds of silence, excluding paused or busy devices. A healthy check re-arms alerts. Pairing reminders go by email at 14 days and one day before expiry.
+Version 1.4.4 reports a screen it cannot use after four seconds of obstruction, allowing 15 seconds on startup. It leaves unknown dialogs alone. The notice worker contacts the configured ECO owner by email and WhatsApp. Its independent minute check also looks for 45 seconds of silence, excluding paused or busy devices. A healthy check re-arms alerts. Version 1.4.5 automatically replaces the private code on a healthy, idle Singapore connection after 60 days. The previous code stops working immediately. An interrupted update resumes with the same replacement. If the connection cannot renew, email reminders go out 14 days and one day before expiry. Expired, replaced or revoked codes require a fresh connection. WhatsApp controls its own linked-device session.
 
 On an otherwise clear screen, Dispatcher can resume checking the queue five seconds after a click or scroll. Typing, searches and open menus still require 15 seconds of inactivity. The worker also reminds a delayed tab to check again after a delivery or interruption.
 

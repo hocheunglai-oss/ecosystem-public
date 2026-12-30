@@ -32,7 +32,11 @@ export async function handleInbox(request: Request, config: AuthConfig, gateway:
     if (!user?.isActive || !user.activated) throw new ApiError(401, 'Sign in required.');
     if (query) {
       const page = await gateway.authenticatedRpc<InboxPage>('eco_list_enquiry_inbox', { p_query: query });
-      if (!query.cursor) onInboxRead?.();
+      if (!query.cursor) {
+        onInboxRead?.();
+        // The existing live poll can signal a change without returning the requester's details.
+        if (user.remoteInvitation) return respond({ ...page, remoteInvitationId: user.remoteInvitation.id });
+      }
       return respond(page);
     }
     return respond(await gateway.authenticatedRpc<InboxMutationResult>('eco_mutate_enquiry_inbox', { p_input: input }));

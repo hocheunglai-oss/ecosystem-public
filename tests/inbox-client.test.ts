@@ -6,6 +6,13 @@ import { setWorkspaceDataMode } from '../src/lib/testWorkspaceGuard';
 const owner = '10000000-0000-4000-8000-000000000001';
 const item = { id: '20000000-0000-4000-8000-000000000001', providerMessageId: 'fixture-email-1', owner, channel: 'email', sender: 'trader@example.test', rawText: 'Vessel: FIXTURE ONE', receivedAt: '2026-10-15T01:02:03.000Z', read: false, dismissed: false };
 const page = { items: [item], unreadCount: 80, nextCursor: 'opaque-token' };
+test('the inbox accepts only an invitation ID as a hint, never an invitation or requester', () => {
+  const remoteInvitationId = '30000000-0000-4000-8000-000000000001';
+  assert.equal(parseInboxPage({ ...page, remoteInvitationId }, owner).remoteInvitationId, remoteInvitationId);
+  for (const invalid of [null, true, 'not-an-id', { id: remoteInvitationId, name: 'Other' }]) {
+    assert.deepEqual(parseInboxPage({ ...page, remoteInvitationId: invalid, remoteInvitation: invalid }, owner), page);
+  }
+});
 test('only an explicit boolean from ECO can trigger a dispatcher warning', () => {
   assert.equal(parseInboxPage({ ...page, dispatcherStalled: true }, owner).dispatcherStalled, true);
   for (const value of [1, false, 'true', {}, null]) assert.equal(parseInboxPage({ ...page, dispatcherStalled: value }, owner).dispatcherStalled, undefined);

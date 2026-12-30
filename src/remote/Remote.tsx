@@ -135,7 +135,7 @@ export default function Remote({ user, directory, hide }: { user:AccessUser; dir
           <p role="status">{session.controller ? 'Waiting for approval' : 'Connecting'} · {session.peer.name}</p>
           <button className="ui-button" onClick={close}>Cancel</button>
         </div> : invitation ? <div className="remote-prompt">
-          <p><strong>{invitation.name}</strong> requests control of this ECO tab, including visible private remarks.</p>
+          <p><strong>{invitation.name}</strong> requests remote control.</p>
           <div className="remote-actions">
             <button type="button" className="ui-button" onClick={close}>Decline</button>
             <button type="button" className="ui-button ui-button--primary" onClick={()=>start(invitation,false)}>Approve</button>

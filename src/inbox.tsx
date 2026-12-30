@@ -321,7 +321,9 @@ const InboxContext = createContext<InboxStore | null>(null);
 
 export function InboxProvider({ children }: { children: ReactNode }) {
   const { actor, state, notify } = useDemo();
-  const { user: realUser } = useAccess();
+  const { user: realUser, refresh: refreshSession } = useAccess();
+  const invitationId = useRef(realUser?.remoteInvitation?.id);
+  invitationId.current = realUser?.remoteInvitation?.id;
   const { namespace, dataMode } = useTestWorkspace();
   const owner = realUser?.id ?? '';
   const allowed = Boolean(realUser?.isActive && realUser.activated && owner === actor.id && !isSessionUnavailable() && tradingInboxOwner(actor.id, actor));
@@ -363,6 +365,9 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       for (let index = 0; index < pageCount; index++) {
         result = await inboxApi.page(owner, cursor, controller.signal);
         if (!valid()) return 'cancelled';
+        // Only a verified session can show or withdraw the prompt. Keep the inbox
+        // and its current page intact when a request arrives or is cancelled.
+        if (!cursor && result.remoteInvitationId !== invitationId.current) void refreshSession();
         for (const item of result.items) byId.set(item.id, item);
         if (!result.nextCursor) break;
         if (result.nextCursor === cursor) throw new Error('Inbox unavailable. Try again.');
@@ -383,7 +388,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     } finally {
       if (readController.current === controller) readController.current = null;
     }
-  }, [current, dataMode, owner, publish, scope]);
+  }, [current, dataMode, owner, publish, refreshSession, scope]);
 
   useEffect(() => {
     mounted.current = true;

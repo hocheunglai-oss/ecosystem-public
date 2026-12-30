@@ -18,12 +18,15 @@ function whatsappPage() {
     const style = getComputedStyle(element);
     return rect.width > 0 && rect.height > 0 && style.visibility === 'visible';
   };
-  const point = element => {
+  const centre = element => {
     if (!visible(element)) return null;
     const rect = element.getBoundingClientRect();
     const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-    const hit = document.elementFromPoint(x, y);
-    return element.contains(hit) ? { x, y } : null;
+    return { x, y, hit: document.elementFromPoint(x, y) };
+  };
+  const point = element => {
+    const target = centre(element);
+    return target && element.contains(target.hit) ? { x: target.x, y: target.y } : null;
   };
   const main = () => document.querySelector('#main') || document.querySelector('[role="main"]');
   const search = () => {
@@ -33,12 +36,13 @@ function whatsappPage() {
   };
   const fieldText = element => element.value ?? element.innerText;
   const shown = selector => [...document.querySelectorAll(selector)].filter(visible);
-  // The passive calling tip can appear as a dialog when a group opens.
-  // Leave it untouched. Both polling and pre-send checks use this same rule.
+  const recentCalls = /^view recent calls, or start a new one with up to 32 people\.?(?:\s*×)?$/;
+  // Leave passive calling tips untouched. Polling and pre-send checks share this rule.
   function callingTip(dialog) {
     if (dialog.closest('#pane-side,[data-id],.message-in,.message-out,[contenteditable="true"]') ||
         dialog.querySelector('a,input,textarea,select,form,[contenteditable="true"],[role="textbox"],[role="link"]')) return false;
-    if (!/^now you can make voice and video calls on whatsapp web\.?(?:\s*×)?$/.test(groupKey(dialog.innerText))) return false;
+    const text = groupKey(dialog.innerText);
+    if (!recentCalls.test(text) && !/^now you can make voice and video calls on whatsapp web\.?(?:\s*×)?$/.test(text)) return false;
     const controls = dialog.querySelectorAll('button,[role="button"]');
     if (!controls.length) return true;
     if (controls.length !== 1) return false;
@@ -46,6 +50,14 @@ function whatsappPage() {
     const label = groupKey(close.getAttribute('aria-label') || close.title || close.innerText);
     return label ? /^(close|dismiss|×)$/.test(label) :
       Boolean(close.querySelector('[data-icon="x"],[data-icon="wds-ic-x"]'));
+  }
+  // Only search uses direct focus under this tip. Never click through a
+  // covering element or relax the hit tests for chat rows or Send.
+  function canFocusSearch(element) {
+    const hit = centre(element)?.hit;
+    if (element.contains(hit)) return true;
+    const tip = hit?.closest('[role="dialog"],[role="tooltip"]');
+    return Boolean(tip && recentCalls.test(groupKey(tip.innerText)) && callingTip(tip));
   }
   function blocked() {
     if (!navigator.onLine || shown('dialog[open],[role="alertdialog"],[aria-modal="true"],[data-testid="media-editor"],[data-testid="media-preview"],[data-testid="attachment-preview"],[aria-label="Cancel reply"],[aria-label="Cancel edit"]').length) return true;
@@ -87,7 +99,7 @@ function whatsappPage() {
     }
     const { element, value } = expected;
     if (!clean(value)) return true;
-    return Boolean(point(element) && clearField(element, value, search));
+    return Boolean(canFocusSearch(element) && clearField(element, value, search));
   }
   // Recheck ownership and delete synchronously. A later Backspace could land
   // in a different field if focus moves between browser commands.
@@ -202,7 +214,7 @@ function whatsappPage() {
     clearReceipt: () => { beforeClick = undefined; },
     startSearch: name => {
       const current = screen();
-      return Boolean(current && !current.menu && !clean(current.value) && point(current.element) &&
+      return Boolean(current && !current.menu && !clean(current.value) && canFocusSearch(current.element) &&
         selectText(current.element) && sameScreen(current, screen()) && document.execCommand('insertText', false, name));
     },
     clearSearch: group => {

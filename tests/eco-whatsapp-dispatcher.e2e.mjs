@@ -39,6 +39,11 @@ function fakeWhatsApp({ richEditor, inputSearch, covered, duplicate, draft, pend
   <script>
     const callTip=document.querySelector('#callTip');
     callTip.hidden=${callTip !== 'idle'};
+    if (${callTip === 'recent'}) {
+      callTip.replaceChildren('View recent calls, or start a new one with up to 32 people.',callTip.querySelector('button'));
+      callTip.style.cssText='position:fixed;left:0;top:0;width:305px;height:40px;background:#222;color:white';
+      callTip.hidden=false;
+    }
     callTip.onclick=()=>{window.tipClicked=true;};
     const box=document.querySelector('#composer');
     // The live editor joins lines on insertText. Its plain-text paste handler
@@ -385,6 +390,20 @@ try {
       const notice = document.querySelector('#callTip');
       notice.hidden = false;
       const passive = Boolean(wa.screen()) && !window.tipClicked;
+      const original = [...notice.childNodes];
+      notice.replaceChildren('View recent calls, or start a new one with up to 32 people.', notice.querySelector('button'));
+      const recent = Boolean(wa.screen());
+      notice.firstChild.textContent += ' Answer';
+      const different = !wa.screen();
+      notice.setAttribute('role','tooltip');
+      notice.style.cssText = 'position:fixed;left:0;top:0;width:310px;height:45px';
+      const covered = !wa.startSearch('Wrong tip') && !search.innerText.trim();
+      notice.firstChild.textContent = 'View recent calls, or start a new one with up to 32 people.';
+      notice.querySelector('button').setAttribute('aria-label','Answer');
+      const callAction = !wa.startSearch('Unexpected control') && !search.innerText.trim();
+      notice.querySelector('button').setAttribute('aria-label','Close');
+      notice.setAttribute('role','dialog');
+      notice.replaceChildren(...original);
       notice.setAttribute('aria-modal', 'true');
       const modal = !wa.screen();
       notice.removeAttribute('aria-modal');
@@ -416,7 +435,7 @@ try {
       banner.innerText = 'Computer not connected';
       const stillOffline = !wa.screen();
       return { changed, unknown, offline, dialog, menu, form, recovered, preserved, passive,
-        modal, alert, editable, unidentified, iconOnly, answer, multiple, textOnly, incoming, stillOffline };
+        recent, different, covered, callAction, modal, alert, editable, unidentified, iconOnly, answer, multiple, textOnly, incoming, stillOffline };
     });
     for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
     console.log('PASS dispatcher · clear verified search and menu only, preserve drafts, alerts and dialogs');
@@ -425,6 +444,8 @@ try {
   }
   for (const [label, options, expected, extra] of [
     ['calling tip already visible at idle', { callTip: 'idle' }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['recent calls tip over the search box', { callTip: 'recent', inputSearch: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
+    ['recent calls tip with a saved draft', { callTip: 'recent', dark: true, draft: 'Keep this' }, ['heartbeat','claim','failed-before-send'], { sends: 0, draft: 'Keep this' }],
     ['calling tip appears on opening the group', { callTip: 'group', dark: true }, ['heartbeat','claim','reserve','sent'], { sends: 1 }],
     ['calling tip and a saved draft', { callTip: 'group', draft: 'Keep this' }, ['heartbeat','claim','failed-before-send'], { sends: 0, draft: 'Keep this' }],
     ['calling tip becomes an incoming call after reserve', { callTip: 'incoming' }, ['heartbeat','claim','reserve','review'], { sends: 0 }],

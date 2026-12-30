@@ -126,21 +126,30 @@ button:disabled {
 #sync {
   display: grid;
   flex: none;
-  place-content: center;
-  justify-items: center;
+  place-items: center;
   min-height: var(--ui-control-height);
-  padding: 2px 12px;
-  color: var(--ui-muted);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--changed);
   font-size: var(--ui-text-action);
-  line-height: 1.1;
-  white-space: nowrap;
+  line-height: 1;
 }
-#sync:hover { border-color: var(--ui-muted); }
-#state { display: flex; align-items: center; gap: 5px; font-weight: 800; }
+#sync[data-state='online'] { color: var(--supplier); }
+#state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 7em;
+  padding: 6px 9px;
+  border-radius: var(--ui-radius-action);
+  background: color-mix(in srgb, currentColor 8%, var(--ui-surface));
+  font-weight: 700;
+}
 #state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-#checked { font-size: inherit; font-variant-numeric: tabular-nums; }
-#sync[data-state='online'] #state { color: var(--supplier); }
-#sync[data-state='offline'] #state { color: var(--changed); }
+#sync:is(:hover, :focus-visible) #state { background: color-mix(in srgb, currentColor 15%, var(--ui-surface)); }
+#sync:active #state { box-shadow: inset 0 0 0 1px currentColor; }
 @media (max-width: 575px) {
   header .logo { width: min(32%, 128px); min-width: 0; }
   header #brent { flex: none; }
@@ -148,24 +157,15 @@ button:disabled {
 }
 @media (max-width: 389px) {
   header { flex-wrap: wrap; }
-  header #sync { order: 1; width: 100%; display: flex; align-items: center; gap: 12px; }
 }
 #connection {
   padding: 16px;
   color: var(--ui-ink);
 }
-#connection button {
-  margin-left: 10px;
-  color: var(--ui-link);
-}
 #connection[data-warning='update'] {
   background: var(--amended);
   color: var(--changed);
   font-weight: 700;
-}
-#connection[data-warning='offline'] {
-  background: var(--warn-bg);
-  color: var(--warn-text);
 }
 main {
   display: grid;

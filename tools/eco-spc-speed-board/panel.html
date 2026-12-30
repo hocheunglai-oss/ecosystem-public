@@ -12,9 +12,8 @@
   <body id="root">
     <header>
       <img src="spc-sidebar-logo.png" alt="Singapore Purchasing Center" class="logo" />
-      <button id="sync" type="button" title="Check ECO now">
-        <span id="state" role="status">CONNECTING</span>
-        <small id="checked">CHECK NOW</small>
+      <button id="sync" type="button" data-state="offline" title="CHECK CONNECTION">
+        <span id="state" role="status">OFFLINE</span>
       </button>
       <div id="brent" aria-label="ICE Brent">
         <svg viewBox="0 0 170 28" aria-hidden="true"><path></path></svg
@@ -22,7 +21,7 @@
       </div>
       <button id="close-board" type="button" aria-label="Collapse board">›</button>
     </header>
-    <div id="connection" role="status">CONNECTING TO ECO</div>
+    <div id="connection" role="status" hidden></div>
     <main hidden>
       <section id="chats" aria-label="WhatsApp chat shortcuts">
         <div class="toolbar">

@@ -70,7 +70,7 @@ function actionError(message = '') {
   $('action-error').textContent = message;
   if (message) errorTimer = setTimeout(() => actionError(), 6500);
 }
-function reset(message) {
+function reset(message = '') {
   account = '';
   token = '';
   items = [];
@@ -87,14 +87,8 @@ function reset(message) {
   for (const id of ['feed', 'buyer', 'supplier']) $(id).replaceChildren();
   $('opening').value = '';
   toggleOpening(false);
-  $('connection').replaceChildren(message);
-  $('connection').hidden = false;
-  if (message === statusMessage[403] || !Object.values(statusMessage).includes(message)) return;
-  const label = message === statusMessage[404] ? 'OPEN ECO' : 'GO TO ECO';
-  $('connection').append(button(label, async () => {
-    const result = await call({ action: 'visit-eco' }).catch(() => null);
-    if (!result?.ok) void refresh();
-  }));
+  $('connection').textContent = message;
+  $('connection').hidden = !message;
 }
 function save() {
   if (!prefs || !account) return;
@@ -142,10 +136,10 @@ async function loadAccount(id) {
 const statusMessage = {
   401: 'SIGN IN TO ECO',
   403: 'SPC TRADER OR ADMIN ACCESS REQUIRED',
-  404: 'OPEN THE LIVE ECO WORKSPACE',
+  404: 'OPEN ECO',
   409: 'OPEN THE LIVE ECO WORKSPACE',
   423: 'WAKE THE EXISTING ECO TAB',
-  428: 'REFRESH THE EXISTING ECO TAB',
+  428: 'REFRESH ECO TAB',
 };
 async function feed(query = {}) {
   const response = await call({ action: 'feed', query });
@@ -168,7 +162,7 @@ async function snapshot(oldToken, retry = true) {
   const initial = { token: '0'.repeat(32), all: '1' };
   let data = await feed(oldToken ? { token: oldToken, all: '1' } : initial);
   if (account && data.account !== account) {
-    reset('CONNECTING TO ECO');
+    reset();
     data = await feed(initial);
   }
   if (data.token === oldToken && data.account === account) {
@@ -192,7 +186,7 @@ async function snapshot(oldToken, retry = true) {
           .join(','),
       });
       if (changed.account !== data.account || changed.token !== data.token) {
-        if (changed.account !== data.account) reset('CONNECTING TO ECO');
+        if (changed.account !== data.account) reset();
         // Never publish a partial snapshot. After one retry defer to the next poll.
         if (retry) return snapshot('', false);
         throw Error('SYNCING CHANGES');
@@ -205,7 +199,7 @@ async function snapshot(oldToken, retry = true) {
     throw Error('ENQUIRIES UNAVAILABLE');
   const same = account === data.account;
   if (!same) {
-    reset('CONNECTING TO ECO');
+    reset();
     await loadAccount(data.account);
   }
   const prefix = removalPrefix(account);
@@ -237,59 +231,54 @@ function connectionWarning(level) {
   $('connection').dataset.warning = level;
   window.parent.postMessage({ type: 'eco-spc-warning', level }, 'https://web.whatsapp.com');
 }
-let lastSync, generation = 0, failures = 0, nextCheck = 0;
-function status(level, label) {
-  $('sync').dataset.state = level;
-  if ($('state').textContent !== label) $('state').textContent = label;
-  $('checked').textContent = lastSync
-    ? 'SYNC ' + lastSync.toLocaleTimeString('en-GB', {hour12:false})
-    : 'CHECK NOW';
+let generation = 0, failures = 0, nextCheck = 0, recovery;
+function status(online, reason) {
+  recovery = reason;
+  const state = online ? 'online' : 'offline';
+  $('sync').dataset.state = state;
+  $('sync').title = reason || 'CHECK CONNECTION';
+  if ($('state').textContent !== state.toUpperCase()) $('state').textContent = state.toUpperCase();
 }
-function cover(message) {
+function cover() {
   main.hidden = true;
   queue.splice(1);
-  $('connection').textContent = message;
-  $('connection').hidden = false;
+  $('connection').hidden = true;
+  status(false);
 }
 function refresh() {
   if (loading) return loading;
   const attempt = generation;
   if (!navigator.onLine) {
-    cover('OFFLINE · WAITING FOR NETWORK');
-    status('offline', 'OFFLINE');
+    cover();
     connectionWarning('offline');
     return;
   }
-  if (main.hidden) status('checking', failures ? 'RETRYING' : 'CONNECTING');
   const slow = setTimeout(() => {
     if (attempt !== generation || main.hidden) return;
-    status('checking', 'SYNC DELAY');
-    cover('WAITING FOR ECO');
+    cover();
     connectionWarning('offline');
   }, 6000);
   loading = snapshot(token)
     .then(() => {
       if (attempt !== generation) return;
-      lastSync = new Date();
       failures = nextCheck = 0;
-      status('online', 'ECO ONLINE');
+      status(true);
       connectionWarning('');
       main.hidden = !active || document.hidden;
-      $('connection').hidden = !main.hidden;
+      $('connection').hidden = true;
     })
     .catch((e) => {
       if (attempt !== generation) return;
       if (e.required || Object.values(statusMessage).includes(e.message)) {
-        lastSync = undefined;
-        reset(e.message);
-        status('offline', e.required ? 'UPDATE' : 'CHECK ECO');
+        const blocked = e.required || e.message === statusMessage[403];
+        reset(blocked ? e.message : '');
+        status(false, blocked ? undefined : e.message);
         connectionWarning(e.required ? 'update' : '');
         if (e.required) void notify('version', null, e.required);
       } else {
         // Hide stale data and cancel queued actions. Keep the local editor and
         // selections until a complete, same-account snapshot can be verified.
-        cover('RECONNECTING TO ECO');
-        status('offline', 'RETRYING');
+        cover();
         connectionWarning('offline');
       }
       failures++;
@@ -305,11 +294,20 @@ function refresh() {
 function recheck() {
   generation++;
   nextCheck = 0;
-  cover('CHECKING ECO');
-  status('checking', 'CHECKING');
+  cover();
   if (active && !document.hidden) void refresh();
 }
-$('sync').onclick = () => { if (!loading) void refresh(); };
+$('sync').onclick = async () => {
+  if (!recovery || !navigator.onLine) return refresh();
+  const action = recovery === statusMessage[428] ? 'refresh-eco' : 'visit-eco';
+  $('sync').disabled = true;
+  try {
+    await call({ action }).catch(() => null);
+    recheck();
+  } finally {
+    $('sync').disabled = false;
+  }
+};
 window.addEventListener('online', recheck);
 window.addEventListener('offline', recheck);
 window.addEventListener('pageshow', e => { if (e.persisted) recheck(); });

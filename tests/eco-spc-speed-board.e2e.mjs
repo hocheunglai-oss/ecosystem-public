@@ -170,23 +170,59 @@ for (const [width, colorScheme] of [
       board = wa.frameLocator('#eco-spc-dock');
     const row = (n) => board.locator('[data-id="' + records[n - 1].id + '"]');
     const feed = board.getByRole('list', { name: 'Singapore enquiries' });
-    await expect(board.locator('#connection')).toContainText('SIGN IN TO ECO');
+    const sync = board.locator('#sync');
+    await expect(sync).toHaveAttribute('title', 'SIGN IN TO ECO');
+    await expect(sync).toHaveText('OFFLINE');
+    await expect(board.locator('#connection')).toBeHidden();
+    if (process.env.ECO_SPEED_BOARD_UI_OUTPUT) {
+      await mkdir(process.env.ECO_SPEED_BOARD_UI_OUTPUT, { recursive: true });
+      await board.locator('header').screenshot({
+        path: join(process.env.ECO_SPEED_BOARD_UI_OUTPUT, 'offline-' + width + '-' + colorScheme + '.png'),
+      });
+    }
     if (width === 1440 && colorScheme === 'light') {
       const count = browser.pages().length;
-      await board.getByRole('button', { name:'GO TO ECO' }).click();
+      await sync.click();
       await expect.poll(() => eco.evaluate(() => document.visibilityState)).toBe('visible');
       assert.equal(browser.pages().length, count);
       await wa.bringToFront();
     }
     role = 200;
     await expect(feed).toContainText('TEST FIRST');
-    await expect(board.locator('#state')).toHaveText('ECO ONLINE');
-    await expect(board.locator('#checked')).toHaveText(/^SYNC [0-9:]{8}$/);
+    await expect(board.locator('#state')).toHaveText('ONLINE');
+    await expect(sync).toHaveText('ONLINE');
     await expect(board.locator('#state')).toHaveCSS('font-size', '14px');
     assert.ok(await board.locator('#sync').evaluate(el =>
       el.clientWidth >= el.scrollWidth && el.offsetHeight >= (matchMedia('(max-width: 760px), (pointer: coarse)').matches ? 44 : 36)));
     assert.ok(await board.locator('header').evaluate(el => el.scrollWidth <= el.clientWidth));
     if (width === 1440 && colorScheme === 'light') {
+      // Simulate an extension update leaving a tab without the content script.
+      // Use the real browser tab reload and keep WhatsApp in the foreground.
+      const pageCount = browser.pages().length;
+      let navigations = 0;
+      eco.on('framenavigated', frame => { if (frame === eco.mainFrame()) navigations++; });
+      await worker.evaluate(() => {
+        const send = chrome.tabs.sendMessage.bind(chrome.tabs);
+        chrome.tabs.sendMessage = (id, msg, opts) => msg.action === 'board-presence'
+          ? Promise.reject(Error('No receiver')) : send(id, msg, opts);
+        chrome.tabs.onUpdated.addListener(function restored(id, change, tab) {
+          if (change.status !== 'loading' || !tab.url?.startsWith('https://eco.fcuno.com/')) return;
+          chrome.tabs.sendMessage = send;
+          chrome.tabs.onUpdated.removeListener(restored);
+        });
+      });
+      await sync.click();
+      await expect(sync).toHaveAttribute('title', 'REFRESH ECO TAB');
+      await expect(sync).toHaveText('OFFLINE');
+      await expect(board.locator('#connection')).toBeHidden();
+      await expect(feed).toBeHidden();
+      assert.equal(navigations, 0);
+      await sync.click();
+      await expect.poll(() => navigations).toBe(1);
+      await expect(sync).toHaveText('ONLINE', { timeout: 10000 });
+      await expect(feed).toBeVisible();
+      assert.equal(await wa.evaluate(() => document.visibilityState), 'visible');
+      assert.equal(browser.pages().length, pageCount);
       // A more recently used non-live tab must not hide the working session.
       const stale = await browser.newPage();
       await stale.goto('https://eco.fcuno.com/');
@@ -196,6 +232,7 @@ for (const [width, colorScheme] of [
       await board.locator('#sync').click();
       await expect.poll(() => reads.delta).toBeGreaterThan(count);
       await expect(feed).toBeVisible();
+      assert.equal(navigations, 1);
       await stale.close();
       const tabsBefore = browser.pages().length;
       await wa.evaluate(() => document.getElementById('eco-spc-dock').remove());
@@ -205,18 +242,18 @@ for (const [width, colorScheme] of [
       assert.equal(browser.pages().length, tabsBefore);
       role = 503;
       await board.locator('#sync').click();
-      await expect(board.locator('#connection')).toContainText('RECONNECTING');
+      await expect(sync).toHaveText('OFFLINE');
+      await expect(board.locator('#connection')).toBeHidden();
       await expect(feed).toBeHidden();
-      await expect(board.locator('#state')).toHaveText('RETRYING');
       role = 200;
-      await expect(board.locator('#state')).toHaveText('ECO ONLINE');
+      await expect(board.locator('#state')).toHaveText('ONLINE');
       await expect(feed).toBeVisible();
       await browser.setOffline(true);
       await expect(board.locator('#state')).toHaveText('OFFLINE');
       await expect(feed).toBeHidden();
       await browser.setOffline(false);
       await expect(feed).toBeVisible();
-      await expect(board.locator('#state')).toHaveText('ECO ONLINE');
+      await expect(board.locator('#state')).toHaveText('ONLINE');
     }
     await expect(row(1)).toContainText('DUP-EXACT');
     await expect(row(2)).toContainText('DUP-PARTIAL');
@@ -612,7 +649,8 @@ for (const [width, colorScheme] of [
     await expect(feed).toBeVisible();
     await eco.evaluate(() => (document.documentElement.dataset.ecoDataMode = 'test'));
     assert.deepEqual(await detectVersion(), []);
-    await expect(board.locator('#connection')).toContainText('LIVE ECO');
+    await expect(sync).toHaveAttribute('title', 'OPEN THE LIVE ECO WORKSPACE');
+    await expect(sync).toHaveText('OFFLINE');
     await expect(feed).toBeHidden();
     role = 403;
     await eco.evaluate(() => (document.documentElement.dataset.ecoDataMode = 'live'));

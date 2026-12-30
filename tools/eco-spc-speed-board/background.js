@@ -49,13 +49,19 @@ async function boardMessage(id, message, timeout) {
     clearTimeout(timer);
   }
 }
-async function read(query = {}) {
+async function ecoTabs() {
   const tabs = await chrome.tabs.query({ url: ecoOrigin + '*' });
+  return tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+}
+const awake = tab => tab.id && !tab.discarded && !tab.frozen;
+const presence = tab => boardMessage(tab.id, { action: 'board-presence' }, 1000);
+
+async function read(query = {}) {
+  const tabs = await ecoTabs();
   if (!tabs.length) return { status: 404 };
-  const candidates = tabs.filter(t => t.id && !t.discarded && !t.frozen)
-    .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+  const candidates = tabs.filter(awake);
   if (!candidates.length) return { status: 423 };
-  const probes = candidates.map(t => boardMessage(t.id, { action: 'board-presence' }, 1000));
+  const probes = candidates.map(presence);
   let unavailable = 428;
   for (const [index, tab] of candidates.entries()) {
     const probe = await probes[index];
@@ -313,13 +319,22 @@ chrome.runtime.onMessage.addListener((input, sender, respond) => {
   const id = sender.tab.id;
   async function handle() {
     if (input.action === 'feed') return read(input.query);
-    if (input.action === 'visit-eco') {
+    if (input.action === 'visit-eco' || input.action === 'refresh-eco') {
       // Only this explicit user click can focus a tab. Re-query in case a
-      // workspace was opened while the disconnected notice was visible.
-      const tabs = await chrome.tabs.query({ url: ecoOrigin + '*' });
-      const existing = tabs.sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
+      // workspace was opened while the board was offline.
+      const tabs = await ecoTabs();
+      const existing = tabs[0];
       if (!existing?.id) await chrome.tabs.create({ url: ecoOrigin });
-      else {
+      else if (input.action === 'refresh-eco') {
+        // Never interrupt a working tab if the bridge recovered since the last poll.
+        const candidates = tabs.filter(awake);
+        const probes = await Promise.all(candidates.map(presence));
+        if (!candidates.length || probes.some(p => p.status !== 428)) return { ok: false };
+        const tab = await chrome.tabs.get(candidates[0].id);
+        if (tab.url !== candidates[0].url || !tab.url?.startsWith(ecoOrigin) || tab.pendingUrl ||
+          tab.discarded || tab.frozen || tab.status !== 'complete') return { ok: false };
+        await chrome.tabs.reload(tab.id);
+      } else {
         await chrome.tabs.update(existing.id, { active: true });
         await chrome.windows.update(existing.windowId, { focused: true });
       }

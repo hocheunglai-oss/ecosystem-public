@@ -36,7 +36,9 @@ export async function serveWhatsAppDispatch(req: IncomingMessage & { body?: unkn
       const blocked = args.p_action === 'blocked';
       const { data, error } = blocked
         ? await client.rpc('eco_dispatch_blocked', { p_token_hash: args.p_token_hash })
-        : await client.rpc('eco_whatsapp_dispatch', args);
+        : args.p_action === 'renew'
+          ? await client.rpc('eco_renew_dispatcher', { p_token_hash: args.p_token_hash, p_next_hash: args.p_next_hash })
+          : await client.rpc('eco_whatsapp_dispatch', args);
       if (error?.code === '28000') throw new ApiError(401, 'Connect the ECO dispatcher.');
       if (error) throw new ApiError(503, 'Dispatcher unavailable. Try again.');
       if (blocked) {

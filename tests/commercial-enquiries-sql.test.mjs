@@ -1039,6 +1039,52 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal(await query('select count(*) from eco_private.commercial_enquiries'),'1');
     assert.equal(await query('select count(*) from eco_private.whatsapp_deliveries'),'1');
   });
+  await t.test('idle rotation requires a healthy current pairing, never extends on replay or crosses work',async()=>{
+    await seed();
+    const key='a'.repeat(64),next='b'.repeat(64),other='c'.repeat(64);
+    await query(`update eco_private.users set is_spc_trader=true where id=${lit(users[0])};
+      insert into eco_private.whatsapp_routes(centre,owner_id,group_name,may_connect,enabled_at)
+        values('singapore',${lit(users[0])},'Synthetic TEST Group',true,now())`);
+    await as(0,`select public.eco_connect_whatsapp_dispatcher(${lit(key)})`);
+    const rpc=sql=>query('set role service_role;select public.'+sql).then(JSON.parse);
+    const op=(action,k=key)=>rpc(`eco_whatsapp_dispatch(${lit(k)},${lit(action)})`);
+    const renew=(k=key,n=next)=>rpc(`eco_renew_dispatcher(${lit(k)},${lit(n)})`);
+    const change=sql=>query('update eco_private.whatsapp_dispatchers set '+sql);
+    const stamp=()=>query('select issued_at,last_seen_at from eco_private.whatsapp_dispatchers');
+    await assert.rejects(as(0,`select public.eco_renew_dispatcher(${lit(key)},${lit(next)})`),/permission denied/);
+    await assert.rejects(renew(key,key),/Invalid dispatcher/);
+    await assert.rejects(renew(key,'bad'),/Invalid dispatcher/);
+    assert.deepEqual(await op('claim'),{job:null});
+    assert.deepEqual(await renew(),{renewed:false});
+    await change("issued_at=now()-interval '61 days',last_seen_at=now()-interval '2 minutes'");
+    assert.deepEqual(await renew(),{renewed:false});
+    assert.deepEqual(await op('claim'),{job:null,renew:true});
+    await op('pause');
+    assert.deepEqual(await renew(),{renewed:false});
+    await op('heartbeat');
+    await query(`insert into eco_private.whatsapp_dispatch_checks(run_id,ordinal,centre,owner_id,group_name,route_enabled_at,device_issued_at,queued_at)
+      select gen_random_uuid(),1,r.centre,r.owner_id,r.group_name,r.enabled_at,d.issued_at,now()
+      from eco_private.whatsapp_routes r join eco_private.whatsapp_dispatchers d using(centre) where r.owner_id=${lit(users[0])}`);
+    assert.deepEqual(await renew(),{renewed:false});
+    const check=await op('claim');
+    assert.equal(check.job.event,'diagnostic');
+    assert.equal(check.renew,undefined);
+    assert.deepEqual(await renew(),{renewed:false});
+    await rpc(`eco_whatsapp_dispatch(${lit(key)},'failed-before-send',${lit(check.job.id)},${lit(check.job.claimToken)})`);
+    assert.deepEqual(await renew(),{renewed:true});
+    const issued=await stamp();
+    assert.deepEqual(await renew(),{renewed:true});
+    assert.equal(await stamp(),issued);
+    await assert.rejects(op('claim'),/not connected/);
+    await assert.rejects(renew(key,other),/not connected/);
+    assert.deepEqual(await op('claim',next),{job:null});
+    await query('update eco_private.whatsapp_routes set may_connect=false');
+    await assert.rejects(renew(),/not connected/);
+    await query('update eco_private.whatsapp_routes set may_connect=true');
+    await change("issued_at=now()-interval '90 days'");
+    await assert.rejects(renew(),/not connected/);
+    await assert.rejects(renew(next,other),/not connected/);
+  });
   await t.test('screen and offline alarms coalesce per outage, renewals never use WhatsApp',async()=>{
     await seed();
     const key='1'.repeat(64);

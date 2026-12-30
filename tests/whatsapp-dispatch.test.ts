@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 import { handleWhatsAppDispatch } from '../server/whatsapp-dispatch/handler.ts';
 import { ApiError } from '../server/auth/validation.ts';
 
@@ -178,4 +180,75 @@ test('a production wake sends only a scoped identity to the fixed worker', async
   await wakeDispatchWorker({...env,VERCEL_ENV:'preview'}, token, send);
   await wakeDispatchWorker(env,token,send);
   assert.equal(attempts,1);
+});
+
+test('only an idle device gets the rotation hint and only hashes reach the service', async () => {
+  const headers = { authorization: 'Bearer ' + code };
+  const account = gateway();
+  const call = (body: object, result: object) => handleWhatsAppDispatch(post(body, headers), config, account, async () => result);
+  assert.deepEqual(await (await call({ action: 'claim' }, { job: null, renew: true })).json(), { job: null, renew: true });
+  assert.deepEqual(await (await call({ action: 'claim' }, { job: null, renew: true, paused: true })).json(), { job: null, paused: true });
+  assert.equal((await (await call({ action: 'claim' }, { job, renew: true })).json()).renew, undefined);
+  const nextCode = 'b'.repeat(43);
+  const body = { action: 'renew', nextCode };
+  const fail = async () => { throw Error('Unexpected operation'); };
+  assert.equal((await handleWhatsAppDispatch(post(body), config, account, fail)).status, 401);
+  for (const invalid of [{ action: 'renew' }, { ...body, nextCode: code }, { ...body, nextCode: 'short' }, { ...body, id: job.id }]) {
+    assert.equal((await handleWhatsAppDispatch(post(invalid, headers), config, account, fail)).status, 400);
+  }
+  const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+  const result = await handleWhatsAppDispatch(post(body, headers), config, account, async args => {
+    assert.deepEqual(args, { p_action: 'renew', p_token_hash: digest(code), p_next_hash: digest(nextCode) });
+    return { renewed: true, nextCode };
+  });
+  assert.deepEqual(await result.json(), { renewed: true });
+  assert.equal((await call(body, {})).status, 503);
+});
+
+test('an interrupted rotation resumes with the saved proposal before any new claim', async () => {
+  const script = await readFile(new URL('../tools/eco-whatsapp-dispatcher/background.js', import.meta.url), 'utf8');
+  const local = { token: code, nextToken: null as string | null };
+  const area = (data: object) => ({
+    async setAccessLevel() {}, async get() { return { ...data }; },
+    async set(values: object) { Object.assign(data, values); },
+  });
+  const calls: string[] = [];
+  let proposal = '';
+  function restart() {
+    let poll!: () => Promise<{ ok: boolean; idle?: boolean }>;
+    const onMessage = { addListener(listener: Function) {
+      poll = () => new Promise(resolve => listener({ type: 'poll' },
+        { url: 'https://web.whatsapp.com/', frameId: 0, tab: { id: 1 } }, resolve));
+    } };
+    const event = { addListener() {} };
+    const chrome = {
+      runtime: { onMessage, getURL: () => 'chrome-extension://fixture/connect.html' },
+      tabs: { onUpdated: event, onRemoved: event, async query() { return [{ id: 1 }]; } },
+      storage: { local: area(local), session: area({}) }, action: { async setBadgeText() {} },
+    };
+    async function fetch(_url: string, options: { body: string; headers: { Authorization: string } }) {
+      const { action, nextCode } = JSON.parse(options.body);
+      calls.push(action);
+      assert.equal(options.headers.Authorization, 'Bearer ' + local.token);
+      if (action === 'claim') return Response.json({ job: null, renew: !proposal });
+      assert.equal(nextCode, local.nextToken);
+      assert.match(nextCode, /^[A-Za-z0-9_-]{43}$/);
+      if (!proposal) {
+        proposal = nextCode;
+        throw Error('Lost response after commit');
+      }
+      assert.equal(nextCode, proposal);
+      return Response.json({ renewed: true });
+    }
+    runInNewContext(script, { chrome, fetch, AbortSignal, URL, crypto, btoa, clearTimeout, setTimeout });
+    return poll();
+  }
+  assert.equal((await restart()).ok, false);
+  assert.equal(local.token, code);
+  assert.ok(proposal && proposal !== code);
+  assert.equal(local.nextToken, proposal);
+  assert.equal(JSON.stringify(await restart()), JSON.stringify({ ok: true, idle: true }));
+  assert.equal(local.token, proposal);
+  assert.equal(local.nextToken, null);
+  assert.deepEqual(calls, ['claim', 'renew', 'renew', 'claim']);
 });

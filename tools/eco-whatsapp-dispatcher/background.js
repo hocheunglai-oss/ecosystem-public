@@ -3,7 +3,7 @@ const whatsAppOrigin = 'https://web.whatsapp.com';
 const local = chrome.storage.local;
 const securedStorage = local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
 const session = chrome.storage.session;
-let active = false, changing = false, delivering = false; // The entire paired centre shares one queue, even across tabs.
+let active = false, changing = false, delivering = false, rotating = false; // The entire paired centre shares one queue, even across tabs.
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -36,8 +36,8 @@ chrome.tabs.onUpdated.addListener((id, change) => {
 
 async function credential() {
   await securedStorage;
-  const { token, paused } = await local.get(['token', 'paused']);
-  return { token: tokenFormat.test(token ?? '') ? token : '', paused: paused === true };
+  const { token, nextToken, paused } = await local.get(['token', 'nextToken', 'paused']);
+  return { token: tokenFormat.test(token ?? '') ? token : '', nextToken, paused: paused === true };
 }
 
 class DispatcherError extends Error {}
@@ -46,7 +46,7 @@ async function request(action, token, job, timeout = 12000) {
   const response = await fetch(url, {
     method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(timeout),
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-    body: JSON.stringify({ action, ...(job ? { id: job.id, claimToken: job.claimToken } : {}) }),
+    body: JSON.stringify({ action, ...(action === 'renew' ? { nextCode: job.nextCode } : job ? { id: job.id, claimToken: job.claimToken } : {}) }),
   });
   if (response.status === 401) {
     // A replaced code cannot recover by polling. A rejected new code must
@@ -55,7 +55,7 @@ async function request(action, token, job, timeout = 12000) {
     if ((await credential()).token === token) {
       releaseWake();
       setWarning(true);
-      await local.set({ token: '', paused: false });
+      await local.set({ token: '', nextToken: null, paused: false });
       await session.set({ lastPoll: 0, connectionIssue: message });
     }
     throw new DispatcherError(message);
@@ -66,6 +66,26 @@ async function request(action, token, job, timeout = 12000) {
   }
   if (!response.ok) throw new Error('ECO connection unavailable.');
   return response.json();
+}
+
+// Persist the proposal before contacting ECO. If the reply is lost, even
+// across a restart, prove possession of the same replacement before polling.
+async function rotate(token, nextToken) {
+  rotating = true;
+  try {
+    if (!nextToken) {
+      nextToken = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+        .replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+      await local.set({ nextToken });
+    }
+    const result = await request('renew', token, { nextCode: nextToken }, 6000);
+    if (typeof result?.renewed !== 'boolean') throw new Error('Renewal unconfirmed.');
+    const current = result.renewed ? nextToken : token;
+    await local.set({ token: current, nextToken: null });
+    return current;
+  } finally {
+    rotating = false;
+  }
 }
 
 async function waitFor(delays, check) {
@@ -206,10 +226,12 @@ async function report(token, receipt) {
 
 async function processQueue(tabId, documentId, reportOnly, blocked) {
   clearTimeout(pollTimer);
-  const { token, paused } = await credential();
-  if (!token || paused) return;
+  const current = await credential();
+  if (!current.token || current.paused) return;
   const { receipt, lastIssue: previousIssue } = await session.get(['receipt', 'lastIssue']);
-  if (receipt) return report(token, receipt);
+  if (receipt) return report(current.token, receipt);
+  if (changing) return;
+  let token = current.nextToken ? await rotate(current.token, current.nextToken) : current.token;
   if (reportOnly) {
     if (!blocked) return;
     await checkTab(tabId);
@@ -228,6 +250,7 @@ async function processQueue(tabId, documentId, reportOnly, blocked) {
     return;
   }
   const { job } = claim;
+  if (!job && claim.renew === true && !changing) token = await rotate(token);
   let action = 'failed-before-send', lastIssue = '';
   try {
     await checkConnection(token);
@@ -284,10 +307,11 @@ async function disconnect() {
   if (active || (receipt && receipt.expires > Date.now())) {
     throw new DispatcherError('Delivery in progress. Try again shortly.');
   }
-  const { token } = await credential();
-  if (token) {
+  const current = await credential();
+  if (current.token) {
     let result;
     try {
+      const token = current.nextToken ? await rotate(current.token, current.nextToken) : current.token;
       result = await request('disconnect', token, undefined, 6000);
     } catch {
       // A 401 has already removed an expired or replaced code. If the result
@@ -307,7 +331,7 @@ async function disconnect() {
     }
   }
   releaseWake();
-  await local.remove(['token', 'paused']);
+  await local.remove(['token', 'nextToken', 'paused']);
   await session.clear();
   setWarning(false);
 }
@@ -322,13 +346,14 @@ async function control(input) {
     await request('heartbeat', input.code);
     await session.clear();
     setWarning(false);
-    await local.set({ token: input.code, paused: false });
+    await local.set({ token: input.code, nextToken: null, paused: false });
   }
   if (input.type === 'pause') {
-    const { token } = await credential();
+    let { token, nextToken } = await credential();
     if (!token) throw new DispatcherError('Reconnect to ECO.');
     // Stop locally even when the network is down. Resume only after ECO confirms.
     if (!input.paused) {
+      if (nextToken) token = await rotate(token, nextToken);
       await request('heartbeat', token);
       await session.set({ connectionIssue: '' });
     }
@@ -337,17 +362,20 @@ async function control(input) {
       releaseWake();
       setWarning(false);
       await session.remove('lastPoll');
-      await request('pause', token, undefined, 4000).catch(async error => {
+      try {
+        if (nextToken) token = await rotate(token, nextToken);
+        await request('pause', token, undefined, 4000);
+      } catch (error) {
         if (!(await credential()).token) throw error;
         throw new DispatcherError('Paused here. ECO will detect the missed polls.');
-      });
+      }
     }
   }
 }
 
 async function popup(input) {
   if (input.type !== 'state') {
-    if (changing) throw new DispatcherError('Dispatcher busy. Try again shortly.');
+    if (changing || rotating) throw new DispatcherError('Dispatcher busy. Try again shortly.');
     changing = true;
     try { await control(input); } finally { changing = false; }
   }

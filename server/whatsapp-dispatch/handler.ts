@@ -7,7 +7,7 @@ import type { createAuthGateway } from '../auth/gateway.ts';
 import { ApiError } from '../auth/validation.ts';
 
 type AccountGateway = Pick<ReturnType<typeof createAuthGateway>, 'authenticatedRpc' | 'cookies'>;
-type DispatchRpc = (args: { p_token_hash: string; p_action: string; p_enquiry?: string; p_claim?: string }) => Promise<unknown>;
+type DispatchRpc = (args: { p_token_hash: string; p_action: string; p_next_hash?: string; p_enquiry?: string; p_claim?: string }) => Promise<unknown>;
 type Delivery = SingaporeEnquiryMessage & {
   items?: SingaporeEnquiryMessage[];
   reissue?: string | null;
@@ -77,6 +77,14 @@ export async function handleWhatsAppDispatch(request: Request, config: AuthConfi
     const token = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
     if (!token) throw new ApiError(401, 'Connect the ECO dispatcher.');
     const action = typeof input.action === 'string' ? input.action : '';
+    if (action === 'renew') {
+      const next = input.nextCode;
+      if (Object.keys(input).length !== 2 || typeof next !== 'string' ||
+          !/^[A-Za-z0-9_-]{43}$/.test(next) || next === token) throw new ApiError(400, 'Invalid dispatcher request.');
+      const result = await run({ p_token_hash: hash(token), p_action: action, p_next_hash: hash(next) }) as { renewed?: boolean };
+      if (typeof result?.renewed !== 'boolean') throw new ApiError(503, 'Dispatcher unavailable. Try again.');
+      return respond({ renewed: result.renewed });
+    }
     const jobAction = ['reserve','sent','review','failed-before-send'].includes(action);
     if (jobAction ? Object.keys(input).length !== 3 || typeof input.id !== 'string' || !uuid.test(input.id)
       || typeof input.claimToken !== 'string' || !uuid.test(input.claimToken)
@@ -84,9 +92,9 @@ export async function handleWhatsAppDispatch(request: Request, config: AuthConfi
     const args = { p_token_hash: hash(token), p_action: action, ...(jobAction ? { p_enquiry: input.id as string, p_claim: input.claimToken as string } : {}) };
     const result = await run(args);
     if (action !== 'claim') return respond(result);
-    const { job, paused } = result as { job: Delivery | DispatchCheck | null; paused?: boolean };
+    const { job, paused, renew } = result as { job: Delivery | DispatchCheck | null; paused?: boolean; renew?: boolean };
     if (paused === true) return respond({ job: null, paused: true });
-    if (!job) return respond({ job: null });
+    if (!job) return respond(renew === true ? { job: null, renew: true } : { job: null });
     try {
       return respond({ job: { id: job.id, claimToken: job.claimToken, groupName: job.groupName, message: outgoingText(job) } });
     } catch (error) {

@@ -958,3 +958,14 @@
 }
 .profile-catalog-heading + .port-document-list button { grid-template-columns: auto minmax(0,1fr) minmax(0,auto) auto; }
 .profile-catalog-heading + .port-document-list small { overflow-wrap: anywhere; }
+
+:root[data-interface=mobile] .knowledge-table-wrap table {
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+  &:has(col:nth-child(2):last-child) {
+    min-width:0!important;
+    table-layout:fixed;
+    & col { width:auto!important }
+    & col:first-child { width:38%!important }
+  }
+}

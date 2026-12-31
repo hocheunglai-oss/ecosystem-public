@@ -133,13 +133,3 @@
     --ui-control-padding: 3px 8px;
   }
 }
-/* Personal Details is a desktop dialog; its account fields stay comfortably sized. */
-:root .profile-window.window-dialog { background: var(--surface); color: var(--ink); }
-:root .profile-window.window-dialog > .modal-head h2 { min-width: 0; color: var(--ink); font-size: 20px; }
-:root .profile-window.window-dialog > :is(form, .profile-signout, .profile-error) { width: 100%; max-width: 540px; margin-inline: auto; }
-:root .profile-window.window-dialog label > span { color: var(--muted); }
-:root .profile-window.window-dialog input { color: var(--ink); background: var(--surface); border-color: var(--line); }
-:root .profile-window.window-dialog .modal-window-tools button { color: var(--ink); background: var(--surface); border-color: var(--line); }
-:root .profile-window.window-dialog .profile-signout { color: var(--ink); border-color: var(--line); background: var(--ws-field, var(--surface)); }
-:root .profile-window.window-dialog .profile-signout:hover { background: color-mix(in srgb, var(--line) 30%, var(--surface)); }
-:root .profile-window.window-dialog .profile-error { color: #be4259; }

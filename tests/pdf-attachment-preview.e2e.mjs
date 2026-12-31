@@ -1,4 +1,4 @@
-import { openDesktopControl, withDesktopControls } from './fixtures/desktop-controls.mjs';
+import { withDesktopControls } from './fixtures/desktop-controls.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -84,8 +84,7 @@ for (const engine of engines) {
       await button(nav, 'Ports & Suppliers').click(); await button(nav, 'Countries & Ports').click();
       const workspace = page.getByRole('dialog', { name: 'Countries & Ports', exact: true });
       await selectSingaporeProfile(workspace);
-      await openLocationSettings(workspace);
-      await openDesktopControl(workspace.locator('.knowledge-header .attachments-trigger').first());
+      await openLocationSettings(workspace, workspace.locator('.knowledge-header .attachments-trigger').first());
       const files = page.getByRole('dialog', { name: 'Attachments', exact: true });
       await expect(button(files, 'Upload files')).toBeEnabled();
       await files.getByLabel('Upload attachments', { exact: true }).setInputFiles([

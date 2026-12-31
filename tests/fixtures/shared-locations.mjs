@@ -1,3 +1,5 @@
+import { withDesktopControls } from './desktop-controls.mjs';
+import { expect } from '@playwright/test';
 import { tsImport } from 'tsx/esm/api';
 
 const domain = await tsImport('./shared-location-domain.ts', import.meta.url);
@@ -136,8 +138,13 @@ export async function selectSingaporeProfile(workspace) {
   await singapore.waitFor();
 }
 
-export async function openLocationSettings(workspace) {
+export async function openLocationSettings(workspace, action) {
   const header = workspace.locator('.knowledge-location-header');
-  await header.getByRole('button', { name: 'Location settings', exact: true }).click();
-  await header.locator('.knowledge-settings-panel').waitFor();
+  const settings = header.getByRole('button', { name: 'Location settings', exact: true });
+  if (workspace.page().viewportSize().width <= 760) await expect(settings).toHaveCount(0);
+  await withDesktopControls(workspace.page(), async () => {
+    await settings.click();
+    await header.locator('.knowledge-settings-panel').waitFor();
+    await action.click();
+  });
 }

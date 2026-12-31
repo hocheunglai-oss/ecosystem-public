@@ -148,8 +148,22 @@ for (const [engine,browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(second.locator('.shared-supplier-grades [data-grade]')).toHaveCount(3);
         const gradeColours=await first.locator('.shared-supplier-grades [data-grade]').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).backgroundColor));
         assert.equal(new Set(gradeColours).size,3,'HSFO, VLSFO and LSMGO have distinct colour fills');
+        if(width<760){
+          await expect(first.locator('.shared-supplier-row-actions')).toBeHidden();
+          const sizes=await table.locator('tbody tr').evaluateAll(rows=>rows.map(row=>[row.offsetHeight,row.scrollWidth-row.clientWidth]));
+          assert.ok(sizes.every(([height,overflow])=>height<=46 && overflow<=1), JSON.stringify(sizes));
+          await screenshot(page,`${prefix}-compact`,width);
+          const toggle=first.locator('button.shared-supplier-grades');
+          await toggle.tap();
+          await expect(first.locator('.shared-supplier-terms').first()).toBeVisible();
+          await expect(first.locator('.supplier-pic-cell')).toBeVisible();
+          await toggle.tap();
+          await expect(toggle).toHaveAttribute('aria-expanded','false');
+          await toggle.tap();
+        }
         await expect(first.getByRole('button',{name:'CONTACT (1)',exact:true})).not.toHaveClass(/is-empty/);
         await expect(first.getByRole('button',{name:'FIXTURES',exact:true})).toHaveClass(/has-information/);
+        if(width<760)await empty.locator('button.shared-supplier-grades').tap();
         for(const name of ['BDN','CONTACT (0)','BARGE FLEET (0)','FIXTURES']) await expect(empty.getByRole('button',{name,exact:true})).toHaveClass(/is-empty/);
         if(width>=760)assert.ok((await first.boundingBox()).height<=46,'SPC desktop row remains compact');
         await expect(workspace.getByLabel('Supplier PIC filter',{exact:true})).toBeVisible();
@@ -165,6 +179,7 @@ for (const [engine,browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(table).toContainText('BUNKERHOUSE');
         await workspace.getByLabel('Supplier PIC filter',{exact:true}).selectOption('');
         await expect(table.locator('tbody tr')).toHaveCount(3);
+        if(width<760)await first.locator('button.shared-supplier-grades').tap();
         for(const [button,title,text] of [['BDN','BDN','ISO 8217:2017'],['CONTACT (1)','CONTACT','SALES DESK'],['BARGE FLEET (1)','BARGE FLEET','FIXTURE BARGE'],['FIXTURES','FIXTURES','SHARED VESSEL']]){
           await first.getByRole('button',{name:button,exact:true}).click();
           const quick=page.getByRole('dialog',{name:`BP MARINE · ${title}`,exact:true});
@@ -205,6 +220,7 @@ for (const [engine,browserType] of [['chromium',chromium],['webkit',webkit]]) {
           await expect(workspace.getByRole('button',{name:'SPC VIEW',exact:true})).toHaveAttribute('aria-pressed','true');
         }
         state.fixtureFailure=true;
+        if(width<760)await empty.locator('button.shared-supplier-grades').tap();
         await empty.getByRole('button',{name:'FIXTURES',exact:true}).click();
         const noFixtures=page.getByRole('dialog',{name:'EMPTY SUPPLIER · FIXTURES',exact:true});
         await expect(noFixtures.getByRole('alert')).toContainText('Fixture history unavailable');
@@ -304,6 +320,7 @@ for (const [engine,browserType] of [['chromium',chromium],['webkit',webkit]]) {
           }else{
             await expect(table.getByRole('button',{name:/CHANGE SUPPLIER PIC/})).toHaveCount(0);
             await expect(workspace.getByRole('button',{name:'Add supplier',exact:true})).toHaveCount(0);
+            if(width<760)await table.locator('button.shared-supplier-grades').first().tap();
             await table.locator('tbody tr').first().getByRole('button',{name:'CONTACT (1)',exact:true}).click();
             const quick=page.getByRole('dialog',{name:'BP MARINE · CONTACT',exact:true});
             await expect(quick).toContainText('SALES DESK');

@@ -76,6 +76,8 @@ for (const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       const portId=sharedLocations(context).seed((saved,{text})=>{
         saved.knowledgeRecords['country:Japan']={version:7,layoutVersion:2,sections:[{id:'readability',title:'READABILITY FIXTURE',blocks:[
           {id:'paragraph',type:'text',title:'OPERATING BACKGROUND',text},
+          {id:'steps',type:'table',title:'STEPS',columns:[{id:'step',name:'STEP',width:210},{id:'action',name:'REQUIRED ACTION',width:600}],
+           rows:[{id:'record',cells:['RECORD AND REPORT','A LONGER ACTION SHOULD WRAP WITHIN THE WIDTH OF THE SECOND COLUMN ON PHONES.']}]},
           {id:'comparison',type:'table',title:'COMPARISON',columns:[{id:'one',name:'PORT',width:240},{id:'two',name:'DETAILS',width:240},{id:'three',name:'REFERENCE',width:240}],rows:[{id:'first',cells:['CHIBA','CONFIRMED','https://Example.test/PortData?Key=AbC']}]}]}]};
         const port=saved.ports.find(port=>port.name.toLowerCase()==='singapore');
         if(!port)throw new Error('Singapore fixture port absent');
@@ -108,6 +110,15 @@ for (const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       if(width===1440)assert.ok(measure.width<=87*measure.ch,'Long prose is bounded to a readable line length');
       await readableBlueLink(prose.getByRole('link'));
       await prose.evaluate(node=>node.scrollIntoView({block:'start'}));await shot('read-prose');
+      if(width<760){
+        const steps=workspace.getByRole('region',{name:'STEPS',exact:true});
+        await steps.scrollIntoViewIfNeeded();
+        assert.ok(await steps.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        const fonts=await steps.locator('tbody .knowledge-cell-value').evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el).fontSize));
+        assert.equal(fonts.length,2);
+        assert.equal(fonts[0],fonts[1]);
+        await shot('two-columns');
+      }
       const table=workspace.getByRole('region',{name:'COMPARISON',exact:true});
       const textCard=await prose.evaluate(node=>{const box=node.closest('.knowledge-block').getBoundingClientRect();return {x:box.x,width:box.width};});
       const tableCard=await table.evaluate(node=>{const box=node.closest('.knowledge-block').getBoundingClientRect();return {x:box.x,width:box.width};});

@@ -160,8 +160,7 @@ for(const engine of (process.env.ECO_SHARED_LOCATION_ENGINES||'chromium,webkit')
       assert.deepEqual(db.envelope.snapshot.knowledgeHistory,[],'Current reads do not carry before/after archives');
       assert.deepEqual(db.envelope.snapshot.contributions,[],'Current reads do not carry full proposal bodies');
       assert.equal(db.history.length,26,'Older history survives a fresh edit');
-      await openLocationSettings(workspace);
-      await button(profile,/^History(?: \d+)?$/i).click();
+      await openLocationSettings(workspace, button(profile,/^History(?: \d+)?$/i));
       await expect(profile.locator('.knowledge-history-row')).toHaveCount(20);
       await button(profile,'Load more').click();await expect(profile.locator('.knowledge-history-row')).toHaveCount(26);
       await expect(button(profile,'Load more')).toHaveCount(0);

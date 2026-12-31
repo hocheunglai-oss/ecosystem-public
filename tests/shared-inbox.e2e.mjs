@@ -1,4 +1,3 @@
-import { expandEnquiry } from './fixtures/mobile-enquiry.mjs';
 import { activateDeveloperMode } from './fixtures/test-workspace.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -202,7 +201,8 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await activateDeveloperMode(page); await expect(control(page)).toBeEnabled(); await openInbox(page);
       await verifyPolling(page, session, inbox);
       await inbox.getByRole('button', { name: 'Load more', exact: true }).click(); await expect(inbox.locator('.inbox-notification-row')).toHaveCount(53); await shot('notifications');
-      await inbox.locator('.inbox-item').filter({ hasText: 'FIXTURE 53' }).click(); const enquiry = page.getByRole('dialog', { name: 'Enquiries', exact: true }); await expandEnquiry(enquiry, 'Original enquiry');
+      await inbox.locator('.inbox-item').filter({ hasText: 'FIXTURE 53' }).click(); const enquiry = page.getByRole('dialog', { name: 'Enquiries', exact: true });
+      await expect(enquiry.getByLabel('Raw enquiry',{exact:true})).toBeVisible();
       await expect(enquiry.getByRole('textbox', { name: 'Raw enquiry', exact: true })).toHaveValue(shared.items[0].rawText);
       await expect.poll(() => shared.items[0].read).toBe(true); await shot('parser');
       await page2.goto(base); await settled(page2); await expect(page2.locator('.inbox-count')).toHaveText('52'); await openInbox(page2); await expect(panel(page2).locator('.inbox-item').filter({ hasText: 'FIXTURE 53' })).not.toHaveClass(/is-unread/);

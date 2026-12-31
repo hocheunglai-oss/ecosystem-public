@@ -721,7 +721,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
           await work.locator(`[data-incoming-id="${receipt.id}"]`).getByRole('button',{name:'Open SHARED FIXTURE',exact:true}).click();
           const input=work.getByLabel('Raw enquiry',{exact:true});
           await expect(input).toHaveValue(raw);
-          await expandEnquiry(work,'Original enquiry');
+          await expect(input).toBeVisible();
           if(theme==='dark') await input.fill('');
           else await (width<760 ? await menuFor(work) : work).getByRole('button',{name:'CLEAR',exact:true}).click();
           await expect(work.getByLabel('Vessel',{exact:true})).toHaveValue('');
@@ -769,6 +769,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       }
       await page.goto(base,{waitUntil:'domcontentloaded'});let dialog=await openEnquiry(page);
       const newQueue=dialog.getByRole('region',{name:'New enquiries',exact:true});
+      if (width < 760) await expect(dialog.locator('.center-incoming-list h3 small')).toHaveCount(0);
       await newQueue.locator(`[data-incoming-id="${receipt.id}"]`).getByRole('button',{name:'Open SHARED FIXTURE',exact:true}).click();
       const rawInput=dialog.getByLabel('Raw enquiry',{exact:true});
       await expect(rawInput).toHaveValue(raw);await expect(rawInput).toBeEditable();
@@ -819,13 +820,20 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await dialog.getByLabel('Vessel',{exact:true}).fill(longVessel);
       await expect(dialog.getByRole('button',{name:'Send to SPC',exact:true})).toBeEnabled();
       const buyer=dialog.getByLabel('Buyer',{exact:true}),port=dialog.getByLabel('Port',{exact:true});
-      await expandEnquiry(dialog, 'Original enquiry');
-      await expect(buyer).toBeVisible();
-      await expect(buyer).toBeDisabled();
-      await expect(buyer).toHaveValue('COMING IN ECO 2.0');
+      if (width < 760) {
+        await expect(buyer).toHaveCount(0);
+        await expect(rawInput).toBeVisible();
+        const [source, output, vessel] = await Promise.all([rawInput, dialog.getByLabel('Standard format',{exact:true}),
+          dialog.getByLabel('Vessel',{exact:true})].map(field => field.boundingBox()));
+        assert.ok(source.y + source.height <= output.y && output.y + output.height <= vessel.y);
+      } else {
+        await expect(buyer).toBeVisible();
+        await expect(buyer).toBeDisabled();
+        await expect(buyer).toHaveValue('COMING IN ECO 2.0');
+        assert.notEqual(await buyer.evaluate(node=>getComputedStyle(node).backgroundColor),await dialog.getByLabel('Vessel',{exact:true}).evaluate(node=>getComputedStyle(node).backgroundColor));
+      }
       await expect(port).toBeEditable();await expect(port).toHaveValue(/singapore/i);
       await expect(dialog.getByRole('combobox',{name:'Port',exact:true})).toHaveCount(1);
-      assert.notEqual(await buyer.evaluate(node=>getComputedStyle(node).backgroundColor),await dialog.getByLabel('Vessel',{exact:true}).evaluate(node=>getComputedStyle(node).backgroundColor));
       if (width >= 760) await expect(dialog.getByRole('button',{name:'Feedback for ecosystem',exact:true})).toHaveCSS('background-color','rgb(0, 111, 238)');
       if (width < 760) await menuFor(dialog);
       const clear=dialog.getByRole('button',{name:'CLEAR',exact:true});
@@ -842,8 +850,25 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(dialog.locator('.enquiry-review')).not.toContainText('Select an entity');
       const eta=dialog.getByLabel('ETA',{exact:true});
       if (width < 760) {
-        await dialog.getByLabel('ETA calendar').fill('2026-10-26');
+        const calendar=dialog.getByRole('button',{name:'ETA calendar'});
+        await calendar.click();
+        const from=dialog.getByLabel('ETA from'), to=dialog.getByLabel('ETA to');
+        await from.fill('2026-10-26');
         await expect(eta).toHaveValue('26 OCT 2026');
+        await from.fill('2026-12-31');
+        await to.fill('2027-01-12');
+        await expect(eta).toHaveValue('31 DEC 2026 - 12 JAN 2027');
+        await expect(dialog.getByLabel('Standard format',{exact:true})).toHaveValue(/SG 31 DEC - 12 JAN /);
+        await calendar.click();
+        await expect(from).toBeHidden();
+        await calendar.click();
+        await expect(to).toHaveAttribute('min','2026-12-31');
+        await expect(from).toHaveAttribute('max','2027-01-12');
+        await from.fill('2026-12-30');
+        await expect(to).toHaveValue('2027-01-12');
+        await to.fill('');
+        await expect(eta).toHaveValue('30 DEC 2026');
+        await calendar.click();
       }
       await eta.fill('25 OCT 2026 - 28');
       await expect(eta).toHaveAttribute('aria-invalid','true');

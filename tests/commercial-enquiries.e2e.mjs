@@ -669,6 +669,25 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
           await cancel.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
           await expect.poll(()=>[...emptyState.records.values()][0]?.outcome).toBe('cancelled');
           assert.equal([...emptyState.records.values()][0].source.rawText,raw);
+          await expect(input).toBeEditable();
+          await expect(work.getByLabel('Standard format',{exact:true})).toHaveValue('');
+          await expect(work.locator('.enquiry-reminders')).toBeHidden();
+          await input.fill('VESSEL: SAMPLE FUEL\nIMO: 9319466\nPORT: SINGAPORE\nETA: 20 OCT 2026\nHSFO: 180 MT\nLSMGO: 40-60 MT');
+          const preview=work.getByLabel('Standard format',{exact:true});
+          await expect(preview).toHaveValue(/HSFO 180 MT.*LSMGO 40-60 MT/);
+          await expect(preview).toHaveJSProperty('readOnly',true);
+          await work.getByRole('button',{name:'RMK500',exact:true}).click();
+          const mgo=work.getByRole('button',{name:'MGO S0.5% MAX',exact:true});
+          await mgo.click();
+          await expect(preview).toHaveValue(/\*RMK500 180 MT\* \/ MGO S0\.5% MAX 40-60 MT$/);
+          await preview.scrollIntoViewIfNeeded();
+          await editor.screenshot({path:resolve(out,`${engine}-${width}-${theme}-specifications.png`),animations:'disabled'});
+          await work.getByLabel('LSMGO',{exact:true}).fill('');
+          await expect(work.locator('.enquiry-reminders')).toContainText('Confirm the LSMGO quantity');
+          await expect(work.getByRole('button',{name:'Send to SPC',exact:true})).toBeDisabled();
+          await mgo.click();
+          await work.getByLabel('LSMGO',{exact:true}).fill('60');
+          await expect(preview).toHaveValue(/RMK500 180 MT.*LSMGO 60 MT$/);
         } finally {await emptyContext.close();}
         const choiceContext=await browser.newContext(settings);
         try {
@@ -767,6 +786,9 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(history).toContainText('5 Oct 2026SUPPLIER A · SUPPLIER B');
       await expect(history).toContainText('Name only');
       await expect(history).toContainText('6 Oct 2026NOT TIMELY OFFERED');
+      const reminders=dialog.locator('.center-command-bar + .enquiry-reminders');
+      await expect(reminders.locator('.enquiry-review')).toContainText('CBM');
+      await expect(reminders.getByRole('region',{name:'Vessel history'})).toBeVisible();
       await history.scrollIntoViewIfNeeded();
       assert.ok(await history.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && [...el.children].every(row=>
         getComputedStyle(row).borderInlineStartWidth==='4px' && row.scrollWidth<=row.clientWidth+1)));
@@ -960,6 +982,12 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await cancel.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
       await expect(savedDraft).toHaveCount(0);
       assert.equal(state.records.get(uncertain.id).outcome,'cancelled');
+      const fresh=dialog.getByLabel('Raw enquiry',{exact:true});
+      await expect(fresh).toHaveValue('');
+      await expect(fresh).toBeEditable();
+      await expect(standard).toHaveValue('');
+      await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue('');
+      await expect(dialog.locator('.enquiry-reminders')).toBeHidden();
 
       // A pre-fix saved draft has automatic vessel and port errors plus a real edit.
       const legacyId = '40000000-0000-4000-8000-000000000007';

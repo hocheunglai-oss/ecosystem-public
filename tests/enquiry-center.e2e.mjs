@@ -368,17 +368,17 @@ await scenario('Raw RMK and viscosity survive parse Confirm and reload', async p
   const dialog = await openCenter(page);
   const raw = normal.replace('PACIFIC HORIZON', 'QUALIFIER VOYAGER').replace('VLSFO: 450 MT', 'RMK380: 1000 MT\nVLSFO: 450 MT 80 cSt MIN');
   await paste(dialog, raw, 'QUALIFIER VOYAGER');
-  await expect(dialog.getByRole('button', { name: 'RMK', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('button', { name: 'RMK500', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await expect(dialog.getByRole('button', { name: '80cst min', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const saved = await confirm(page, dialog, 'QUALIFIER VOYAGER');
   assert.equal(saved.rmk, true);
   assert.deepEqual(saved.vlsfoMaxRemarks, ['80cst min']);
-  assert.match(saved.formattedText, /1,?000 MT RMK/);
+  assert.match(saved.formattedText, /RMK 1,?000 MT/);
   assert.match(saved.formattedText, /80CST MIN/);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await openCenter(page);
   await rowFor(center(page), saved.id).getByRole('button', { name: 'Open QUALIFIER VOYAGER', exact: true }).click();
-  await expect(center(page).getByRole('button', { name: 'RMK', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(center(page).getByRole('button', { name: 'RMK500', exact: true })).toHaveAttribute('aria-pressed', 'false');
 });
 
 await scenario('Mobile center keeps search parser and actions within the viewport', async page => {

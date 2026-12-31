@@ -30,7 +30,7 @@ export type ParsedEnquiry = {
   confidence: 'high' | 'medium' | 'low'
 }
 
-const fuelKeys = ['hsfo', 'vlsfo', 'lsmgo'] as const
+export const fuelKeys = ['hsfo', 'vlsfo', 'lsmgo'] as const
 const cleanKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 const gradePattern = /\b(VLSFO|VSLFO|LSMFO|LSFO|HSFO|HFO|IFO|RMK|LSMGO|MGO|DMA|DMB|MDO|LSGO)\b/gi
 const canonicalGrade = (value: string) => /^(?:VLSFO|VSLFO|LSMFO|LSFO)$/i.test(value)
@@ -69,6 +69,11 @@ function standaloneNonMtQuantity(line: string): boolean {
   return new RegExp(`^(?:${unsupportedUnitPattern.source})\\.?$`, 'i').test(unit)
 }
 
+export function singleQuantity(products: EnquiryProduct[]) {
+  const range = products.length === 1 && parseProductQuantity(products[0].quantityText)
+  return range && range.min === range.max ? range.min : 0
+}
+
 export function productsFromFields(fields: ProductFields): EnquiryProduct[] {
   return fuelKeys.flatMap(key => fields[key]?.trim()
     ? [{ grade: key.toUpperCase() as EnquiryProduct['grade'], quantityText: fields[key]!.trim() }]
@@ -89,7 +94,15 @@ export function stripCommercialDetails(value: string): string {
     .filter(Boolean).join('\n')
 }
 
-export const specialEnquiryRemarks = ['COQ REQUIRED', '30D QUALITY TIME BAR', 'BIMCO TERMS'] as const
+export const fuelSpecifications = { hsfo: 'RMK500', lsmgo: 'MGO S0.5% MAX' } as const
+export function enquiryRemarkParts(remarks: string) {
+  return remarks.split(/[/\n]/).map(part => part.trim()).filter(Boolean)
+}
+export function missingSpecificationGrade(terms: readonly string[], products: readonly EnquiryProduct[]) {
+  return fuelKeys.find(key => key !== 'vlsfo' && terms.includes(fuelSpecifications[key]) &&
+    !products.some(product => product.grade === key.toUpperCase()))?.toUpperCase()
+}
+export const specialEnquiryRemarks = [...Object.values(fuelSpecifications), 'COQ REQUIRED', '30D QUALITY TIME BAR', 'BIMCO TERMS'] as const
 export const enquiryViscosities = ['80cst min', '80cst max', '120cst max', '180cst max'] as const
 const viscosityPattern = /\b(80|120|180)\s*cst\s*(min|max)\b/gi
 
@@ -410,8 +423,7 @@ export function parseEnquiry(raw: string, companies: ParserCompany[], ports: Par
     else if (value || mentionedGrades.includes(grade as EnquiryProduct['grade'])) warnings.push(`Confirm the ${grade} quantity in MT.`)
   }
   const products = productsFromFields(fields)
-  const onlyQuantity = products.length === 1 ? parseProductQuantity(products[0].quantityText) : null
-  const quantity = onlyQuantity?.min === onlyQuantity?.max ? onlyQuantity?.min ?? 0 : 0
+  const quantity = singleQuantity(products)
   const grade = products[0]?.grade || mentionedGrades[0] || ''
   if (!products.length && !warnings.some(warning => /quantity/i.test(warning))) warnings.push('Confirm a product and quantity in MT.')
   const schedule = reviewedEta(source, spc.eta, undefined, referenceDay)
@@ -483,14 +495,16 @@ export function formatEnquiry(fields: ProductFields & {
 }) {
   const products = fields.products ?? productsFromFields(fields)
   const quantities: ProductFields = {}
-  if (products.length) {
-    for (const product of products) {
-      const quantity = parseProductQuantity(product.quantityText)
-      if (quantity) quantities[product.grade.toLowerCase() as keyof ProductFields] = quantity.min === quantity.max ? String(quantity.min) : `${quantity.min}-${quantity.max}`
-    }
-  } else if (fields.grade && fields.quantity !== undefined && Number.isFinite(fields.quantity) && fields.quantity > 0) {
-    const match = fields.grade.match(gradePattern)?.[0]
-    if (match) quantities[canonicalGrade(match).toLowerCase() as keyof ProductFields] = String(fields.quantity)
+  const amount = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 20 })
+  for (const { grade, quantityText } of products) {
+    const range = parseProductQuantity(quantityText)
+    if (!range) continue
+    const { min, max } = range
+    quantities[grade.toLowerCase() as keyof ProductFields] = min === max ? amount(min) : amount(min) + '-' + amount(max)
+  }
+  if (!products.length && fields.quantity && fields.quantity > 0 && Number.isFinite(fields.quantity)) {
+    const grade = gradesIn(fields.grade || '')[0]
+    if (grade) quantities[grade.toLowerCase() as keyof ProductFields] = amount(fields.quantity)
   }
   const vessel = stripCommercialDetails(fields.vessel).replace(/\s+/g, ' ').toUpperCase() || '[CONFIRM VESSEL]'
   const imo = stripCommercialDetails(fields.imo)
@@ -498,17 +512,20 @@ export function formatEnquiry(fields: ProductFields & {
   const eta = formatEnquiryEta(fields.eta)
   const viscosity = fields.vlsfoMaxRemarks?.length === 1
     ? enquiryViscosities.find(option => option === fields.vlsfoMaxRemarks![0]) : undefined
+  const terms = enquiryRemarkParts(stripCommercialDetails(fields.remarks || '').toUpperCase())
   const fuel = fuelKeys.flatMap(key => {
     const value = quantities[key]
-    if (!value) return []
-    const grade = key === 'hsfo' && fields.rmk ? 'RMK' : key.toUpperCase()
-    const amount = value.split('-').map(bound => Number(bound).toLocaleString('en-US', { maximumFractionDigits: 20 })).join('-')
+    // The original RMK flag may refer to another viscosity. Only an explicit selection means RMK500.
+    const modifier = key === 'vlsfo' ? '' : fuelSpecifications[key]
+    const selected = terms.includes(modifier)
+    if (!value) return selected ? [modifier + ' [CONFIRM QUANTITY]'] : []
+    const grade = selected ? modifier : key === 'hsfo' && fields.rmk ? 'RMK' : key.toUpperCase()
     const spec = key === 'vlsfo' && viscosity ? ' *' + viscosity.toUpperCase() + '*' : ''
-    const label = grade + spec + ' ' + amount + ' MT'
+    const label = grade + spec + ' ' + value + ' MT'
     return [key === 'hsfo' ? '*' + label + '*' : label]
   })
-  const remarks = stripCommercialDetails(fields.remarks || '').split(/\s+\/\s+|\n/).filter(Boolean)
-    .filter(term => !quantities.vlsfo || term.trim().toLowerCase() !== viscosity).map(term => term.toUpperCase())
+  const remarks = terms.filter(term => !Object.values(fuelSpecifications).some(spec => spec === term))
+    .filter(term => !quantities.vlsfo || term.toLowerCase() !== viscosity)
   if (fields.bimco && !remarks.includes('BIMCO TERMS')) remarks.push('BIMCO TERMS')
   const segments = [
     imo ? vessel + ' (' + imo + ')' : vessel,

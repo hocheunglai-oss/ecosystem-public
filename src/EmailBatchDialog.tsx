@@ -4,6 +4,7 @@ import { useSpcDestination } from './SpcDestinationPicker';
 import { type CommercialEnquiryMutation, type EmailBatchWrite, type SpcGroups } from '../shared/commercialEnquiries';
 import { combineMessageParts, formatReviewedMessage } from '../shared/singaporeMessage';
 import { directoryImos, batchDraft, batchFields, batchProblem, batchQuantity, suggestImo, vesselKey, type BatchDraft, type BatchLookups } from './lib/emailBatch';
+import { enquiryRemarkParts } from './lib/parser';
 import { EnquiryEtaInput } from './EnquiryEtaInput';
 import { vesselAndImo } from './lib/vesselSnippet';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
@@ -50,7 +51,7 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
   }, [actor.id, batchId, lookups]);
 
   const messages = rows.map(({reviewed}) => formatReviewedMessage({
-    ...reviewed, specialTerms: reviewed.remarks.toUpperCase().split(/[/\n]/).map(term => term.trim()),
+    ...reviewed, specialTerms: enquiryRemarkParts(reviewed.remarks.toUpperCase()),
   }));
   const issues = rows.map((row, i) => batchProblem(row, messages[i]));
   const incomplete = issues.filter(Boolean).length;

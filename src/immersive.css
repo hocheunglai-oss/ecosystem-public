@@ -691,39 +691,9 @@ body {
   flex-wrap: wrap;
   gap: 5px;
 }
-.enquiry-terms button {
-  padding: 6px 8px;
-  border: 1px solid #bdcdc4;
-  background: transparent;
-  color: #49665c;
-  font-size: 10px;
-  font-weight: 600;
-  border-radius: 3px;
-  cursor: pointer;
-}
-.enquiry-terms button[aria-pressed="true"] {
-  background: #d4ed8c;
-  border-color: #96af59;
-  color: #213c2c;
-}
-.enquiry-terms button:disabled {
-  cursor: default;
-}
-.enquiry-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  color: #527763;
-  cursor: pointer;
-}
 .enquiry-review {
   font-size: var(--ui-text-body);
   line-height: 1.5;
-  margin: 10px 0 0;
   color: var(--ui-danger);
 }
 .enquiry-review h4 {
@@ -904,10 +874,8 @@ body {
   width: 100%;
   display: block;
   padding: 12px;
-  border: 1px solid #c5d3c8;
-  border-radius: 3px;
-  color: #244752;
-  background: #fff9;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-control);
   resize: vertical;
   font-family: inherit;
   font-size: 12px;
@@ -915,13 +883,35 @@ body {
 }
 .center-format-heading {
   display: flex;
-  justify-content: space-between;
+  gap: 8px;
   align-items: center;
   margin-bottom: 5px;
 }
-.center-format-heading > div {
-  display: flex;
-  gap: 4px;
+#root .workspace-window textarea.center-standard:read-only {
+  --ui-field: var(--ui-raised);
+}
+.enquiry-reminders:not(:empty) {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 12px;
+  padding: 10px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-panel);
+  overflow-wrap: anywhere;
+}
+.enquiry-reminders > * {
+  min-width: 0;
+  margin-block: 0;
+}
+.enquiry-reminders > .enquiry-terms {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-label);
+  font-weight: var(--ui-weight-label);
+}
+.enquiry-reminders > .enquiry-review {
+  background: color-mix(in srgb, var(--ui-danger) 4%, var(--ui-field));
 }
 .spc-destination + .center-command-bar { grid-template-columns: 1fr 1fr auto; }
 .center-command-bar {
@@ -1189,7 +1179,6 @@ body {
   overflow-wrap: anywhere;
 }
 .enquiry-review, .enquiry-imo-review { --notice-tone: var(--ui-danger); }
-.enquiry-review { background: none; }
 #root .workspace-window .center-account-notice :is(p, span) {
   color: var(--ui-warning);
   font-size: var(--ui-text-label);

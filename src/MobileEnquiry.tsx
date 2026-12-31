@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { ArrowLeft, CalendarDays, ChevronDown, ChevronRight, Ellipsis, FileText, TriangleAlert, X } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, CalendarDays, ChevronDown, ChevronRight, Ellipsis, TriangleAlert, X } from 'lucide-react';
 import { formatEnquiryEta } from './lib/parser';
 import { normalizeSpcPort } from './vendor/fcuno/lib/spcEnquiryText';
 import type { CommercialProduct } from '../shared/commercialEnquiries';
@@ -7,12 +7,40 @@ import { fixtureSchedule } from './lib/fixtureSchedule';
 import { formatHolidayDate } from './lib/publicHolidays';
 import './mobile-enquiry.css';
 
-export function MobileEtaPicker({ day, eta, change }: { day: string; eta: string; change: (value: string) => void }) {
-  return <span className="phone-calendar">
-    <CalendarDays size={16} />
-    <input type="date" aria-label="ETA calendar" value={fixtureSchedule({ eta, createdAt: day })?.eta ?? ''}
-      onChange={event => change(event.target.value ? formatHolidayDate(event.target.value, true) : '')} />
-  </span>;
+export function EnquiryEtaField({ day, eta, editable, change, mobile, children }: {
+  mobile: boolean; children: ReactNode;
+  day: string; eta: string; editable: boolean; change: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!mobile) return <div className="center-eta">{children}</div>;
+  const schedule = fixtureSchedule({ eta, createdAt: day });
+  const from = schedule?.eta || '';
+  const to = schedule?.etaEnd || '';
+  const date = (value: string) => formatHolidayDate(value, true).replace('SEPT', 'SEP');
+  function setDates(first: string, last: string) {
+    if (last && last < first) return;
+    change(first ? date(first) + (last && last !== first ? ' - ' + date(last) : '') : '');
+  }
+  return <>
+    <div className="center-eta">
+      {children}
+      {from && <span className="phone-dates" aria-hidden="true">
+        {date(from)}{to && <><br/>{date(to)}</>}
+      </span>}
+      {editable && <button type="button" className="phone-calendar" aria-label="ETA calendar"
+        aria-expanded={open} onClick={() => setOpen(!open)}><CalendarDays size={17}/></button>}
+    </div>
+    {editable && open && <div className="phone-range">
+      <label className="field"><span>From</span>
+        <input type="date" aria-label="ETA from" value={from} max={to || undefined}
+          onChange={event => setDates(event.target.value, to)} />
+      </label>
+      <label className="field"><span>To</span>
+        <input type="date" aria-label="ETA to" value={to} min={from} disabled={!from}
+          onChange={event => setDates(from, event.target.value)} />
+      </label>
+    </div>}
+  </>;
 }
 
 export function batchSummary(items: {port?: string; eta: string; createdAt: string}[]) {
@@ -70,9 +98,9 @@ export function MobileHeader({ title, back, close, children }: {
   </header>;
 }
 
-export function Fold({ label, expanded, children }: { label: string; expanded?: boolean; children: ReactNode }) {
+export function MobileRemarks({ expanded, children }: { expanded?: boolean; children: ReactNode }) {
   return <details className="phone-fold" open={expanded}>
-    <summary>{label === "Original enquiry" && <FileText size={16} />}{label}<ChevronDown size={17}/></summary>
+    <summary>Remarks<ChevronDown size={17}/></summary>
     {children}
   </details>;
 }

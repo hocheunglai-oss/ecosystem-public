@@ -1,4 +1,4 @@
-import { MobileHeader, MobileSummary, MobileEtaPicker, batchSummary, Fold } from './MobileEnquiry';
+import { MobileHeader, MobileSummary, EnquiryEtaField, batchSummary, MobileRemarks } from './MobileEnquiry';
 import { useMobileInterface } from './mobile';
 import { EnquiryEtaInput } from './EnquiryEtaInput';
 import { useImoHandoff } from './useImoHandoff';
@@ -677,7 +677,6 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   }
   const localDrafts = unreadOnly ? [] : [...drafts.current.entries()].filter(([id, d]) => id.startsWith('new:') && d.raw.trim() && !d.savedId);
   const testDrafts = active.filter(item => item.status === 'draft');
-  const newCount = localDrafts.length + unlinked.length + testDrafts.length + (live && !unreadOnly ? commercial.rows.filter(row => row.status === 'draft').length : 0);
   const selectedRow = commercial.rows.find(item => item.id === selectedId);
   const header = (draftActions?: React.ReactNode) => reviewing && <MobileHeader title={currentDraft?.fields.vessel || selectedRow?.vessel || incomingVessels.get(selection.id) || ''}
           back={back} close={onClose} key={key}>
@@ -700,8 +699,8 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
           <div className="center-incoming-list">
             {unreadOnly && !unlinked.length && <p className="enquiry-unread-filter">No unread enquiries</p>}
             <section className="center-queue-new" aria-label="New enquiries">
-              <h3>New enquiries{mobile && <><small>{newCount}</small>
-                <button type="button" className="button primary" onClick={newEnquiry}><Plus size={16}/> New enquiry</button></>}</h3>
+              <h3>New enquiries{mobile &&
+                <button type="button" className="button primary" onClick={newEnquiry}><Plus size={16}/> New enquiry</button>}</h3>
               {localDrafts.map(([id, draft]) => newRow({ kind: 'new', id: id.slice(4) }, draft.fields.vessel || 'New enquiry', draft.fields.buyerText))}
               {newQueue()}
               {testDrafts.map(item => queueRecord(item))}
@@ -712,12 +711,11 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
                 ? sentQueue(postponed)
                 : active.filter(item => item.status === (postponed ? 'postponed' : 'sent')).map(item => queueRecord(item));
               if (postponed && !rows.length) return null;
-              const count = live ? commercial.rows.filter(item => item.status === 'confirmed' && !item.fixture && (item.outcome === 'postponed') === postponed).length : rows.length;
               return <section className="center-queue-confirmed" key={label} aria-label={label}>
                 <div className="center-queue-divider" role="separator" aria-label={postponed ? label : 'Incoming and confirmed enquiries'} />
                 <h3>{mobile ? <button type="button" aria-expanded={!collapsed[label]}
                   onClick={() => setCollapsed(current => ({ ...current, [label]: !current[label] }))}>
-                  {label}<small>{count}</small><ChevronDown size={17} /></button> : label}</h3>
+                  {label}<ChevronDown size={17} /></button> : label}</h3>
                 {(!mobile || !collapsed[label]) && rows}
               </section>;
             })}
@@ -1271,7 +1269,6 @@ function Composer({
         <button className="ui-button ui-button--secondary phone-cancel" type="button" disabled={sending} onClick={() => void cancelDraft()}>{mobile && <Ban size={17}/>}CANCEL ENQUIRY</button>}
     </div>
   );
-  const buyerInSource = mobile && !buyerCreditAvailable;
   const buyerField = (
     <div className="enquiry-buyer-field">
       <Field label="Buyer">
@@ -1369,10 +1366,8 @@ function Composer({
               <button type="button" className="ui-button ui-button--secondary" disabled={sending} onClick={onNew}>NEW ENQUIRY</button>
               {draftActions}
             </div>}
-            {mobile ? <Fold label="Original enquiry" expanded={!start.raw}>
-              {original}
-              {buyerInSource && <div className="enquiry-fields">{buyerField}</div>}
-            </Fold> : original}
+            {mobile && <div className="center-format-heading"><label htmlFor="center-raw">Original enquiry</label></div>}
+            {original}
             <div className="center-format-heading">
               <label htmlFor="center-standard">Standard format</label>
               <button
@@ -1522,7 +1517,7 @@ function Composer({
               className="enquiry-fields"
               disabled={!editable || pending}
             >
-              {!buyerInSource && buyerField}
+              {(!mobile || buyerCreditAvailable) && buyerField}
               {dataMode === 'test' && !buyer && fields.buyerText && <div className="enquiry-unmatched">Buyer not found</div>}
               <div className="center-detail-grid">
                 <Field label="Vessel">
@@ -1574,15 +1569,14 @@ function Composer({
                   />
                   {buyerCreditAvailable && !port && unmatchedPort && <span className="enquiry-unmatched">Port not found · <button className="text-button" type="button" onClick={() => onOpen("ports", { returnTo: "enquiry" })}>Countries & Ports</button></span>}
                 </Field>
-                <div className="center-eta">
-                <Field label="ETA">
-                  <EnquiryEtaInput value={fields.eta} referenceDay={referenceDay} review={etaReview}
-                    invalid={!!etaWarning} describedBy={etaWarning ? 'eta-warning' : undefined}
-                    onChange={value => update("eta", value)} />
-                </Field>
-                {mobile && editable && !pending && !etaReview.display.includes(' - ') &&
-                  <MobileEtaPicker day={referenceDay} eta={etaReview.eta} change={value => update('eta', value)} />}
-                </div>
+                <EnquiryEtaField day={referenceDay} eta={etaReview.eta} mobile={mobile} editable={editable && !pending}
+                  change={value => update('eta', value)}>
+                  <Field label="ETA">
+                    <EnquiryEtaInput value={fields.eta} referenceDay={referenceDay} review={etaReview}
+                      invalid={!!etaWarning} describedBy={etaWarning ? 'eta-warning' : undefined}
+                      onChange={value => update("eta", value)} />
+                  </Field>
+                </EnquiryEtaField>
               </div>
               <div className="enquiry-fuels">
                 {fuelKeys.map((grade) => (
@@ -1599,7 +1593,7 @@ function Composer({
                   </Field>
                 ))}
               </div>
-              {mobile ? <Fold label="Remarks" expanded={Boolean(start.fields.remarks || start.viscosity.length || start.rmk)}>{remarkFields}</Fold> : remarkFields}
+              {mobile ? <MobileRemarks expanded={Boolean(start.fields.remarks || start.viscosity.length || start.rmk)}>{remarkFields}</MobileRemarks> : remarkFields}
             </fieldset>
           </div>
         </div>

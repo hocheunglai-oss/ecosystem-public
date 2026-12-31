@@ -106,7 +106,7 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
       await shot('notification');
       await inbox.locator('.inbox-item').filter({ hasText: 'WHATSAPP SYNTHETIC' }).click();
       const enquiry = page.getByRole('dialog', { name: 'Enquiries', exact: true });
-      await expandEnquiry(enquiry, 'Original enquiry');
+      await expect(enquiry.getByLabel('Raw enquiry',{exact:true})).toBeVisible();
       await expect(enquiry.getByRole('textbox', { name: 'Raw enquiry', exact: true })).toHaveValue(raw);
       await page.clock.runFor(300);
       await expect(enquiry.getByRole('textbox', { name: 'Vessel', exact: true })).toHaveValue('WHATSAPP SYNTHETIC');

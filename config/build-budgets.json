@@ -4,6 +4,7 @@
   "maxJavaScriptGzipBytes": 318200,
   "maxOptionalRemoteGzipBytes": 13000,
   "maxOptionalTableEditorGzipBytes": 5800,
+  "maxOptionalParserReportsGzipBytes": 5300,
   "maxOptionalUserAdminGzipBytes": 6000,
   "maxOptionalSpeedBoardGzipBytes": 1500,
   "maxOptionalPdfJavaScriptGzipBytes": 700000,

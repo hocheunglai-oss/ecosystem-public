@@ -16,7 +16,6 @@ import FixtureHistory from "./FixtureHistory";
 import { BuyerProfileDirectory } from "./BuyerProfile";
 import LostReasonSettings from "./LostReasonSettings";
 import Administration, { FeedbackAdmin, FeedbackWorkspace } from './Administration';
-import ParserReports from './ParserReports';
 import PrivacyDetails from './PrivacyDetails';
 import { PersonalDetails, Preferences, SpcTools } from './ProfileMenu';
 import { useAccess } from './auth';
@@ -45,7 +44,7 @@ export function WorkspaceModule({ id, visible, open, onOpen, onClose, context, o
   let content;
   switch (id) {
     case "enquiry":
-      content = <EnquiryPage open={open} onOpen={onOpen} context={context} />;
+      content = <EnquiryPage onClose={onClose} open={open} onOpen={onOpen} context={context} />;
       break;
     case "fixtures":
       content = <FixtureHistory open={open} visible={visible} />;
@@ -118,6 +117,7 @@ function DevelopmentBrief({ visible, onClose }: { visible: boolean; onClose: () 
   return allowed ? <iframe ref={frame} className="development-brief-frame" title="DEVELOPMENT BRIEF" src="/api/admin/platform-brief?embed=1" loading="lazy" tabIndex={0} /> : null;
 }
 
+const ParserReports = lazy(() => import('./ParserReports'));
 const UsersAccess = lazy(() => import('./UsersAccess'));
 
 function SettingsWorkspace({ open, reviewId, onAdminOperationPending }: { reviewId?: string; open: OpenModal; onAdminOperationPending?: (reference: string | null) => void }) {
@@ -160,7 +160,7 @@ function SettingsWorkspace({ open, reviewId, onAdminOperationPending }: { review
       {selectedTab === 'privacy' && <PrivacyDetails />}
       {selectedTab === 'users' && <Suspense fallback={null}><UsersAccess reviewId={reviewId} onPendingChange={onPendingChange} /></Suspense>}
       {selectedTab === 'feedback' && <FeedbackAdmin />}
-      {selectedTab === 'parser-reports' && <ParserReports />}
+      {selectedTab === 'parser-reports' && <Suspense fallback={null}><ParserReports /></Suspense>}
       {selectedTab === 'lost-reasons' && <LostReasonSettings />}
       {(selectedTab === 'audit' || selectedTab === 'health' || selectedTab === 'system') && <Administration section={selectedTab} />}
       {selectedTab === 'contribution' && <ContributionPage open={open} />}

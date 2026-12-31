@@ -157,12 +157,16 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
       await expect.poll(async()=>mirror.evaluate(layout)).toEqual(await local.evaluate(layout));
       const menu=mirror.locator('.knowledge-settings-panel');
       await expect(menu).toHaveCount(0);
-      await button(view,'Location settings').click();
-      await expect(menu).toBeVisible();
-      await expect(menu).toBeInViewport({ratio:0.99});
-      await button(view,'Location settings').click();
-      await expect(menu).toHaveCount(0);
-      if (width===320) {
+      if (width===1440) {
+        await button(view,'Location settings').click();
+        await expect(menu).toBeVisible();
+        await expect(menu).toBeInViewport({ratio:0.99});
+        await button(view,'Location settings').click();
+        await expect(menu).toHaveCount(0);
+      } else {
+        await expect(button(u,'Location settings')).toHaveCount(0);
+        await expect(button(view,'Location settings')).toHaveCount(0);
+        await expect(mirror.locator('.knowledge-profile-search')).toBeVisible();
         // A new screen replaces the dialog. Resolve the target when dispatching the wheel event.
         await mirror.dispatchEvent('wheel',{deltaY:200,bubbles:true,cancelable:true});
         await expect.poll(()=>local.evaluate(e=>e.scrollTop)).toBeGreaterThan(0);

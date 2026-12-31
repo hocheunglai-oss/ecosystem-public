@@ -1,3 +1,4 @@
+import { menuFor, mobileNew } from './fixtures/mobile-enquiry.mjs';
 import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import { installSharedLocations, sharedLocations } from './fixtures/shared-locations.mjs';
 import { installSharedAttachments } from './fixtures/shared-attachments.mjs';
@@ -138,7 +139,14 @@ async function ordinaryScreens(page,shot) {
   await button(workspace,'SPC VIEW').click();await neutral(button(workspace,'SPC VIEW'));await shot('ordinary-suppliers');
   await openDesktopControl(button(workspace,'Add supplier'));const add=page.getByRole('dialog',{name:'Add supplier',exact:true});await neutral(button(add,'Add supplier'));await button(add,'Cancel').click();await button(workspace,'Close workspace').click();
   workspace=await openWorkspace(page,'Trading','Enquiries');
-  await neutral(button(workspace,'NEW ENQUIRY'));await neutral(button(workspace,'CLEAR'));await neutral(button(workspace,'Confirm'));await shot('ordinary-parser');
+  const mobile = page.viewportSize().width <= 760;
+  await neutral(button(workspace,mobile ? 'New enquiry' : 'NEW ENQUIRY'));
+  await mobileNew(workspace);
+  if (mobile) await menuFor(workspace);
+  await neutral(button(workspace,'CLEAR'));
+  if (mobile) await workspace.locator('.phone-header summary').click();
+  await neutral(button(workspace,'Confirm'));
+  await shot('ordinary-parser');
   await expect(button(workspace,'Singapore queue')).toHaveCount(0);await expect(button(workspace,'My enquiries')).toHaveCount(0);await button(workspace,'Close workspace').click();
   workspace=await openWorkspace(page,null,'Settings');
   await button(workspace,'Users').click();await neutral(button(workspace,'Add user'));await workspace.locator('.users-access-list button').filter({hasText:'FIXTURE ADMIN'}).click();await neutral(button(workspace,'Save changes'));const permission=workspace.getByRole('checkbox',{name:'SPC Trader',exact:true});assert.ok(await permission.evaluate(node=>{const probe=document.createElement('i');probe.style.color='var(--ui-focus)';node.parentElement.append(probe);const matches=getComputedStyle(node).accentColor===getComputedStyle(probe).color;probe.remove();return matches;}),'Permission checkbox uses the neutral selection accent');await button(workspace,'Save changes').scrollIntoViewIfNeeded();await shot('ordinary-admin');

@@ -667,6 +667,9 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
           await work.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
           const cancel=editor.getByRole('dialog',{name:'CANCEL ENQUIRY',exact:true});
           await cancel.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
+          // The incoming form was already empty. Wait for the replacement before typing again.
+          await expect(cancel).toHaveCount(0);
+          await expect(work.getByRole('button',{name:'CANCEL ENQUIRY',exact:true})).toHaveCount(0);
           await expect.poll(()=>[...emptyState.records.values()][0]?.outcome).toBe('cancelled');
           assert.equal([...emptyState.records.values()][0].source.rawText,raw);
           await expect(input).toBeEditable();

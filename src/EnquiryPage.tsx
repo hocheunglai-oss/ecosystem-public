@@ -1270,6 +1270,29 @@ function Composer({
         <button className="ui-button ui-button--secondary" type="button" disabled={sending} onClick={() => void cancelDraft()}>CANCEL ENQUIRY</button>}
     </div>
   );
+  const buyerInSource = mobile && !buyerCreditAvailable;
+  const buyerField = (
+    <div className="enquiry-buyer-field">
+      <Field label="Buyer">
+        {dataMode === 'live' || !buyerCreditAvailable ? <input disabled={!buyerCreditAvailable}
+          className={buyerCreditAvailable ? undefined : 'enquiry-release-field'} value={buyerCreditAvailable ? fields.buyerText : ECO_2_RELEASE_NOTICE}
+          maxLength={500} onChange={event => update('buyerText', event.target.value)} /> : <SearchableSelect
+          key={`buyer:${draft.parsedRaw}`}
+          label="Buyer"
+          value={fields.buyerId}
+          disabled={!editable || pending}
+          unmatched={fields.buyerText.toUpperCase()}
+          placeholder="Search buyer"
+          options={state.companies.map((company) => ({
+            value: company.id,
+            label: company.name.toUpperCase(),
+            keywords: [company.customerId, ...company.aliases].filter(Boolean).join(" "),
+          }))}
+          onChange={(value) => update("buyerId", value)}
+        />}
+      </Field>
+    </div>
+  );
   const original = (
     <textarea
       id="center-raw"
@@ -1345,7 +1368,10 @@ function Composer({
               <button type="button" className="ui-button ui-button--secondary" disabled={sending} onClick={onNew}>NEW ENQUIRY</button>
               {draftActions}
             </div>}
-            {mobile ? <Fold label="Original enquiry" expanded={!start.raw}>{original}</Fold> : original}
+            {mobile ? <Fold label="Original enquiry" expanded={!start.raw}>
+              {original}
+              {buyerInSource && <div className="enquiry-fields">{buyerField}</div>}
+            </Fold> : original}
             <div className="center-format-heading">
               <label htmlFor="center-standard">Standard format</label>
               <button
@@ -1495,26 +1521,7 @@ function Composer({
               className="enquiry-fields"
               disabled={!editable || pending}
             >
-              {(!mobile || buyerCreditAvailable) && <div className="enquiry-buyer-field">
-                <Field label="Buyer">
-                  {dataMode === 'live' || !buyerCreditAvailable ? <input disabled={!buyerCreditAvailable}
-                    className={buyerCreditAvailable ? undefined : 'enquiry-release-field'} value={buyerCreditAvailable ? fields.buyerText : ECO_2_RELEASE_NOTICE}
-                    maxLength={500} onChange={event => update('buyerText', event.target.value)} /> : <SearchableSelect
-                    key={`buyer:${draft.parsedRaw}`}
-                    label="Buyer"
-                    value={fields.buyerId}
-                    disabled={!editable || pending}
-                    unmatched={fields.buyerText.toUpperCase()}
-                    placeholder="Search buyer"
-                    options={state.companies.map((company) => ({
-                      value: company.id,
-                      label: company.name.toUpperCase(),
-                      keywords: [company.customerId, ...company.aliases].filter(Boolean).join(" "),
-                    }))}
-                    onChange={(value) => update("buyerId", value)}
-                  />}
-                </Field>
-              </div>}
+              {!buyerInSource && buyerField}
               {dataMode === 'test' && !buyer && fields.buyerText && <div className="enquiry-unmatched">Buyer not found</div>}
               <div className="center-detail-grid">
                 <Field label="Vessel">

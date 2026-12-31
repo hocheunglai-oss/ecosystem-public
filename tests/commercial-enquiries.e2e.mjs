@@ -810,11 +810,13 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await dialog.getByLabel('Vessel',{exact:true}).fill(longVessel);
       await expect(dialog.getByRole('button',{name:'Send to SPC',exact:true})).toBeEnabled();
       const buyer=dialog.getByLabel('Buyer',{exact:true}),port=dialog.getByLabel('Port',{exact:true});
-      if (width < 760) await expect(buyer).toHaveCount(0);
-      else { await expect(buyer).toBeDisabled();await expect(buyer).toHaveValue('COMING IN ECO 2.0'); }
+      await expandEnquiry(dialog, 'Original enquiry');
+      await expect(buyer).toBeVisible();
+      await expect(buyer).toBeDisabled();
+      await expect(buyer).toHaveValue('COMING IN ECO 2.0');
       await expect(port).toBeEditable();await expect(port).toHaveValue(/singapore/i);
       await expect(dialog.getByRole('combobox',{name:'Port',exact:true})).toHaveCount(1);
-      if (width >= 760) assert.notEqual(await buyer.evaluate(node=>getComputedStyle(node).backgroundColor),await dialog.getByLabel('Vessel',{exact:true}).evaluate(node=>getComputedStyle(node).backgroundColor));
+      assert.notEqual(await buyer.evaluate(node=>getComputedStyle(node).backgroundColor),await dialog.getByLabel('Vessel',{exact:true}).evaluate(node=>getComputedStyle(node).backgroundColor));
       if (width >= 760) await expect(dialog.getByRole('button',{name:'Feedback for ecosystem',exact:true})).toHaveCSS('background-color','rgb(0, 111, 238)');
       if (width < 760) await menuFor(dialog);
       const clear=dialog.getByRole('button',{name:'CLEAR',exact:true});

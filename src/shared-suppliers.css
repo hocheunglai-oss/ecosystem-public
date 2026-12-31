@@ -33,7 +33,7 @@
 .shared-supplier-review{display:block;color:var(--muted);font-size:var(--ui-text-meta);font-weight:600;margin-top:4px}
 .shared-supplier-profile-heading { flex-shrink:0; }
 .shared-supplier-profile-heading .knowledge-profile-country { overflow-wrap:anywhere; }
-.shared-supplier-profile-heading:not(:has(.knowledge-settings)) .knowledge-profile-search { grid-column: span 2; }
+.knowledge-location-header:not(:has(.knowledge-settings:not([hidden]))) .knowledge-profile-search { grid-column: span 2; }
 .profile-search-results { display:grid; gap:8px; }
 .profile-search-results button {
   display:flex; align-items:center; justify-content:space-between; text-align:left; overflow-wrap:anywhere;
@@ -70,13 +70,6 @@
 
 
 
-@media(max-width:800px){
-  .shared-suppliers .is-spc-view tbody{display:block}
-  .shared-suppliers .is-spc-view tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:1px solid var(--line)}
-  .shared-suppliers .is-spc-view tbody :is(th,td){display:block;border:0}
-  .shared-suppliers .is-spc-view tbody :is(th,td:nth-child(4),td:nth-child(5),td:last-child){grid-column:1/-1}
-  .shared-suppliers .is-spc-view td[data-label]::before{content:attr(data-label);display:block;font-size:var(--ui-text-meta);color:var(--muted);margin-bottom:3px}
-}
 @media(max-width:600px){.shared-supplier-toolbar{align-items:stretch}.shared-supplier-search{flex-basis:100%}.shared-suppliers :is(input,select),.shared-supplier-profile :is(input,select,textarea){font-size:16px;min-height:44px}.shared-supplier-edit-grid{grid-template-columns:1fr;padding:12px}.shared-supplier-section>header{flex-wrap:wrap}.shared-supplier-pagination>span{flex-basis:100%}.shared-supplier-pagination>div{margin-left:auto}.shared-supplier-pagination{gap:8px 4px}.shared-supplier-source-link{min-height:36px}.shared-supplier-message{flex-wrap:wrap}.shared-supplier-profile-content{padding-top:8px}:root .workspace-window:is([data-workspace="suppliers"],[data-workspace="singapore-suppliers"]) .window-content{padding:8px}.shared-supplier-create :is(input,select),.supplier-pic-form select{min-height:44px;font-size:16px}}
 .knowledge .shared-supplier-name{border:0;padding:0;background:transparent;font:inherit;font-weight:600}
 @media(max-width:800px){

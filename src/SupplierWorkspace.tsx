@@ -1,7 +1,7 @@
 import { useMobileInterface } from './mobile';
 import { bdnEnabled } from '../shared/suppliers';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Plus, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Plus, Search, X } from 'lucide-react';
 import { useAccess } from './auth';
 import { useDemo } from './store';
 import { useTestWorkspace } from './TestWorkspace';
@@ -40,6 +40,8 @@ export default function SupplierWorkspace({ onOpen, context, singapore = false, 
   const createPort = scope ?? (spcView || singaporeOnly ? supplierPortById('port-singapore') : undefined);
   const mobile = useMobileInterface();
   const canManage = Boolean(realUser?.isActive && dataMode === 'live' && (!scoped || scope) && (createPort?.countryCode !== 'SG' || realUser.isAdmin || realUser.isSpcTrader));
+  const [expanded, setExpanded] = useState<string>();
+  const Grades = mobile ? 'button' : 'span';
   const [traderFilter, setTraderFilter] = useState('');
   const [gradeFilter, setGradeFilter] = useState('');
   const [selectedPic, setSelectedPic] = useState<SupplierSummary | null>(null);
@@ -83,7 +85,7 @@ export default function SupplierWorkspace({ onOpen, context, singapore = false, 
     focusId.current = id;
     setSelected({ id, tab });
   }
-  function reset() { setPage(1); scroll.current = 0; }
+  function reset() { setExpanded(undefined); setPage(1); scroll.current = 0; }
   const origin = embedded ? undefined : context?.returnTo;
   if (selected) return <SharedSupplierProfile key={selected.id} id={selected.id} initialTab={selected.tab}
     onBack={() => setSelected(null)} backLabel="Supplier results" />;
@@ -109,7 +111,22 @@ export default function SupplierWorkspace({ onOpen, context, singapore = false, 
           {spcView && <><td data-label="PAYMENT TERMS" className="shared-supplier-terms"><TermValue value={item.info.paymentTerms} /></td>
           <td data-label="QUALITY CLAIM BAR" className="shared-supplier-terms"><TermValue value={item.info.qualityClaimBar} /></td>
           <td data-label="SUPPLIER PIC"><SupplierPicEditor supplier={item} onEdit={mobile ? undefined : () => setSelectedPic(item)} /></td>
-          <td data-label="GRADES"><span className="shared-supplier-grades">{['HSFO', 'VLSFO', 'LSMGO'].map(value => <span key={value} data-grade={value} className={supplierGrades(item.info.availableGrade).includes(value) ? '' : 'is-unavailable'} aria-label={supplierGrades(item.info.availableGrade).includes(value) ? value : `${value} unavailable`}>{supplierGrades(item.info.availableGrade).includes(value) ? value : <span aria-hidden="true">—</span>}</span>)}</span></td>
+          <td data-label="GRADES">
+            <Grades className="shared-supplier-grades" {...mobile && {
+              type: 'button',
+              'aria-description': supplierShortName(item) + ' INFORMATION',
+              'aria-expanded': expanded === item.id,
+              onClick: () => setExpanded(expanded === item.id ? undefined : item.id),
+            }}>
+              {['HSFO', 'VLSFO', 'LSMGO'].map(value => {
+                const available = supplierGrades(item.info.availableGrade).includes(value);
+                return <span key={value} data-grade={value} className={available ? '' : 'is-unavailable'} aria-label={available ? value : `${value} unavailable`}>
+                  {available ? value : <span aria-hidden="true">—</span>}
+                </span>;
+              })}
+              {mobile && <ChevronDown size={16} />}
+            </Grades>
+          </td>
           <td data-label="INFORMATION"><div className="shared-supplier-row-actions">{([
             ['bdn', 'BDN', (['foBdn', 'goBdn'] as const).some(key => item.info[key].trim() && bdnEnabled(item.info.availableGrade, key))],
             ['contacts', `CONTACT (${item.contactCount})`, item.contactCount > 0],

@@ -102,6 +102,10 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]){
  assert.ok(state.requests.some(r=>r.path==='list'&&new URLSearchParams(r.query).get('portId')==='port-singapore'));
  await page.screenshot({path:`${output}/${engine}-${width}-${theme}-singapore-initial.png`,fullPage:true});
  if(width<800)assert.equal(await table.locator('thead').evaluate(n=>getComputedStyle(n).position),'static');
+ if(width<760) {
+   await expect(workspace.locator('.knowledge-settings')).toBeHidden();
+   await table.locator('button.shared-supplier-grades').first().click();
+ }
  await table.locator('tbody tr').first().getByRole('button',{name:'BDN',exact:true}).click();await expect(page.getByRole('dialog',{name:'BP MARINE · BDN',exact:true})).toContainText('ISO 8217:2017');await page.getByRole('dialog',{name:'BP MARINE · BDN',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
  await page.screenshot({path:`${output}/${engine}-${width}-${theme}-singapore.png`,fullPage:true});
  await workspace.getByRole('button',{name:'Close workspace',exact:true}).click();

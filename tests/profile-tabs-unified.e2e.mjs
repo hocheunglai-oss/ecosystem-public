@@ -142,11 +142,6 @@ async function openProfile(page, kind) {
 const manager = page => page.getByRole('dialog', { name: /^Manage tabs$/i });
 const managerNames = modal => modal.locator('input[aria-label^="Tab "]').evaluateAll(nodes => nodes.map(node => node.value));
 async function tab(profile, title) {
-  // Opening the editor can shift the holiday trigger under the stationary pointer.
-  // Move off the header so its hover hint does not cover the tab being clicked.
-  if (await profile.locator('.public-holidays-hint').isVisible()) {
-    await profile.page().mouse.move(1, 1);
-  }
   return profile.getByRole('tab').filter({ hasText: title }).first();
 }
 async function assertPrivateFirst(profile, kind) {
@@ -256,11 +251,15 @@ async function verifyEditorTabSwitch(page, profile, kind) {
   const editor = profile.locator('.knowledge-editor');
   await expect(editor.getByLabel('Edit tab', { exact: true })).toHaveCount(0);
   await expect(button(editor, 'Manage tabs')).toHaveCount(0);
+  // Opening the editor shifts the holiday trigger under the stationary pointer.
+  // Leave the header before its hover hint can cover the tab to be clicked.
+  await page.mouse.move(1, 1);
   // The persistent main strip is the single place for changing tabs.
   await (await tab(profile, secondTitle(kind))).click();
   await expect(editor).toHaveCount(0);
   await expect(content).toContainText('UNCHANGED PRIVATE SIBLING');
   await openDesktopControl(button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT'));
+  await page.mouse.move(1, 1);
   await editor.getByLabel('Block 1 text', { exact: true }).fill('UNSAVED SWITCH DRAFT');
   page.once('dialog', dialog => dialog.dismiss());
   await (await tab(profile, privateTitle(kind))).click();

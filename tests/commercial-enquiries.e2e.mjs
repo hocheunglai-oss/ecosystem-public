@@ -429,6 +429,12 @@ async function exerciseBatch(page, shot, dual) {
       queue:{status:'awaiting_connection',queuedAt:stamp,delivery:i===1?'sent':dual&&i===2?'manual_review':'failed_before_send'},
       canResend:i===0||!dual&&i===2,canResendUnconfirmed:dual&&i===2,batchCanResend:true,
     }));
+    await page.route('**/api/enquiries/records?id=*', route => {
+      const id = new URL(route.request().url()).searchParams.get('id');
+      const member = sent.items.find(item => item.id === id);
+      assert.ok(member);
+      return route.fulfill({json:{item:{...member,...confirmed.find(item => item.id === id)}}});
+    });
     // Simulate a page boundary. The last member is visible only in bulk review.
     await page.route('**/api/enquiries/records?scope=workbench*',r=>r.fulfill({json:{
       items:confirmed.filter(row=>!row.outcome).slice(0,2),nextCursor:null,
@@ -618,7 +624,9 @@ async function exerciseBatch(page, shot, dual) {
   const bulk=list.getByRole('button',{name:'BULK REVIEW',exact:true});
   const individual=list.locator('[data-commercial-id="'+sent.items[0].id+'"]');
   if(viewport.width<=760) await list.locator('.email-batch-toggle').click();
-  for(const action of ['AMEND','STEM','LOST','POSTPONE'])await expect(individual.getByRole('button',{name:action,exact:true})).toHaveCount(1);
+  const individualActions = await menuFor(dialog,individual);
+  for(const action of ['AMEND','STEM','LOST','POSTPONE'])await expect(individualActions.getByRole('button',{name:action,exact:true})).toBeVisible();
+  await backToList(dialog);
   const bar=list.locator('.email-batch-bar');
   const resend=bar.getByRole('button',{name:'RESEND',exact:true});
   await expect(resend).toBeVisible();
@@ -663,7 +671,8 @@ async function exerciseBatch(page, shot, dual) {
   await expect(review.getByRole('button',{name:'CONFIRM CANCEL (3)'})).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(review).toHaveCount(0);
-  await expect(individual.getByRole('button',{name:'CANCEL',exact:true})).toBeVisible();
+  await expect((await menuFor(dialog,individual)).getByRole('button',{name:'CANCEL',exact:true})).toBeVisible();
+  await backToList(dialog);
   await bar.scrollIntoViewIfNeeded();
   await shot('group-cancel');
   await cancelGroup.click();
@@ -824,7 +833,11 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       assert.ok(await clear.evaluate(node => node.nextElementSibling?.textContent === 'CANCEL ENQUIRY'));
       const [clearBox,cancelBox]=await Promise.all([clear.boundingBox(),cancelDraft.boundingBox()]);
       assert.ok(clearBox && cancelBox && (width < 760 ? clearBox.y < cancelBox.y : Math.abs(clearBox.y-cancelBox.y)<1 && clearBox.x<cancelBox.x), 'CANCEL ENQUIRY sits next to CLEAR');
-      if (width < 760) await dialog.locator('.phone-header summary').click();
+      if (width < 760) {
+        await expect(cancelDraft.locator('svg')).toHaveCount(1);
+        await dialog.locator('.phone-header summary').press('Escape');
+        await expect(cancelDraft).toBeHidden();
+      }
       await expect(dialog.locator('.enquiry-review')).toContainText('CBM');
       await expect(dialog.locator('.enquiry-review')).not.toContainText('Select an entity');
       const eta=dialog.getByLabel('ETA',{exact:true});
@@ -1056,6 +1069,12 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
         return {...box.toJSON(),fits:text.left>=box.left && text.right<=box.right};
       }));
       assert.equal(actionBoxes.length,5);
+      if (width < 760) {
+        assert.ok(actionBoxes.every((box,i) => box.height >= 44 && box.x === actionBoxes[0].x &&
+          box.width === actionBoxes[0].width && (!i || box.top >= actionBoxes[i-1].bottom)));
+        await expect(dialog.locator('.phone-header .center-lifecycle > button > svg')).toHaveCount(5);
+        await shot('enquiry-actions');
+      }
       const sentBounds=await (width<760?dialog:sentCard).boundingBox();
       assert.ok(sentBounds && actionBoxes.every(box=>box.fits && (width<760 ? box.left>=sentBounds.x && box.right<=sentBounds.x+sentBounds.width : Math.abs(box.y-actionBoxes[0].y)<1)) && actionBoxes.at(-1).right<=sentBounds.x+sentBounds.width, `Five sent actions fit on the same row ${JSON.stringify(actionBoxes)}`);
       await backToList(dialog);

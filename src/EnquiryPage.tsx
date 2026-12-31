@@ -26,7 +26,7 @@ import type { SpcGroups, EmailBatchWrite, SentBatchWrite } from '../shared/comme
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
 import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Flag, Check, ArrowUpRight, ChevronRight, ChevronDown, Plus } from "lucide-react";
+import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, ChevronDown, Plus } from "lucide-react";
 import { useDemo } from "./store";
 import { useInbox, type IncomingEnquiry } from "./inbox";
 import { productSupplierName } from "./lib/fixtureSuppliers";
@@ -479,21 +479,21 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     const text = isDraft ? name : sentEnquiryText({ vessel: name, imo: item.imo, portName: item.port?.portName ?? '', eta: item.eta, products: item.products });
     const summary = <QueueSummary queueDate={queueDate} vessel={text} context={isDraft ? item.port?.portName : undefined}
       status={!isDraft || item.outcome ? label : ''} stamp={isDraft ? item.updatedAt : item.createdAt} />;
-    const retry = canRetry && <button type="button" className={mobile ? "button secondary" : undefined} disabled={retrying} onClick={() => void retryDelivery(item)}>RESEND</button>;
+    const retry = canRetry && <button type="button" className={mobile ? "button secondary" : undefined} disabled={retrying} onClick={() => void retryDelivery(item)}>{actionsOnly && <RotateCcw size={17}/>}RESEND</button>;
     const alertControl = canDecide && open && (unconfirmed || item.queue?.delivery === 'failed_before_send') &&
           (item.queue?.alert || (item.queue?.attempts ?? 0) >= 2 || (item.queue?.userRetries ?? 0) > 0) &&
           <DispatchAlertButton key={item.revision} item={item} refresh={() => void commercial.reload()} />;
     const actions = canDecide && <div className="center-lifecycle" aria-label={name + ' actions'}>
         {retry}
         {alertControl}
-        {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>AMEND</button>}
+        {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>{actionsOnly && <Pencil size={17}/>}AMEND</button>}
         {singapore && open && <>
-          <button type="button" onClick={() => setHandoff(item)}>STEM</button>
+          <button type="button" onClick={() => setHandoff(item)}>{actionsOnly && <Check size={17}/>}STEM</button>
           {(['lost', 'postpone'] as const).map(action =>
-            <button key={action} type="button" onClick={() => void openDecision(item, action)}>{action.toUpperCase()}</button>)}
+            <button key={action} type="button" onClick={() => void openDecision(item, action)}>{actionsOnly && (action === 'lost' ? <Flag size={17}/> : <Clock size={17}/>)}{action.toUpperCase()}</button>)}
         </>}
-        {canAmend && item.outcome === 'postponed' && <button type="button" onClick={() => chooseRecord(item.id, 'reoffer')}>REOFFER</button>}
-        <button type="button" onClick={() => void openDecision(item, 'cancel')}>CANCEL</button>
+        {canAmend && item.outcome === 'postponed' && <button type="button" onClick={() => chooseRecord(item.id, 'reoffer')}>{actionsOnly && <RotateCcw size={17}/>}REOFFER</button>}
+        <button type="button" className={actionsOnly ? 'phone-cancel' : undefined} onClick={() => void openDecision(item, 'cancel')}>{actionsOnly && <Ban size={17}/>}CANCEL</button>
       </div>;
     if (actionsOnly) return actions;
     const failed = unconfirmed || item.queue?.delivery === 'failed_before_send';
@@ -502,7 +502,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{mobile ?
         <MobileSummary vessel={name} eta={item.eta} products={item.products} port={item.port?.portName} failed={failed} retry={canRetry}
           status={isDraft || item.outcome === 'postponed' || item.queue?.delivery === 'sent' && !item.outcome && !item.queue.spcDestination ? '' : label} /> : summary}</button>
-      {mobile && !item.batchId ? <>{retry}{alertControl && <div className="center-lifecycle">{alertControl}</div>}</> : actions}
+      {mobile ? <>{retry}{alertControl && <div className="center-lifecycle">{alertControl}</div>}</> : actions}
     </article>;
   }
   async function retryDelivery(item: CommercialEnquirySummary) {
@@ -564,16 +564,17 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     });
     const actions = ["sent", "postponed"].includes(enquiry.status) && (
           <div className="center-lifecycle" aria-label={`${enquiry.vessel} actions`}>
-            <button onClick={() => amend(enquiry)}>Amend</button>
+            <button onClick={() => amend(enquiry)}>{actionsOnly && <Pencil size={17}/>}Amend</button>
             {enquiry.status === 'sent' && (['fixture', 'lost'] as const).map(kind =>
               <button key={kind} onClick={() => open({ type: "outcome", id: enquiry.id, kind })}>
+                {actionsOnly && (kind === 'fixture' ? <Check size={17}/> : <Flag size={17}/>)}
                 {kind === 'fixture' ? 'Stem' : 'Lost'}
               </button>)}
-            <button onClick={() => {
+            <button className={actionsOnly ? 'phone-cancel' : undefined} onClick={() => {
               if (!run({ type: 'cancel-enquiry', id: enquiry.id }, 'Enquiry cancelled.')) return;
               discardDrafts(enquiry.id);
               if (enquiry.id === selectedId) clearCancelledSelection();
-            }}>Cancel</button>
+            }}>{actionsOnly && <Ban size={17}/>}Cancel</button>
           </div>
         );
     if (actionsOnly) return actions;
@@ -1265,9 +1266,9 @@ function Composer({
 
   const draftActions = (
     <div className="center-draft-actions">
-      <button type="button" className="ui-button ui-button--secondary" disabled={!editable || !hasContent(draft)} onClick={clear}>CLEAR</button>
+      <button type="button" className="ui-button ui-button--secondary" disabled={!editable || !hasContent(draft)} onClick={clear}>{mobile && <Eraser size={17}/>}CLEAR</button>
       {acceptsDraft && !finalWrite && (incoming || shared || saved || hasContent(draft)) &&
-        <button className="ui-button ui-button--secondary" type="button" disabled={sending} onClick={() => void cancelDraft()}>CANCEL ENQUIRY</button>}
+        <button className="ui-button ui-button--secondary phone-cancel" type="button" disabled={sending} onClick={() => void cancelDraft()}>{mobile && <Ban size={17}/>}CANCEL ENQUIRY</button>}
     </div>
   );
   const buyerInSource = mobile && !buyerCreditAvailable;

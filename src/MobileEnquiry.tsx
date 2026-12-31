@@ -56,7 +56,13 @@ export function MobileHeader({ title, back, close, children }: {
   return <header className="phone-header">
     <button ref={backButton} className="icon-button" aria-label="Back to enquiries" onClick={back}><ArrowLeft size={18}/></button>
     <strong>{title || 'New enquiry'}</strong>
-    {children && <details ref={menu}>
+    {children && <details ref={menu} onKeyDown={event => {
+      if (event.key === 'Escape' && menu.current?.open) {
+        event.preventDefault();
+        menu.current.open = false;
+        menu.current.querySelector('summary')?.focus();
+      }
+    }}>
       <summary className="icon-button" aria-label="Enquiry actions"><Ellipsis size={20}/></summary>
       <div onClick={e => { if (menu.current && (e.target as Element).closest('button')) menu.current.open = false; }}>{children}</div>
     </details>}

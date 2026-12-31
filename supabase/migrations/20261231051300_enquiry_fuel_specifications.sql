@@ -5,3 +5,5 @@ language sql immutable set search_path='' as $$
   where exists(select 1 from regexp_split_to_table(upper(remarks),'[/\n]') as remark where trim(remark)=option);
 $$;
 revoke all on function eco_private.whatsapp_special_terms(text) from public,anon,authenticated,service_role;
+
+update eco_private.platform_versions set migration_head='20261231051300' where component='whatsapp-dispatch';

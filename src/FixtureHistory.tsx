@@ -1,3 +1,4 @@
+import { useMobileInterface } from './mobile';
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ListFilter, Search } from 'lucide-react';
 import { fixtureHistoryPageSize, fixtureHistoryYears, type FixtureHistoryItem, type FixtureHistoryPage, type FixtureImportHold, type FixtureTraderFilter } from '../shared/fixtureHistory';
@@ -93,6 +94,7 @@ function TraderFilters({ column, options, value, onChange, onClose }: {
 
 export function HistoryTable({ visible }: { visible: boolean }) {
   const { user } = useAccess();
+  const mobile = useMobileInterface();
   const [stem, setStem] = useState<FixtureHistoryItem>();
   const grid = useRef<HTMLDivElement>(null);
   const pendingGroup = useRef<HTMLTableSectionElement>(null);
@@ -157,7 +159,7 @@ export function HistoryTable({ visible }: { visible: boolean }) {
     if ('reviewHold' in item) return <FixtureRow key={item.id} item={item} />;
     const ownStem = item.status === 'pending' && !item.deleted && item.buyerTraderId === user?.id;
     return <FixtureRow key={item.id} item={item} supplier={suppliers.get(item.supplierTraderId)}
-      buyer={buyers.get(item.buyerTraderId)} onEdit={() => setSelected(item)} onStem={ownStem ? () => setStem(item) : undefined} />;
+      buyer={buyers.get(item.buyerTraderId)} onEdit={mobile ? undefined : () => setSelected(item)} onStem={!mobile && ownStem ? () => setStem(item) : undefined} />;
   }
 
   const first = filter.page * fixtureHistoryPageSize + 1;

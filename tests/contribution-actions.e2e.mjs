@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import { installSharedLocations, sharedLocations } from './fixtures/shared-locations.mjs';
 import { installSharedAttachments } from './fixtures/shared-attachments.mjs';
 import assert from 'node:assert/strict';
@@ -133,9 +134,9 @@ async function openWorkspace(page,group,name) {
 }
 async function ordinaryScreens(page,shot) {
   let workspace=await openWorkspace(page,'Ports & Suppliers','Supplier Profiles');
-  await neutral(button(workspace,'SPC VIEW'));await neutral(button(workspace,'Add supplier'));
+  await neutral(button(workspace,'SPC VIEW'));if(page.viewportSize().width>760)await neutral(button(workspace,'Add supplier'));
   await button(workspace,'SPC VIEW').click();await neutral(button(workspace,'SPC VIEW'));await shot('ordinary-suppliers');
-  await button(workspace,'Add supplier').click();const add=page.getByRole('dialog',{name:'Add supplier',exact:true});await neutral(button(add,'Add supplier'));await button(add,'Cancel').click();await button(workspace,'Close workspace').click();
+  await openDesktopControl(button(workspace,'Add supplier'));const add=page.getByRole('dialog',{name:'Add supplier',exact:true});await neutral(button(add,'Add supplier'));await button(add,'Cancel').click();await button(workspace,'Close workspace').click();
   workspace=await openWorkspace(page,'Trading','Enquiries');
   await neutral(button(workspace,'NEW ENQUIRY'));await neutral(button(workspace,'CLEAR'));await neutral(button(workspace,'Confirm'));await shot('ordinary-parser');
   await expect(button(workspace,'Singapore queue')).toHaveCount(0);await expect(button(workspace,'My enquiries')).toHaveCount(0);await button(workspace,'Close workspace').click();
@@ -176,8 +177,8 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       await createLiveFixtureBuyer(page,'ACTION FIXTURE BUYER');
       let view=await profile(page), overview=view.locator('.buyer-overview-grid');
       const initial=await saved(page), initialFinance=finance(initial);
-      const edit=button(view.locator('.buyer-profile__header'),'EDIT');await expect(button(view,'EDIT')).toHaveCount(1);await credited(edit);await swappedInside(edit,page);await shot('overview');
-      await edit.click();await expect(button(view,'EDIT')).toHaveCount(0);
+      const edit=button(view.locator('.buyer-profile__header'),'EDIT');if(width>760){await expect(button(view,'EDIT')).toHaveCount(1);await credited(edit);await swappedInside(edit,page);}await shot('overview');
+      await openDesktopControl(edit);await expect(button(view,'EDIT')).toHaveCount(0);
       const competition=overview.getByRole('region',{name:'Competition',exact:true}), team=overview.getByRole('region',{name:'Team Remarks',exact:true}), own=overview.getByRole('region',{name:'Private Remarks',exact:true});
       await competition.getByLabel('Competition 1',{exact:true}).fill('COMPETITOR FIXTURE SHARED NOTE');
       await team.getByLabel('Team Remarks 1',{exact:true}).fill('TEAM FIXTURE PENDING DRAFT');
@@ -191,17 +192,17 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       const beforePrivate=await saved(page);await button(own,'SAVE').click();
       await expect(own).toContainText('PRIVATE FIXTURE OWNER NOTE');let after=await saved(page);
       assert.deepEqual(after.contributions,beforePrivate.contributions);assert.deepEqual(after.audit,beforePrivate.audit);
-      await button(team,'SAVE').click();await expect(button(view,'EDIT')).toBeVisible();after=await saved(page);
+      await button(team,'SAVE').click();await expect(button(view,'EDIT')).toHaveCount(width<760?0:1);after=await saved(page);
       assert.equal(after.contributions.length,initial.contributions.length+1);
       assert.ok(!JSON.stringify(after.contributions).includes('PRIVATE FIXTURE OWNER NOTE'));assert.ok(!JSON.stringify(after.audit).includes('PRIVATE FIXTURE OWNER NOTE'));
-      await button(view,'EDIT').click();await expect(team.getByLabel('Team Remarks 1',{exact:true})).toHaveValue('TEAM FIXTURE PENDING DRAFT');await expect(button(team,'SAVE')).toBeDisabled();await expect(own.getByLabel('Private Remarks 1',{exact:true})).toHaveValue('PRIVATE FIXTURE OWNER NOTE');await expect(button(own,'SAVE')).toBeDisabled();
+      await openDesktopControl(button(view,'EDIT'));await expect(team.getByLabel('Team Remarks 1',{exact:true})).toHaveValue('TEAM FIXTURE PENDING DRAFT');await expect(button(team,'SAVE')).toBeDisabled();await expect(own.getByLabel('Private Remarks 1',{exact:true})).toHaveValue('PRIVATE FIXTURE OWNER NOTE');await expect(button(own,'SAVE')).toBeDisabled();
       await competition.getByLabel('Competition 1',{exact:true}).fill('COMPETITOR FIXTURE SHARED NOTE');await button(competition,'SAVE').click();await button(team,'Cancel').click();await button(own,'Cancel').click();
-      await expect(button(view,'EDIT')).toHaveCount(1);after=await saved(page);assert.equal(after.contributions.length,initial.contributions.length+2);assert.deepEqual(finance(after),initialFinance);
+      await expect(button(view,'EDIT')).toHaveCount(width<760?0:1);after=await saved(page);assert.equal(after.contributions.length,initial.contributions.length+2);assert.deepEqual(finance(after),initialFinance);
       await button(page,'Close workspace').click();view=await profile(page);overview=view.locator('.buyer-overview-grid');await expect(overview).toContainText('PRIVATE FIXTURE OWNER NOTE');await expect(overview).toContainText('COMPETITOR FIXTURE SHARED NOTE');
       const workspaceFeedback=page.locator('.window-foot').getByRole('button',{name:'Feedback for ecosystem',exact:true});await credited(workspaceFeedback);
-      await button(view,'Manage tabs').click();let manager=page.getByRole('dialog',{name:'Manage tabs',exact:true});await button(manager,'PRIVATE TAB').click();await manager.getByLabel('Tab 1 name',{exact:true}).fill('PRIVATE ACTION NOTE');await neutral(button(manager,'SAVE'));await button(manager,'SAVE').click();
-      await view.getByRole('tab',{name:/PRIVATE ACTION NOTE/}).click();const content=view.locator('.profile-tab-content');await neutral(button(content,'EDIT'));await button(content,'EDIT').click();await neutral(button(content,'SAVE'));await button(content,'Cancel').click();
-      await view.getByRole('tab',{name:'Overview',exact:true}).click();await button(view,'EDIT').click();await team.getByLabel('Team Remarks 1',{exact:true}).fill('UNSAVED DRAFT');const beforePreview=await saved(page);
+      await openDesktopControl(button(view,'Manage tabs'));let manager=page.getByRole('dialog',{name:'Manage tabs',exact:true});await button(manager,'PRIVATE TAB').click();await manager.getByLabel('Tab 1 name',{exact:true}).fill('PRIVATE ACTION NOTE');await neutral(button(manager,'SAVE'));await button(manager,'SAVE').click();
+      await view.getByRole('tab',{name:/PRIVATE ACTION NOTE/}).click();const content=view.locator('.profile-tab-content');if(width>=760)await neutral(button(content,'EDIT'));await openDesktopControl(button(content,'EDIT'));await neutral(button(content,'SAVE'));await button(content,'Cancel').click();
+      await view.getByRole('tab',{name:'Overview',exact:true}).click();await openDesktopControl(button(view,'EDIT'));await team.getByLabel('Team Remarks 1',{exact:true}).fill('UNSAVED DRAFT');const beforePreview=await saved(page);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No page horizontal overflow');
       state.user=null;await invalidateFixtureAuthority(page,{user:null});await expect(page.getByRole('button',{name:'Feedback for ecosystem',exact:true})).toHaveCount(0);
       assert.deepEqual(state.unexpected,[]);assert.deepEqual(sharedLocations(page).requests,[],'Buyer/private actions leave shared location records unchanged');assert.deepEqual(errors,[]);

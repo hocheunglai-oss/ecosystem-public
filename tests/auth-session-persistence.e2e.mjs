@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -166,7 +167,7 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
       if (await group.getAttribute('aria-expanded') !== 'true') await group.click();
       await navigation.getByRole('button', { name: 'Countries & Ports', exact: true }).click();
       const locations = page.getByRole('dialog', { name: 'Countries & Ports', exact: true });
-      await locations.getByRole('button', { name: 'Add location', exact: true }).click();
+      await openDesktopControl(locations.getByRole('button', { name: 'Add location', exact: true }));
       const form = page.getByRole('dialog', { name: 'Add location', exact: true });
       await form.getByLabel('Name', { exact: true }).fill('SESSION FIXTURE PORT');
       await form.getByLabel('Country', { exact: true }).selectOption({ label: 'Japan' });

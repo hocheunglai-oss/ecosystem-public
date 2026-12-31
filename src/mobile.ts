@@ -1,4 +1,4 @@
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 export const MOBILE_INTERFACE_QUERY =
   "(max-width: 760px), (max-width: 1100px) and (pointer: coarse), (max-height: 600px) and (pointer: coarse)";
@@ -18,13 +18,9 @@ function subscribe(onChange: () => void) {
 
 /** Keep phones, open foldables and touch tablets on the business interface. */
 export function useMobileInterface() {
-  const mobile = useSyncExternalStore(
+  return useSyncExternalStore(
     subscribe,
     () => mobileMedia()?.matches ?? false,
     () => false,
   );
-  useLayoutEffect(() => {
-    document.documentElement.dataset.interface = mobile ? "mobile" : "desktop";
-  }, [mobile]);
-  return mobile;
 }

@@ -32,6 +32,17 @@ export default defineConfig(({ mode }) => {
     },
   },
   plugins: [react(), pdfPreviewAssets(), {
+    // Lucide 1.47 emits an unused property read after each static icon object.
+    // Limit this optimisation to those literals. React relies on DOM reads for layout.
+    name: 'eco-compact-lucide-icons',
+    apply: 'build',
+    transform: {
+      filter: { id: /\/lucide-react\/dist\/esm\/icons\/[^/]+\.mjs$/ },
+      handler(code) {
+        return code.replace(/^(const __iconData = \{[^;]+\};)\n__iconData\.node;$/m, '$1');
+      },
+    },
+  }, {
     name: 'eco-access-api',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {

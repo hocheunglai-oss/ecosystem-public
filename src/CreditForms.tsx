@@ -1,3 +1,4 @@
+import { useMobileInterface } from './mobile';
 import { useTestWorkspace } from './TestWorkspace';
 import { useMemo, useState, type ReactNode } from 'react';
 import { AlertTriangle, Check, Download, FileText, Paperclip, Send, X } from 'lucide-react';
@@ -58,9 +59,10 @@ export function CreditAttachmentList({ attachments, onRemove }: { attachments: C
 
 function AttachmentEditor({ attachments, onChange, setBusy }: { attachments: CreditAttachment[]; onChange: (attachments: CreditAttachment[]) => void; setBusy: (busy: boolean) => void }) {
   const [error, setError] = useState('');
+  const mobile = useMobileInterface();
   const [reading, setReading] = useState(false);
   return <div className="credit-attachment-editor">
-    <div className="credit-attachment-picker"><label className="button secondary"><Paperclip size={13} />Add files<input type="file" multiple accept={CREDIT_ATTACHMENT_ACCEPT} disabled={reading} aria-label="Request attachments" onChange={async event => {
+    {!mobile && <div className="credit-attachment-picker"><label className="button secondary"><Paperclip size={13} />Add files<input type="file" multiple accept={CREDIT_ATTACHMENT_ACCEPT} disabled={reading} aria-label="Request attachments" onChange={async event => {
       const files = Array.from(event.currentTarget.files ?? []);
       event.currentTarget.value = '';
       if (!files.length) return;
@@ -69,7 +71,7 @@ function AttachmentEditor({ attachments, onChange, setBusy }: { attachments: Cre
         onChange(await readCreditAttachments(files, attachments));
       } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to read the selected files.'); }
       finally { setReading(false); setBusy(false); }
-    }} /></label><small>5 files · 512 KB each · 1.5 MB total · saved in this browser</small></div>
+    }} /></label><small>5 files · 512 KB each · 1.5 MB total · saved in this browser</small></div>}
     {reading && <span role="status">Reading files…</span>}
     {error && <div className="notice rose" role="alert">{error}</div>}
     <CreditAttachmentList attachments={attachments} onRemove={reading ? undefined : id => onChange(attachments.filter(file => file.id !== id))} />

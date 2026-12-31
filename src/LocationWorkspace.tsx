@@ -1,3 +1,4 @@
+import { useMobileInterface } from './mobile';
 import { uppercaseText } from "./lib/uppercase";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -68,6 +69,7 @@ export default function LocationWorkspace({
   onOpen: OpenWorkspace;
   context?: WorkspaceNavigationContext;
 }) {
+  const mobile = useMobileInterface();
   const { state, actor, locations } = useDemo();
   const { developerMode } = useTestWorkspace();
   const records = useMemo(
@@ -170,7 +172,7 @@ export default function LocationWorkspace({
     : [];
   const directory = developerMode && Boolean(index || normalized);
   const landing = developerMode && !current && !directory;
-  const extractor = <button type="button" className="button secondary" disabled={!locations.ready || (!developerMode && !current)}
+  const extractor = !mobile && <button type="button" className="button secondary" disabled={!locations.ready || (!developerMode && !current)}
     onClick={() => { if (leaveProfile()) setExtracting(true); }}>
     <ClipboardPaste size={15} /> Information extractor
   </button>;
@@ -200,13 +202,13 @@ export default function LocationWorkspace({
         <div className="location-toolbar-actions">
           {(!current || directory) && extractor}
           {developerMode && <>
-          <button
+          {!mobile && <button
             className="button secondary location-add"
             disabled={!locations.ready}
             onClick={() => { if (leaveProfile()) setAdding(true); }}
           >
             <Plus size={14} /> Add location
-          </button>
+          </button>}
           <button
             className="button secondary"
             aria-pressed={index === "country"}

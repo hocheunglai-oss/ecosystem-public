@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import { installSharedLocations, selectSingaporeProfile, sharedLocations } from './fixtures/shared-locations.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -183,13 +184,13 @@ async function verifyProfile(page, state, kind, width, shot) {
   const sharedBefore = await sharedLocations(page).browserState(page, user.id);
   await assertPrivateFirst(profile, kind);
   if (kind === 'buyer') {
-    await expect(button(profile.locator('.buyer-profile__header'), 'EDIT')).toBeVisible();
+    await expect(button(profile.locator('.buyer-profile__header'), 'EDIT')).toHaveCount(width<760?0:1);
     await shot('buyer-overview');
   }
   await (await tab(profile, privateTitle(kind))).click();
   await expect(profile.locator('.profile-tab-content')).toContainText(privateText(kind));
   const sibling = structuredClone([...state.private.values()].find(scope => scope.tabs.some(entry => entry.title === privateTitle(kind))).tabs[1]);
-  await button(profile, 'Manage tabs').click();
+  await openDesktopControl(button(profile, 'Manage tabs'));
   let modal = manager(page);
   await expect(modal).toHaveCount(1);
   assert.deepEqual((await managerNames(modal)).slice(0, 2), [privateTitle(kind), secondTitle(kind)]);
@@ -211,8 +212,8 @@ async function verifyProfile(page, state, kind, width, shot) {
   await expect(await tab(profile, newName)).toBeVisible();
   await (await tab(profile, privateTitle(kind))).click();
   const content = profile.locator('.profile-tab-content');
-  await expect(button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT')).not.toHaveAttribute('aria-description', 'CONTRIBUTION +1');
-  await button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT').click();
+  if(width>=760) await expect(button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT')).not.toHaveAttribute('aria-description', 'CONTRIBUTION +1');
+  await openDesktopControl(button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT'));
   const editor = profile.locator('.knowledge-editor').first();
   await expect(button(editor, /^SAVE$/i)).not.toHaveAttribute('aria-description', 'CONTRIBUTION +1');
   await expect(editor).toBeVisible();
@@ -246,7 +247,7 @@ async function verifyProfile(page, state, kind, width, shot) {
 
 async function verifyEditorTabSwitch(page, profile, kind) {
   const content = profile.locator('.profile-tab-content');
-  await button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT').click();
+  await openDesktopControl(button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT'));
   const editor = profile.locator('.knowledge-editor');
   await expect(editor.getByLabel('Edit tab', { exact: true })).toHaveCount(0);
   await expect(button(editor, 'Manage tabs')).toHaveCount(0);
@@ -254,7 +255,7 @@ async function verifyEditorTabSwitch(page, profile, kind) {
   await (await tab(profile, secondTitle(kind))).click();
   await expect(editor).toHaveCount(0);
   await expect(content).toContainText('UNCHANGED PRIVATE SIBLING');
-  await button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT').click();
+  await openDesktopControl(button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT'));
   await editor.getByLabel('Block 1 text', { exact: true }).fill('UNSAVED SWITCH DRAFT');
   page.once('dialog', dialog => dialog.dismiss());
   await (await tab(profile, privateTitle(kind))).click();
@@ -270,7 +271,7 @@ async function verifyEditorTabSwitch(page, profile, kind) {
 
 async function verifyRetryAndCancel(page, state, profile, kind) {
   const content = profile.locator('.profile-tab-content'), editor = profile.locator('.knowledge-editor').first();
-  await button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT').click();
+  await openDesktopControl(button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT'));
   await editor.getByRole('button', { name: 'Edit Text 1', exact: true }).click();
   const text = editor.getByLabel('Block 1 text', { exact: true });
   await text.fill(`${privateText(kind)} CONFLICT DRAFT`);
@@ -284,7 +285,7 @@ async function verifyRetryAndCancel(page, state, profile, kind) {
   await (await tab(profile, privateTitle(kind))).click();
   await expect(content).toContainText(`${privateText(kind)} EDITED`);
   await expect(content).not.toContainText('CONFLICT DRAFT');
-  await button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT').click();
+  await openDesktopControl(button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT'));
   await editor.getByRole('button', { name: 'Edit Text 1', exact: true }).click();
   await text.fill('THIS CANCELLED TEXT MUST NOT BE SAVED');
   const prior = JSON.stringify([...state.private.entries()]);
@@ -292,7 +293,7 @@ async function verifyRetryAndCancel(page, state, profile, kind) {
   await button(editor, 'Cancel').click();
   await expect(editor).toHaveCount(0);
   assert.equal(JSON.stringify([...state.private.entries()]), prior, 'Cancel preserves the saved collection');
-  await button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT').click();
+  await openDesktopControl(button(kind === 'buyer' ? content : profile.locator('.knowledge-header'), 'EDIT'));
   await editor.getByRole('button', { name: 'Edit Text 1', exact: true }).click();
   await text.fill(`${privateText(kind)} RETRIED`);
   state.dropResponse = true;
@@ -308,7 +309,7 @@ async function verifyRetryAndCancel(page, state, profile, kind) {
 }
 
 async function verifyManageOrder(page, profile, kind, newName, width, shot) {
-  await button(profile, 'Manage tabs').click();
+  await openDesktopControl(button(profile, 'Manage tabs'));
   const modal = manager(page), first = modal.getByLabel('Tab 1 name', { exact: true });
   await first.fill(`${privateTitle(kind)} RENAMED`);
   await modal.getByLabel('Tab 3 name', { exact: true }).press('Alt+ArrowUp');
@@ -328,11 +329,11 @@ async function verifyManageOrder(page, profile, kind, newName, width, shot) {
   }
   await button(modal, /^SAVE$/i).click();
   await expect(modal).toHaveCount(0);
-  await button(profile, 'Manage tabs').click();
+  await openDesktopControl(button(profile, 'Manage tabs'));
   await button(modal, `Remove tab ${newName}`).click();
   await button(modal, /^SAVE$/i).click();
   await expect(await tab(profile, newName)).toHaveCount(0);
-  await button(profile, 'Manage tabs').click();
+  await openDesktopControl(button(profile, 'Manage tabs'));
   await modal.getByLabel('Tab 1 name', { exact: true }).fill(privateTitle(kind));
   await button(modal, /^SAVE$/i).click();
   await expect(modal).toHaveCount(0);
@@ -342,10 +343,10 @@ async function verifySharedEditing(page, state, width, shot) {
   for (const kind of ['country', 'port']) {
     const profile = await openProfile(page, kind);
     await (await tab(profile, sharedTitles[0])).click();
-    await expect(button(profile.locator('.knowledge-header'), 'EDIT')).toHaveCount(1);
+    await expect(button(profile.locator('.knowledge-header'), 'EDIT')).toHaveCount(width<760?0:1);
     await expect(button(profile.locator('.knowledge-content'), 'EDIT')).toHaveCount(0);
     const before = await sharedLocations(page).browserState(page, user.id);
-    await button(profile.locator('.knowledge-content-toolbar'), 'EDIT').click();
+    await openDesktopControl(button(profile.locator('.knowledge-content-toolbar'), 'EDIT'));
     const editor = profile.locator('.knowledge-editor');
     await expect(editor).toBeVisible();
     await expect(page.getByRole('dialog', { name: /^Update information$/i })).toHaveCount(0);
@@ -364,9 +365,9 @@ async function verifySharedEditing(page, state, width, shot) {
   }
   const profile = await openProfile(page, 'supplier');
   await profile.getByRole('tab', { name: 'Supplier information', exact: true }).click();
-  await expect(profile.locator('.shared-supplier-profile-heading').getByRole('button', { name: 'EDIT', exact: true })).toHaveCount(1);
+  await expect(profile.locator('.shared-supplier-profile-heading').getByRole('button', { name: 'EDIT', exact: true })).toHaveCount(width<760?0:1);
   const before = structuredClone(state.record);
-  await button(profile.locator('.shared-supplier-profile-heading'), 'EDIT').click();
+  await openDesktopControl(button(profile.locator('.shared-supplier-profile-heading'), 'EDIT'));
   await profile.getByLabel('Payment terms', { exact: true }).fill('21');
   await shot('supplier-shared-inline');
   await button(profile.locator('.shared-supplier-save'), /^SAVE$/i).click();
@@ -380,7 +381,7 @@ async function verifySharedEditing(page, state, width, shot) {
 
 async function verifyPartialManagerRetry(page, state) {
   const profile = await openProfile(page, 'supplier');
-  await button(profile, 'Manage tabs').click();
+  await openDesktopControl(button(profile, 'Manage tabs'));
   const modal = manager(page);
   await modal.getByLabel('Tab 1 name', { exact: true }).fill('PRIVATE SUPPLIER RENAMED');
   const names = await managerNames(modal), at = names.indexOf('Supplier information');
@@ -407,8 +408,8 @@ async function verifyNavigationDiscard(page, state, shot) {
     await (await tab(profile, visibility === 'private' ? privateTitle('country') : sharedTitles[0])).click();
     const before = sharedLocations(page).snapshot().knowledgeRecords;
     const requests = state.requests.length;
-    if (visibility === 'private') await button(profile.locator('.knowledge-header'), 'EDIT').click();
-    else await button(profile.locator('.knowledge-content-toolbar'), 'EDIT').click();
+    if (visibility === 'private') await openDesktopControl(button(profile.locator('.knowledge-header'), 'EDIT'));
+    else await openDesktopControl(button(profile.locator('.knowledge-content-toolbar'), 'EDIT'));
     const editor = profile.locator('.knowledge-editor'), text = editor.getByLabel('Block 1 text', { exact: true });
     await text.fill(`UNSAVED ${visibility.toUpperCase()} NAVIGATION DRAFT`);
     const narrow = page.viewportSize().width <= 600;
@@ -457,7 +458,7 @@ async function verifyGates(page, state, shot) {
   };
   let profile = await singaporeProfile();
   await (await tab(profile, privateTitle('port'))).click();
-  await button(profile.locator('.knowledge-header'), 'EDIT').click();
+  await openDesktopControl(button(profile.locator('.knowledge-header'), 'EDIT'));
   await profile.getByLabel('Block 1 text').fill('UNSAVED OWNER SECRET');
   const beforeWrites = state.requests.length + state.supplierWrites.length;
   state.user = { ...user, capabilities: { testWorkspace: false, appearancePreview: false }, id: '10000000-0000-4000-8000-000000000002', email: 'another@example.test', displayName: 'OTHER ADMIN' };
@@ -486,7 +487,7 @@ async function verifyGates(page, state, shot) {
   await expect(page.locator('.hud-identity')).toContainText('NORMAL TRADER');
   profile = await openProfile(page, 'supplier');
   await expect(profile.getByRole('button', { name: 'EDIT', exact: true })).toHaveCount(0);
-  await button(profile, 'Manage tabs').click();
+  await openDesktopControl(button(profile, 'Manage tabs'));
   await expect(manager(page).getByRole('button', { name: /^(?:\+\s*)?PRIVATE TAB$/i })).toBeVisible();
   await expect(manager(page).getByRole('button', { name: 'Add tab', exact: true })).toHaveCount(0);
   await button(manager(page), 'Cancel').click();

@@ -1,3 +1,4 @@
+import { openDesktopControl, withDesktopControls } from './fixtures/desktop-controls.mjs';
 import { activateDeveloperMode, installTestWorkspacePolicy } from './fixtures/test-workspace.mjs';
 import { installSharedLocations, sharedLocations } from './fixtures/shared-locations.mjs';
 import assert from 'node:assert/strict';
@@ -89,16 +90,18 @@ for (const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       await btn(nav,'Countries & Ports').click();
       const workspace=page.getByRole('dialog',{name:'Countries & Ports',exact:true});
       await selectCountry(workspace,'Japan');await workspace.getByRole('tab',{name:'READABILITY FIXTURE',exact:true}).click();
-      await expect(btn(workspace,/^EDIT$/i)).toHaveCount(1);
-      const editAction=btn(workspace,/^EDIT$/i),hint=editAction.locator('.contribution-action-hint');
-      await expect(editAction).toHaveAttribute('aria-description','CONTRIBUTION +1');
-      await page.keyboard.press('Tab');await editAction.focus();await expect(hint).toBeVisible();await shot('edit-contribution-hint');
-      const buttonBox=await editAction.boundingBox(),hintBox=await hint.boundingBox();
-      assert.ok(hintBox.x>=buttonBox.x&&hintBox.y>=buttonBox.y&&hintBox.x+hintBox.width<=buttonBox.x+buttonBox.width&&hintBox.y+hintBox.height<=buttonBox.y+buttonBox.height,'Contribution hint replaces the label inside the button');
-      const hintClipped = await hint.evaluate(node=>{if(node.matches(':popover-open'))return false;const box=node.getBoundingClientRect();for(let parent=node.parentElement;parent;parent=parent.parentElement){const style=getComputedStyle(parent),bounds=parent.getBoundingClientRect();if(/auto|scroll|hidden|clip/.test(style.overflowY)&&(box.top<bounds.top-1||box.bottom>bounds.bottom+1))return true;if(/auto|scroll|hidden|clip/.test(style.overflowX)&&(box.left<bounds.left-1||box.right>bounds.right+1))return true;}return false;});
-      assert.equal(hintClipped,false,'Contribution hint remains within every clipping container');
-      await editAction.evaluate(node=>node.blur());await page.mouse.move(0,0);
-      if(width===1440){await editAction.hover();await expect(hint).toBeVisible();await page.mouse.move(0,0);}
+      await withDesktopControls(page, async () => {
+        await expect(btn(workspace,/^EDIT$/i)).toHaveCount(1);
+        const editAction=btn(workspace,/^EDIT$/i),hint=editAction.locator('.contribution-action-hint');
+        await expect(editAction).toHaveAttribute('aria-description','CONTRIBUTION +1');
+        await page.keyboard.press('Tab');await editAction.focus();await expect(hint).toBeVisible();await shot('edit-contribution-hint');
+        const buttonBox=await editAction.boundingBox(),hintBox=await hint.boundingBox();
+        assert.ok(hintBox.x>=buttonBox.x&&hintBox.y>=buttonBox.y&&hintBox.x+hintBox.width<=buttonBox.x+buttonBox.width&&hintBox.y+hintBox.height<=buttonBox.y+buttonBox.height,'Contribution hint replaces the label inside the button');
+        const hintClipped = await hint.evaluate(node=>{if(node.matches(':popover-open'))return false;const box=node.getBoundingClientRect();for(let parent=node.parentElement;parent;parent=parent.parentElement){const style=getComputedStyle(parent),bounds=parent.getBoundingClientRect();if(/auto|scroll|hidden|clip/.test(style.overflowY)&&(box.top<bounds.top-1||box.bottom>bounds.bottom+1))return true;if(/auto|scroll|hidden|clip/.test(style.overflowX)&&(box.left<bounds.left-1||box.right>bounds.right+1))return true;}return false;});
+        assert.equal(hintClipped,false,'Contribution hint remains within every clipping container');
+        await editAction.evaluate(node=>node.blur());await page.mouse.move(0,0);
+        if(width===1440){await editAction.hover();await expect(hint).toBeVisible();await page.mouse.move(0,0);}
+      });
       await expect(workspace.locator('.knowledge-block-head').getByRole('button',{name:/^EDIT$/i,exact:true})).toHaveCount(0);
       const prose=workspace.locator('.knowledge-prose').filter({hasText:paragraph}).first();
       const measure=await prose.evaluate(node=>{const style=getComputedStyle(node),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');ctx.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;return {width:node.getBoundingClientRect().width,ch:ctx.measureText('0').width};});
@@ -113,7 +116,7 @@ for (const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       if(width===1440)assert.ok((await table.boundingBox()).width>measure.width,'Comparison table can use more width than prose');
       await readableBlueLink(table.getByRole('link'));
       await table.evaluate(node=>node.scrollIntoView({block:'center'}));await shot('read-table');
-      await btn(workspace,/^EDIT$/i).click();const editor=workspace.locator('.knowledge-editor');
+      await openDesktopControl(btn(workspace,/^EDIT$/i));const editor=workspace.locator('.knowledge-editor');
       if(width<600){await expect(workspace.locator('.location-search')).toBeHidden();await expect(workspace.locator('.knowledge-profile-search')).toBeHidden();await expect(btn(workspace,'Back to Countries & Ports')).toBeVisible();assert.ok((await workspace.locator('.knowledge-content').boundingBox()).height>=500,'Focused phone editor has at least500px content viewport');}
       await expect(workspace.locator('.knowledge-name h2')).toHaveText('Japan');
       if(width<600){await expect(workspace.locator('.window-foot')).toBeHidden();const visibleTextHeight=await editor.locator('.knowledge-text-canvas').evaluate(node=>{let top=node.getBoundingClientRect().top,bottom=node.getBoundingClientRect().bottom;for(let parent=node.parentElement;parent;parent=parent.parentElement){if(/auto|scroll|hidden|clip/.test(getComputedStyle(parent).overflowY)){const box=parent.getBoundingClientRect();top=Math.max(top,box.top);bottom=Math.min(bottom,box.bottom);}}return bottom-top;});assert.ok(visibleTextHeight>=120,`Phone textarea shows at least120px of text, actual ${visibleTextHeight}`);}
@@ -139,11 +142,15 @@ for (const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       const headers=await workspace.locator('.knowledge-port-summary > * > header').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height));
       assert.equal(headers.length,3);
       if(width===1440)assert.equal(new Set(headers).size,1,'All summary headers align');
-      const alignment=await infoHeader.evaluate(node=>{const heading=node.querySelector('h3').getBoundingClientRect(),action=node.querySelector('.attachments-control').getBoundingClientRect();return {headingRight:heading.right,actionLeft:action.left,actionRight:action.right,right:node.getBoundingClientRect().right};});
-      assert.ok(alignment.actionLeft>=alignment.headingRight-1&&alignment.right-alignment.actionRight<=20,'Key Info attachments align at header right');
+      if (width <= 760) {
+        await expect(infoHeader.locator('.attachments-control')).toHaveCount(0);
+      } else {
+        const alignment=await infoHeader.evaluate(node=>{const heading=node.querySelector('h3').getBoundingClientRect(),action=node.querySelector('.attachments-control').getBoundingClientRect();return {headingRight:heading.right,actionLeft:action.left,actionRight:action.right,right:node.getBoundingClientRect().right};});
+        assert.ok(alignment.actionLeft>=alignment.headingRight-1&&alignment.right-alignment.actionRight<=20,'Key Info attachments align at header right');
+      }
       await infoHeader.scrollIntoViewIfNeeded();await shot('key-info-read');
       const before=sharedLocations(page).snapshot().contributions.length;
-      await btn(workspace,/^EDIT$/i).click();
+      await openDesktopControl(btn(workspace,/^EDIT$/i));
       await expect(editor.locator('.knowledge-key-info-fields')).toBeVisible();
       const tools=await editor.locator('.knowledge-editor-additions button').evaluateAll(nodes=>nodes.map(node=>[node.clientWidth,node.scrollWidth,node.clientHeight]));
       assert.equal(tools.length,3);

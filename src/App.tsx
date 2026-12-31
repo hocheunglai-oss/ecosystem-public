@@ -5,6 +5,7 @@ import { ECO_2_RELEASE_NOTICE, ECO_VERSION_LABEL, isBuyerCreditWorkspace } from 
 import { useSharedFeedback } from './lib/useSharedFeedback';
 import {
   useEffect,
+  useLayoutEffect,
   lazy,
   Suspense,
   useCallback,
@@ -264,7 +265,8 @@ function WorkspaceWindow({
   const ref = useRef<HTMLDialogElement>(null);
   const [visited, setVisited] = useState<WorkspaceId[]>([]);
   const [windowSizes, setWindowSizes] = useState<Partial<Record<WorkspaceId, boolean>>>({});
-  const expanded = active ? windowSizes[active] ?? true : true;
+  const mobile = useMobileInterface();
+  const expanded = mobile || !active || (windowSizes[active] ?? true);
   const contentRef = useRef<HTMLDivElement>(null);
   const backdropPress = useRef(false);
   const titleRef = useRef<HTMLElement>(null);
@@ -335,7 +337,7 @@ function WorkspaceWindow({
           </strong>
         </div>
         <div>
-          <button
+          {!mobile && <button
             type="button"
             className="window-tool"
             aria-label={expanded ? "Shrink window" : "Expand window"}
@@ -343,7 +345,7 @@ function WorkspaceWindow({
             onClick={() => { if (active) setWindowSizes(sizes => ({ ...sizes, [active]: !expanded })); }}
           >
             {expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
-          </button>
+          </button>}
           <button
             type="button"
             className="window-tool window-close"
@@ -381,6 +383,9 @@ function Workspace() {
   const { developerMode } = useTestWorkspace();
   const [remote,setRemote] = useState<boolean>();
   const mobile = useMobileInterface();
+  useLayoutEffect(() => {
+    document.documentElement.dataset.interface = mobile ? "mobile" : "desktop";
+  }, [mobile]);
   const { background } = useWaterBackground();
   const { requested, toggleTheme, pending: themePending, error: themeError } = useTheme({ marine: false, background: 'flowing' });
   const { actor, state, toast, storageWarning, notify } = useDemo();

@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import { installSharedLocations, sharedLocations, selectSingaporeProfile } from './fixtures/shared-locations.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -40,9 +41,9 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
    let table=workspace.locator('.official-fuel-table');await expect(table.locator('tbody tr')).toHaveCount(4);await expect(table).toContainText('SYNTHETIC VERIFIED LNG FACT');
    const link=table.getByRole('link').first();await expect(link).toHaveAttribute('href',rows[0].sourceUrl);assert.equal(await link.evaluate(el=>getComputedStyle(el).textTransform),'none');
    const count=()=>sharedLocations(page).snapshot().contributions.length;const before=await count();
-   await expect(btn(workspace.locator('.knowledge-content-toolbar'),'EDIT')).toHaveCount(1);
+   await expect(btn(workspace.locator('.knowledge-content-toolbar'),'EDIT')).toHaveCount(width<760?0:1);
    await page.screenshot({path:`${out}/${engine}-${width}-${theme}-read.png`});
-   await btn(workspace.locator('.knowledge-content-toolbar'),'EDIT').click();const editor=workspace.locator('.knowledge-editor');await expect(editor.locator('.official-fuel-table')).toBeVisible();
+   await openDesktopControl(btn(workspace.locator('.knowledge-content-toolbar'),'EDIT'));const editor=workspace.locator('.knowledge-editor');await expect(editor.locator('.official-fuel-table')).toBeVisible();
    await editor.getByLabel('LNG commercial implication',{exact:true}).fill('MANUAL NOTE https://example.test/Case?Key=AbC');
    await expect(editor.getByRole('textbox')).toHaveCount(4);await btn(editor,'Save').click();await expect(editor).toHaveCount(0);assert.equal(await count(),before+1);
    table=workspace.locator('.official-fuel-table');await expect(table).toContainText('MANUAL NOTE');
@@ -52,7 +53,7 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
    await page.screenshot({path:`${out}/${engine}-${width}-${theme}-stale.png`});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    sharedLocations(page).seed(saved=>{const section=saved.knowledgeRecords['port:port-singapore'].sections.find(section=>section.blocks.some(block=>block.id.startsWith('mpa-alternative-fuels-notes'))),copy=structuredClone(section.blocks.find(block=>block.id.startsWith('mpa-alternative-fuels-notes')));copy.id+='-manual-copy';for(const item of [...copy.columns,...copy.rows])item.id+='-manual-copy';copy.rows[0].cells[1]='SECOND TABLE REMAINS MANUAL';section.blocks.push(copy);});
    state.fail=false;await page.reload();workspace=await openTable(page);await expect(workspace).toContainText('SECOND TABLE REMAINS MANUAL');
-   await expect(workspace.locator('.official-fuel-table')).toHaveCount(1);await btn(workspace.locator('.knowledge-content-toolbar'),'EDIT').click();
+   await expect(workspace.locator('.official-fuel-table')).toHaveCount(1);await openDesktopControl(btn(workspace.locator('.knowledge-content-toolbar'),'EDIT'));
    const titles=workspace.locator('.knowledge-outline-select').filter({hasText:'Current alternative-fuel supply position'});await expect(titles).toHaveCount(2);await titles.last().click();await expect(workspace.getByRole('group',{name:'Table controls'})).toBeVisible();await expect(workspace.getByLabel('Row 1, Commercial implication',{exact:true})).toHaveValue('SECOND TABLE REMAINS MANUAL');await btn(workspace.locator('.knowledge-editor'),'Cancel').click();
    assert.equal(await count(),before+1);
    assert.equal(state.writes.length,0);assert.deepEqual(errors,[]);

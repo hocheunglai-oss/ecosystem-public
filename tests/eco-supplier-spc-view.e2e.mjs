@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import { installEmptyLiveInbox } from './fixtures/empty-live-inbox.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -92,7 +93,7 @@ async function screenshot(page,name,width) {
   assert.ok(boxes.every(box=>box.x>=-1&&box.right<=width+1),`${name}: panel clipping`);
 }
 async function picEditor(page,row) {
-  await row.getByRole('button',{name:'CHANGE SUPPLIER PIC FOR BP MARINE',exact:true}).click();
+  await openDesktopControl(row.getByRole('button',{name:'CHANGE SUPPLIER PIC FOR BP MARINE',exact:true}));
   const editor=page.getByRole('dialog',{name:'SUPPLIER PIC',exact:true});
   await expect(editor.getByLabel('SUPPLIER PIC FOR BP MARINE',{exact:true})).toBeVisible();
   return editor;
@@ -256,7 +257,7 @@ for (const [engine,browserType] of [['chromium',chromium],['webkit',webkit]]) {
         assert.equal(state.items[0].contacts.length,1,'PIC updates preserve contacts');
         assert.equal(state.items[0].barges.length,1,'PIC updates preserve barges');
         await empty.getByRole('button',{name:'EMPTY SUPPLIER',exact:true}).click();
-        await workspace.getByRole('button',{name:'EDIT',exact:true}).click();
+        await openDesktopControl(workspace.getByRole('button',{name:'EDIT',exact:true}));
         const supplierStatus=workspace.getByRole('combobox',{name:'STATUS',exact:true});
         await expect(supplierStatus).toHaveValue('active');
         await supplierStatus.selectOption('closed');

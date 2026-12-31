@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import { activateDeveloperMode } from './fixtures/test-workspace.mjs';
 import { installSharedLocations, sharedLocations, selectSingaporeProfile } from './fixtures/shared-locations.mjs';
 import { installSharedAttachments } from './fixtures/shared-attachments.mjs';
@@ -164,7 +165,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       await geometry(page, width); await ranking.evaluate(node => node.scrollIntoView({ block: 'start' })); await shot('ranking');
       if (width < 760) { await ranking.locator('li').last().scrollIntoViewIfNeeded(); await shot('ranking-bottom'); }
       await expect.poll(() => page.evaluate(() => Object.values(localStorage).some(value => value.includes('SYNTHETIC SUPPLIER')))).toBe(false);
-      await dialog.getByRole('button', { name: /^Attachments(?: for.*)?$/i }).first().click();
+      await openDesktopControl(dialog.getByRole('button', { name: /^Attachments(?: for.*)?$/i }).first());
       const attachments = page.getByRole('dialog', { name: 'Attachments', exact: true });
       await attachments.getByRole('navigation', { name: 'Attachment folders' }).getByRole('button', { name: 'Suppliers', exact: true }).click();
       await expect(attachments.locator('.attachment-folder-tile')).toHaveCount(12); await shot('attachment-references');

@@ -1,3 +1,4 @@
+import { useMobileInterface } from './mobile';
 import { createPortal } from 'react-dom';
 import KnowledgeUpdateButton from './KnowledgeUpdateButton';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -19,6 +20,7 @@ export function ProfileTabs({ tabs, activeId, onSelect, onManage, label = 'Profi
   tabs: readonly ProfileTabDescriptor[]; activeId: string; onSelect: (id: string) => void; onManage?: () => void;
   label?: string; idPrefix: string; children?: ReactNode;
 }) {
+  const mobile = useMobileInterface();
   tabs = privateFirst(tabs);
   const refs = useRef(new Map<string, HTMLButtonElement>()), list = useRef<HTMLDivElement>(null);
   const tabIds = tabs.map(tab => tab.id).join('|');
@@ -40,7 +42,7 @@ export function ProfileTabs({ tabs, activeId, onSelect, onManage, label = 'Profi
   return <div className="profile-tabs-bar"><div ref={list} role="tablist" aria-label={label} className="profile-tabs-list">{tabs.map((tab, index) => <button type="button" key={tab.id} data-visibility={tab.visibility} role="tab" id={`${idPrefix}-${tab.id}`} aria-controls={`${idPrefix}-panel`} aria-selected={activeId === tab.id} tabIndex={activeId === tab.id ? 0 : -1} ref={node => { if (node) refs.current.set(tab.id, node); else refs.current.delete(tab.id); }} onClick={() => onSelect(tab.id)} onKeyDown={event => {
     const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
     if (next >= 0) { event.preventDefault(); onSelect(tabs[next].id); refs.current.get(tabs[next].id)?.focus(); }
-  }}>{tab.visibility === 'private' && <LockKeyhole size={12} aria-hidden="true" />}{tab.title}{tab.visibility === 'private' && <span className="profile-tab-private-label">PRIVATE</span>}</button>)}</div>{children}{onManage && <button type="button" className="button secondary profile-tabs-manage" onClick={onManage}><SlidersHorizontal size={13} />Manage tabs</button>}</div>;
+  }}>{tab.visibility === 'private' && <LockKeyhole size={12} aria-hidden="true" />}{tab.title}{tab.visibility === 'private' && <span className="profile-tab-private-label">PRIVATE</span>}</button>)}</div>{children}{!mobile && onManage && <button type="button" className="button secondary profile-tabs-manage" onClick={onManage}><SlidersHorizontal size={13} />Manage tabs</button>}</div>;
 }
 
 export function ManageProfileTabs<T extends ProfileTabDescriptor>({ tabs, defaults = [], canManageShared, canManagePrivate, createTab, onSave, onClose, alternateAction, onReload, maxTabs = {}, maxTitleLength = {}, privateCreationGroup }: {

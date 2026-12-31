@@ -1,3 +1,4 @@
+import { openDesktopControl, withDesktopControls } from './fixtures/desktop-controls.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -84,7 +85,7 @@ for (const engine of engines) {
       const workspace = page.getByRole('dialog', { name: 'Countries & Ports', exact: true });
       await selectSingaporeProfile(workspace);
       await openLocationSettings(workspace);
-      await workspace.locator('.knowledge-header .attachments-trigger').first().click();
+      await openDesktopControl(workspace.locator('.knowledge-header .attachments-trigger').first());
       const files = page.getByRole('dialog', { name: 'Attachments', exact: true });
       await expect(button(files, 'Upload files')).toBeEnabled();
       await files.getByLabel('Upload attachments', { exact: true }).setInputFiles([
@@ -114,9 +115,11 @@ for (const engine of engines) {
       await expect(button(preview, 'Next page')).toBeDisabled();
       await button(preview, 'TEXT').click(); await expect(preview.locator('pre')).toContainText('Case-sensitive document text 2');
       await shot('text'); await button(preview, 'TEXT').click();
-      await button(preview, 'Shrink window').click(); await expect(preview).toHaveAttribute('data-window-size', 'compact');
-      await expect(preview).toContainText('PAGE 2 / 2');
-      await button(preview, 'Expand window').click(); await expect(preview.getByRole('img', { name: 'PDF page 2' })).toBeVisible();
+      await withDesktopControls(page, async () => {
+        await button(preview, 'Shrink window').click(); await expect(preview).toHaveAttribute('data-window-size', 'compact');
+        await expect(preview).toContainText('PAGE 2 / 2');
+        await button(preview, 'Expand window').click(); await expect(preview.getByRole('img', { name: 'PDF page 2' })).toBeVisible();
+      });
       const event = page.waitForEvent('download'); await preview.getByRole('link', { name: 'DOWNLOAD', exact: true }).click();
       const download = await event; assert.equal(download.suggestedFilename(), 'Synthetic report.PDF');
       const stream = await download.createReadStream(), chunks = []; for await (const chunk of stream) chunks.push(chunk);

@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import { activateDeveloperMode, installTestWorkspacePolicy } from './fixtures/test-workspace.mjs';
 import { installSharedLocations, sharedLocations } from './fixtures/shared-locations.mjs';
 import assert from 'node:assert/strict';
@@ -47,7 +48,7 @@ async function openProfile(page) {
   return workspace;
 }
 async function edit(page, workspace) {
-  await btn(workspace.locator('.knowledge-content-toolbar'), 'EDIT').click();
+  await openDesktopControl(btn(workspace.locator('.knowledge-content-toolbar'), 'EDIT'));
   await workspace.locator('.knowledge-editor [data-block-id="fixture-table"] button').click();
   return workspace.locator('.knowledge-editor');
 }

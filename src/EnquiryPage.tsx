@@ -1,3 +1,4 @@
+import { useMobileInterface } from './mobile';
 import { EnquiryEtaInput } from './EnquiryEtaInput';
 import { useImoHandoff } from './useImoHandoff';
 import type { vesselSnippet } from './lib/vesselSnippet';
@@ -219,6 +220,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       ? { kind: "incoming", id: selected.id }
       : { kind: "new", id: "initial" },
   );
+  const mobile = useMobileInterface();
   const [tab, setTab] = useState<Tab>("Enquiry");
   const [unreadOnly, setUnreadOnly] = useState(Boolean(context?.unreadOnly));
   const [epoch, setEpoch] = useState(0);
@@ -621,55 +623,8 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       </div>;
     });
   }
-  return (
-    <div className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
-      {batch && liveEnabled && <Suspense fallback={<p role="status">Loading batch...</p>}>
-        <EmailBatchDialog key={batch.id} batchId={batch.id} onClose={() => setBatch(null)}
-          {...batch.sent ? {owner: actor.id, initialAction: batch.initialAction, onComplete: sentBatchComplete} : {lookups: batchLookups, spcGroups: commercial.spcGroups, onComplete: batchComplete}} />
-      </Suspense>}
-      {decision && <EnquiryDecisionDialog enquiry={decision.enquiry} action={decision.action}
-        onClose={() => setDecision(undefined)} onSaved={finishDecision} />}
-      {handoff && <FixtureHandoff enquiry={handoff} onClose={() => setHandoff(undefined)} onSaved={() => {
-        commercial.remove(handoff.id);
-        if (handoff.id === selectedId) newEnquiry();
-        setHandoff(undefined);
-        void commercial.reload();
-      }} />}
-      <div className="center-main">
-        <div className="center-tabs" role="tablist" aria-label="Enquiries">
-          {(["Enquiry", "Intelligence", "Credit"] as Tab[]).map((item) => (
-            <button
-              key={item}
-              id={`center-tab-${item}`}
-              type="button"
-              role="tab"
-              aria-selected={tab === item}
-              aria-controls={`center-panel-${item}`}
-              onClick={() => setTab(item)}
-            >
-              {tabLabels[item]}
-            </button>
-          ))}
-        </div>
-        {detailLoading ? <p role="status">Loading enquiry…</p> : detailError ? <div role="alert"><p>{detailError}</p><button className="button secondary" onClick={() => reloadRecord()}>Retry</button></div> : <Composer
-          key={[key, epoch, selection.edit ?? 'view'].join(':')}
-          initial={initial()}
-          spcGroups={commercial.spcGroups}
-          liveRows={commercial.rows}
-          incoming={incoming}
-          tab={tab}
-          open={open}
-          onOpen={onOpen}
-          onChange={remember}
-          onNew={newEnquiry}
-          editMode={selection.edit}
-          flushDraft={flushDraft}
-          onDecision={openDecision}
-          onSaved={sharedSaved}
-          onReload={reloadRecord}
-        />}
-      </div>
-      <aside className="center-sidebar" hidden={tab === "Intelligence"}>
+  const sidebar = (
+      <aside className="center-sidebar" hidden={tab === "Intelligence" || (mobile && tab !== "Enquiry")}>
         {buyerCreditAvailable && buyer && <section className="center-credit-indicator" aria-label="Client credit">
           <strong className="center-client-name">{buyer.name.toUpperCase()}</strong>
           <CreditUsage enquiry limit={effectiveCreditLimit(buyer)} used={buyer.exposure} available={availableCredit(buyer)} />
@@ -708,6 +663,57 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
           {live && !unreadOnly && commercial.cursor && <button className="button secondary" disabled={commercial.busy} onClick={() => void commercial.more()}>Load more</button>}
         </section>
       </aside>
+  );
+  return (
+    <div className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
+      {batch && liveEnabled && <Suspense fallback={<p role="status">Loading batch...</p>}>
+        <EmailBatchDialog key={batch.id} batchId={batch.id} onClose={() => setBatch(null)}
+          {...batch.sent ? {owner: actor.id, initialAction: batch.initialAction, onComplete: sentBatchComplete} : {lookups: batchLookups, spcGroups: commercial.spcGroups, onComplete: batchComplete}} />
+      </Suspense>}
+      {decision && <EnquiryDecisionDialog enquiry={decision.enquiry} action={decision.action}
+        onClose={() => setDecision(undefined)} onSaved={finishDecision} />}
+      {handoff && <FixtureHandoff enquiry={handoff} onClose={() => setHandoff(undefined)} onSaved={() => {
+        commercial.remove(handoff.id);
+        if (handoff.id === selectedId) newEnquiry();
+        setHandoff(undefined);
+        void commercial.reload();
+      }} />}
+      <div className="center-main">
+        <div className="center-tabs" role="tablist" aria-label="Enquiries">
+          {(["Enquiry", "Intelligence", "Credit"] as Tab[]).map((item) => (
+            <button
+              key={item}
+              id={`center-tab-${item}`}
+              type="button"
+              role="tab"
+              aria-selected={tab === item}
+              aria-controls={`center-panel-${item}`}
+              onClick={() => setTab(item)}
+            >
+              {tabLabels[item]}
+            </button>
+          ))}
+        </div>
+        {mobile && sidebar}
+        {detailLoading ? <p role="status">Loading enquiry…</p> : detailError ? <div role="alert"><p>{detailError}</p><button className="button secondary" onClick={() => reloadRecord()}>Retry</button></div> : <Composer
+          key={[key, epoch, selection.edit ?? 'view'].join(':')}
+          initial={initial()}
+          spcGroups={commercial.spcGroups}
+          liveRows={commercial.rows}
+          incoming={incoming}
+          tab={tab}
+          open={open}
+          onOpen={onOpen}
+          onChange={remember}
+          onNew={newEnquiry}
+          editMode={selection.edit}
+          flushDraft={flushDraft}
+          onDecision={openDecision}
+          onSaved={sharedSaved}
+          onReload={reloadRecord}
+        />}
+      </div>
+      {!mobile && sidebar}
     </div>
   );
 }
@@ -906,6 +912,14 @@ function Composer({
     });
   }
   const formatted = standard(draft);
+  const preview = useRef<HTMLTextAreaElement>(null);
+  const [copyResult, setCopyResult] = useState("");
+  useEffect(() => setCopyResult(""), [formatted]);
+  useEffect(() => {
+    if (!copyResult) return;
+    const timer = setTimeout(() => setCopyResult(""), 2500);
+    return () => clearTimeout(timer);
+  }, [copyResult]);
   const reportEvidence = JSON.stringify([fingerprint, draft.originalRevision, draft.aiRequest?.id]);
   const reported = draft.reportedEvidence === reportEvidence;
   const complete = Boolean(
@@ -1080,13 +1094,38 @@ function Composer({
     if (dataMode === 'live') void saveLive(currentDraft.current, operation ?? 'confirm');
     else saveTest(currentDraft.current, true);
   }
-  async function copy() {
+  async function copy(button: HTMLButtonElement) {
+    const text = uppercaseText(stripCommercialDetails(formatted));
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(uppercaseText(stripCommercialDetails(formatted)));
-      notify("Copied.");
+      await navigator.clipboard.writeText(text);
+      copied = true;
     } catch {
-      notify("Copy unavailable.", true);
+      if (!button.isConnected) return;
+      // Outside the open dialog the page is inert, so select the safe text inside it.
+      const field = document.createElement("textarea");
+      field.readOnly = true;
+      field.value = text;
+      field.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+      button.after(field);
+      try {
+        field.focus({ preventScroll: true });
+        field.select();
+        field.setSelectionRange(0, text.length);
+        copied = document.execCommand("copy");
+      } catch {
+        // A browser can deny both clipboard paths.
+      } finally {
+        field.remove();
+        button.focus({ preventScroll: true });
+      }
     }
+    // Leave safe text selected for the native Copy menu if both methods fail.
+    if (!copied && preview.current?.value === text) {
+      preview.current.focus({ preventScroll: true });
+      preview.current.select();
+    }
+    setCopyResult(copied ? "Copied." : "Copy unavailable.");
   }
   function applySuggestions(items: ParserSuggestion[], warnings: string[], requestId: string) {
     if (!editable || pending) return;
@@ -1188,12 +1227,15 @@ function Composer({
                 className="enquiry-icon"
                 aria-label="Copy standard format"
                 disabled={!formatted || pending}
-                onClick={copy}
+                type="button"
+                onClick={event => void copy(event.currentTarget)}
               >
                 <Copy size={14} />
               </button>
+              {copyResult && <span role="status">{copyResult}</span>}
             </div>
             <textarea
+              ref={preview}
               id="center-standard"
               rows={3}
               className="center-standard"

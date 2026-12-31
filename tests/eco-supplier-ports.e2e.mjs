@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import { installSharedLocations, selectSingaporeProfile, sharedLocations } from './fixtures/shared-locations.mjs';
 import { activateDeveloperMode, installTestWorkspacePolicy } from './fixtures/test-workspace.mjs';
 import { invalidateFixtureAuthority } from './fixtures/authority-transition.mjs';
@@ -109,7 +110,7 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]){
  if (!(await nav.getByRole('button',{name:'Countries & Ports',exact:true}).isVisible())) await nav.getByRole('button',{name:'Ports & Suppliers',exact:true}).click();
  await nav.getByRole('button',{name:'Countries & Ports',exact:true}).click();
  workspace=await openPort(page,'Tokyo');table=workspace.getByRole('table',{name:'Supplier results',exact:true});await expect(table.locator('tbody tr')).toHaveCount(1);await expect(table).toContainText('TOKYO SUPPLIER LTD');await expect(table).not.toContainText('CHIBA');await expect(table.locator('thead th')).toHaveCount(1);await expect(workspace.getByRole('button',{name:'SPC VIEW',exact:true})).toHaveCount(0);
- await workspace.getByRole('button',{name:'Add supplier',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Add supplier',exact:true});await expect(dialog.getByLabel('Supplier port',{exact:true})).toHaveValue('port-tokyo');await expect(dialog.getByLabel('Supplier port',{exact:true})).toBeDisabled();await dialog.getByLabel('Official name',{exact:true}).fill('NEW TOKYO SUPPLIER LTD');await dialog.getByLabel('Short name',{exact:true}).fill('NEW TOKYO');
+ await openDesktopControl(workspace.getByRole('button',{name:'Add supplier',exact:true}));const dialog=page.getByRole('dialog',{name:'Add supplier',exact:true});await expect(dialog.getByLabel('Supplier port',{exact:true})).toHaveValue('port-tokyo');await expect(dialog.getByLabel('Supplier port',{exact:true})).toBeDisabled();await dialog.getByLabel('Official name',{exact:true}).fill('NEW TOKYO SUPPLIER LTD');await dialog.getByLabel('Short name',{exact:true}).fill('NEW TOKYO');
  await page.screenshot({path:`${output}/${engine}-${width}-${theme}-register.png`,fullPage:true});
  await dialog.getByRole('button',{name:'Add supplier',exact:true}).click();await expect(workspace.getByRole('heading',{name:'NEW TOKYO SUPPLIER LTD',exact:true})).toBeVisible();assert.equal(state.created.portId,'port-tokyo');assert.equal(state.created.countryCode,'JP');assert.equal(state.created.portName,'Tokyo');
  await workspace.getByRole('button',{name:'Supplier results',exact:true}).click();await expect(table.locator('tbody tr')).toHaveCount(2);await expect(table).toContainText('NEW TOKYO SUPPLIER LTD');
@@ -128,7 +129,7 @@ if(!process.env.ECO_TEST_ENGINE||process.env.ECO_TEST_ENGINE==='chromium'){
   await installStagingCookies(context,base);
   const state=await mock(context,'developer'),page=await context.newPage();await page.goto(base);await activateDeveloperMode(page);
   const nav=page.getByRole('navigation',{name:'Workspace navigation'});await nav.getByRole('button',{name:'Ports & Suppliers',exact:true}).click();await nav.getByRole('button',{name:'Countries & Ports',exact:true}).click();
-  const workspace=await openPort(page,'Tokyo');await workspace.getByRole('button',{name:'Add supplier',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Add supplier',exact:true});
+  const workspace=await openPort(page,'Tokyo');await openDesktopControl(workspace.getByRole('button',{name:'Add supplier',exact:true}));const dialog=page.getByRole('dialog',{name:'Add supplier',exact:true});
   await dialog.getByLabel('Official name',{exact:true}).fill('PENDING TOKYO SUPPLIER');await dialog.getByLabel('Short name',{exact:true}).fill('PENDING TOKYO');
   let release;state.createGate=new Promise(resolve=>{release=resolve;});await dialog.getByRole('button',{name:'Add supplier',exact:true}).click();await expect.poll(()=>Boolean(state.created)).toBe(true);
   state.actor.id='10000000-0000-4000-8000-000000000099';state.actor.email='second-supplier-fixture@example.test';state.actor.displayName='SECOND FIXTURE TRADER';

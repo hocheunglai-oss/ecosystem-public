@@ -83,7 +83,7 @@ async function checkWindow(page, title) {
   // applies to small Modal forms, not to workspace windows.
   const pane = dialog(page, title);
   await expect(pane).toBeVisible();
-  await expect(pane.getByRole('button', { name: 'Shrink window', exact: true })).toBeVisible();
+  await expect(pane.getByRole('button', { name: /^(Shrink|Expand) window$/ })).toHaveCount(0);
   await expect(pane).toHaveAttribute('data-window-size', 'expanded');
   const bounds = await pane.boundingBox();
   const viewport = page.viewportSize();

@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import { activateDeveloperMode, installTestWorkspacePolicy } from './fixtures/test-workspace.mjs';
 import { installSharedLocations, selectSingaporeProfile, sharedLocations } from './fixtures/shared-locations.mjs';
 import assert from 'node:assert/strict';
@@ -142,7 +143,7 @@ async function verifyCombinedSources(page, workspace, state, shot) {
     const originalKey = source === 'COUNTRY' ? countryKey : portKey;
     const otherKey = source === 'COUNTRY' ? portKey : countryKey;
     const savedBefore = await snapshot(page);
-    await btn(profile.locator('.knowledge-content-toolbar'), 'EDIT').click();
+    await openDesktopControl(btn(profile.locator('.knowledge-content-toolbar'), 'EDIT'));
     await profile.getByLabel('Information source', { exact: true }).selectOption(`${originalKey}:${source}-operations`);
     const editor = profile.locator('.knowledge-editor');
     await expect(editor.getByLabel('Edit tab', { exact: true })).toHaveCount(0);
@@ -172,7 +173,7 @@ async function verifyCombinedSources(page, workspace, state, shot) {
   for (const [source, title, target] of [['COUNTRY', privateTitles[0], countryTarget], ['PORT', privateTitles[1], portTarget]]) {
     await chooseTab(profile, title);
     await expect(profile.locator('.profile-tab-content')).toContainText(`PRIVATE ${source} BODY`);
-    await btn(profile.locator('.knowledge-header'), 'EDIT').click();
+    await openDesktopControl(btn(profile.locator('.knowledge-header'), 'EDIT'));
     await profile.getByLabel('Block 1 text', { exact: true }).fill(`PRIVATE ${source} EDITED`);
     await btn(profile.locator('.knowledge-editor'), /^SAVE$/i).click();
     await expect(profile.locator('.knowledge-editor')).toHaveCount(0);
@@ -186,7 +187,7 @@ async function verifyCombinedSources(page, workspace, state, shot) {
     const body = await profile.locator('.profile-tab-content').textContent();
     const source = body.includes('PRIVATE COUNTRY DUPLICATE BODY') ? 'COUNTRY' : 'PORT';
     await expect(profile.locator('.profile-tab-content')).toContainText(`PRIVATE ${source} DUPLICATE BODY`);
-    await btn(profile.locator('.knowledge-header'), 'EDIT').click();
+    await openDesktopControl(btn(profile.locator('.knowledge-header'), 'EDIT'));
     await profile.getByLabel('Block 1 text', { exact: true }).fill(`PRIVATE ${source} DUPLICATE EDITED`);
     await btn(profile.locator('.knowledge-editor'), /^SAVE$/i).click();
     await expect(profile.locator('.knowledge-editor')).toHaveCount(0);
@@ -231,7 +232,7 @@ async function verifyPortCountTransition(page, workspace, shot) {
   await expect(profile.getByRole('heading', { name: 'Canada', exact: true })).toBeVisible();
   await expect(profile.getByRole('tab', { name: /^Ports$/i })).toHaveCount(0);
   for (const name of ['HALIFAX UI FIXTURE', 'VANCOUVER UI FIXTURE']) {
-    await btn(workspace, 'Add location').click();
+    await openDesktopControl(btn(workspace, 'Add location'));
     const modal = page.getByRole('dialog', { name: 'Add location', exact: true });
     await modal.getByLabel('Type', { exact: true }).selectOption('port');
     await modal.getByLabel('Name', { exact: true }).fill(name);
@@ -308,7 +309,7 @@ async function verifyPrivacy(page, workspace, state, shot) {
   };
   let profile = await openFromIndex(workspace, 'country', 'Netherlands');
   await chooseTab(profile, privateTitles[0]);
-  await btn(profile.locator('.knowledge-header'), 'EDIT').click();
+  await openDesktopControl(btn(profile.locator('.knowledge-header'), 'EDIT'));
   await profile.getByLabel('Block 1 text').fill('UNSAVED INHERITED SECRET');
   const before = state.requests.length;
   state.user = { ...user, id: '10000000-0000-4000-8000-000000000002', displayName: 'OTHER LOCATION ADMIN' };

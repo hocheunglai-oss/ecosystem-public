@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import { activateTestWorkspace } from './fixtures/test-workspace.mjs';
 import { invalidateFixtureAuthority } from './fixtures/authority-transition.mjs';
 import assert from 'node:assert/strict';
@@ -133,6 +134,40 @@ async function openEnquiry(page){
   await nav.getByRole('button',{name:'Enquiries',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Enquiries',exact:true});await expect(dialog).toBeVisible();return dialog;
 }
+async function checkMobileCopy(dialog) {
+  const page = dialog.page();
+  const copy = dialog.getByRole('button', {name:'Copy standard format'});
+  const result = dialog.locator('.center-format-heading [role=status]');
+  const preview = dialog.getByLabel('Standard format', {exact:true});
+  // Isolate the OS clipboard and exercise both browser paths directly from a tap.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{
+      writeText: async text => { window.copiedText = text; }
+    }});
+    document.execCommand = command => {
+      const field = document.activeElement;
+      if (command !== 'copy' || !field.closest('dialog[open]')) return false;
+      window.selectedText = field.value.slice(field.selectionStart, field.selectionEnd);
+      return true;
+    };
+  });
+  try {
+    await copy.tap();
+    await expect(result).toHaveText('Copied.');
+    const expected = await page.evaluate(() => window.copiedText);
+    assert.equal(expected, await preview.inputValue());
+    await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('Denied'); }; });
+    await copy.tap();
+    await expect.poll(() => page.evaluate(() => window.selectedText)).toBe(expected);
+    await expect(dialog.locator('.center-format-heading textarea')).toHaveCount(0);
+    await page.evaluate(() => { document.execCommand = () => false; });
+    await copy.tap();
+    await expect(result).toHaveText('Copy unavailable.');
+    await expect(preview).toHaveJSProperty('readOnly', true);
+  } finally {
+    await page.evaluate(() => { delete navigator.clipboard; delete document.execCommand; });
+  }
+}
 async function checkEnquiryTabs(dialog) {
   const tabs = dialog.getByRole('tablist', { name: 'Enquiries', exact: true });
   const positions = () => tabs.getByRole('tab').evaluateAll(buttons =>
@@ -142,6 +177,15 @@ async function checkEnquiryTabs(dialog) {
     await tabs.getByRole('tab', { name, exact: true }).click();
     const panel = dialog.getByRole('tabpanel', { name, exact: true });
     await expect(panel).toBeVisible();
+    if (dialog.page().viewportSize().width <= 760) {
+      await expect(dialog.getByRole('button', {name: /^(Shrink|Expand) window$/})).toHaveCount(0);
+      await expect(dialog.locator('.center-sidebar')).toBeVisible({visible: name === 'Enquiries'});
+      if (name === 'Enquiries') {
+        const [nav, incoming, sent, form] = await Promise.all([tabs, dialog.locator('.center-queue-new'),
+          dialog.locator('.center-queue-confirmed').first(), panel].map(node => node.boundingBox()));
+        assert.ok(nav.y + nav.height <= incoming.y && incoming.y < sent.y && sent.y + sent.height <= form.y);
+      }
+    }
     if (name === 'Ports & Suppliers') {
       await expect(panel).toContainText(/Singapore/i);
       await expect(dialog.locator('.center-sidebar')).toBeHidden();
@@ -150,6 +194,8 @@ async function checkEnquiryTabs(dialog) {
       const page = dialog.page(), original = page.viewportSize();
       if (original.width < 760) {
         await page.setViewportSize({ width: original.width, height: original.width === 320 ? 568 : 640 });
+        await expect(panel.locator('.attachments-trigger, .profile-tabs-manage')).toHaveCount(0);
+        await expect(panel.getByRole('button', {name: /^EDIT$/i})).toHaveCount(0);
         const strip = panel.locator('.profile-tabs-bar'), content = panel.locator('.knowledge-content');
         await expect(content).toBeVisible();
         await expect(strip.getByRole('tab').first()).toContainText(/Private note/i);
@@ -515,7 +561,7 @@ async function exerciseBatch(page, shot, dual) {
   assert.ok(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && [...el.querySelectorAll('.email-batch-line,.email-batch-rows,.email-batch-foot')].every(n=>n.scrollWidth<=n.clientWidth+1)));
   await shot('batch-review');
   const pencil=modal.getByRole('button',{name:'Edit date and quantities for SAMPLE RIVER'}).first();
-  await pencil.click();
+  await openDesktopControl(pencil);
   const fields=modal.locator('.batch-row-fields');
   await fields.getByLabel('ETA').fill('32 NOV');
   await fields.getByLabel('VLSFO MT').fill('310-330');
@@ -710,6 +756,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(rawInput).toHaveValue(raw);await expect(rawInput).toBeEditable();
       await page.evaluate(() => document.fonts.ready);
       await checkEnquiryTabs(dialog);
+      if (width < 760) await checkMobileCopy(dialog);
       if ([320,390,1440].includes(width)) {
         const before=await dialog.getByLabel('Vessel',{exact:true}).inputValue();
         const check=dialog.getByRole('link',{name:'CHECK IMO',exact:true});

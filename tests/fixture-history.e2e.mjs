@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -349,16 +350,16 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         assert.ok(Math.max(...buyerHeights) - Math.min(...buyerHeights) <= 1, 'Stem actions must fit the row: ' + buyerHeights);
         await expect(buyerRow).toContainText('10 Oct 2026');
         await expect(buyerRow).toContainText('12 Oct 2026 – 14 Oct 2026');
-        await expect(buyerLedger.getByRole('button', { name: /^EDIT STEM / })).toHaveCount(1);
+        await expect(buyerLedger.getByRole('button', { name: /^EDIT STEM / })).toHaveCount(width<760?0:1);
         const manage = buyerRow.getByRole('button', { name: 'EDIT STEM SYNTHETIC SPLIT' });
         for (const [id, label] of [[italianTrader.id, 'SECOND (IT)'], [seller.id, 'LANA (SG)']]) {
-          await manage.click();
+          await openDesktopControl(manage);
           await expect(stem.getByRole('button', { name: 'SAVE', exact: true })).toBeDisabled();
           await stem.getByLabel('SUPPLIER TRADER', { exact: true }).selectOption(id);
           await stem.getByRole('button', { name: 'SAVE', exact: true }).click();
-          await expect(manage).toHaveText(label);
+          await expect(width<760 ? buyerRow.locator("td").nth(1) : manage).toHaveText(label);
         }
-        await manage.click();
+        await openDesktopControl(manage);
         await expect(stem.getByLabel('SUPPLIER TRADER', { exact: true })).toHaveValue(seller.id);
         await stem.getByRole('button', { name: 'CANCEL STEM', exact: true }).click();
         const pendingCancel = page.getByRole('dialog', { name: 'CANCEL STEM', exact: true });
@@ -366,20 +367,20 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         await pendingCancel.getByRole('button', { name: 'CONFIRM CANCELLATION' }).click();
         await expect(buyerRow).toContainText('CANCELLED');
         await expect(buyerLedger.locator('.fixture-pending')).toHaveCount(0);
-        await buyerRow.getByRole('button', { name: 'REINSTATE SYNTHETIC SPLIT' }).click();
+        await openDesktopControl(buyerRow.getByRole('button', { name: 'REINSTATE SYNTHETIC SPLIT' }));
         await page.getByRole('dialog', { name: 'REINSTATE', exact: true }).getByRole('button', { name: 'REINSTATE', exact: true }).click();
         await expect(buyerRow).toContainText('PENDING');
         actor = administrator;
         await page.reload();
         const adminLedger = await openTrading('Fixtures');
-        await adminLedger.getByRole('button', { name: 'EDIT SYNTHETIC SPLIT', exact: true }).click();
+        await openDesktopControl(adminLedger.getByRole('button', { name: 'EDIT SYNTHETIC SPLIT', exact: true }));
         const adminEditor = page.getByRole('dialog', { name: 'EDIT FIXTURE', exact: true });
         await expect(adminEditor.getByRole('button', { name: 'CONFIRM', exact: true })).toBeDisabled();
         await expect(adminEditor.getByRole('button', { name: /^SAVE/ })).toHaveCount(0);
         actor = { ...seller, id: italianTrader.id, displayName: italianTrader.name };
         await page.reload();
         const otherLedger = await openTrading('Fixtures');
-        await otherLedger.getByRole('button', { name: 'EDIT SYNTHETIC SPLIT', exact: true }).click();
+        await openDesktopControl(otherLedger.getByRole('button', { name: 'EDIT SYNTHETIC SPLIT', exact: true }));
         await expect(adminEditor.getByRole('button', { name: 'CONFIRM', exact: true })).toBeDisabled();
         await expect(adminEditor.getByRole('button', { name: 'DELETE FIXTURE' })).toHaveCount(0);
         actor = seller;
@@ -414,7 +415,7 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         async function openEditor() {
           const vessel = bookingRow.getByRole('button', { name: 'EDIT SYNTHETIC SPLIT', exact: true });
           if (width >= 760) await bookingRow.locator('td').first().dblclick();
-          else await vessel.tap();
+          else await openDesktopControl(vessel);
           const editor = page.getByRole('dialog', { name: 'EDIT FIXTURE', exact: true });
           await expect(editor.getByLabel('ETA FROM')).toBeVisible();
           return editor;
@@ -492,8 +493,8 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         await expect(supply.getByLabel('REASON')).toHaveCount(0);
         await supply.getByRole('button', { name: 'CONFIRM CANCELLATION' }).click();
         await expect(supply).toBeHidden();
-        await expect(bookingRow.locator('button .fixture-cancelled')).toHaveText('CANCELLED');
-        await expect(bookingRow.locator('button .fixture-cancelled')).toHaveCSS('color', theme === 'dark' ? 'rgb(255, 180, 192)' : 'rgb(164, 47, 59)');
+        await expect(bookingRow.locator('.fixture-vessel .fixture-cancelled')).toHaveText('CANCELLED');
+        await expect(bookingRow.locator('.fixture-vessel .fixture-cancelled')).toHaveCSS('color', theme === 'dark' ? 'rgb(255, 180, 192)' : 'rgb(164, 47, 59)');
         await shot('cancelled-stem');
 
         supply = await openEditor();

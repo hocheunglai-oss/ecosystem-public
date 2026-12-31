@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -100,7 +101,7 @@ async function openProfile(page) {
   return {workspace,profile};
 }
 async function edit(profile,text) {
-  await button(profile.locator('.knowledge-content-toolbar'),'EDIT').click();
+  await openDesktopControl(button(profile.locator('.knowledge-content-toolbar'),'EDIT'));
   const editor=profile.locator('.knowledge-editor');await editor.getByLabel('Block 1 text',{exact:true}).fill(text);return editor;
 }
 for(const engine of (process.env.ECO_SHARED_LOCATION_ENGINES||'chromium,webkit').split(',')) {

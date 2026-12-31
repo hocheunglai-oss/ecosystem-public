@@ -1,3 +1,4 @@
+import { useMobileInterface } from './mobile';
 import { useLayoutEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, X, Search, Inbox, Maximize2, Minimize2 } from "lucide-react";
 import { trapDialogFocus } from "./dialogFocus";
@@ -175,7 +176,9 @@ export function Modal({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [expanded, setExpanded] = useState(wide);
+  const mobile = useMobileInterface();
+  const [desktopExpanded, setExpanded] = useState(wide);
+  const expanded = mobile ? wide : desktopExpanded;
   const id = useId();
   useLayoutEffect(() => {
     const d = ref.current;
@@ -227,10 +230,10 @@ export function Modal({
           <h2 id={id}>{title}</h2>
         </div>
         <div className="modal-window-tools">
-          <button type="button" className="icon-button" aria-label={expanded ? "Shrink window" : "Expand window"}
+          {!mobile && <button type="button" className="icon-button" aria-label={expanded ? "Shrink window" : "Expand window"}
             title={expanded ? "Shrink window" : "Expand window"} onClick={() => setExpanded(value => !value)}>
             {expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
-          </button>
+          </button>}
           {onClose && <button type="button" className="icon-button" aria-label="Close dialog" onClick={onClose}>
             <X size={20} />
           </button>}

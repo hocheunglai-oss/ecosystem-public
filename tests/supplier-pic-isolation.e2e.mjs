@@ -1,3 +1,4 @@
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import { invalidateFixtureAuthority } from './fixtures/authority-transition.mjs';
 import { installEmptyLiveInbox } from './fixtures/empty-live-inbox.mjs';
 import assert from 'node:assert/strict';
@@ -48,7 +49,7 @@ async function openPic(page){
   await nav.getByRole('button',{name:'Supplier Profiles',exact:true}).click();
   const workspace=page.getByRole('dialog',{name:'Supplier Profiles',exact:true});
   await workspace.getByRole('button',{name:'SPC VIEW',exact:true}).click();
-  await workspace.getByRole('button',{name:'CHANGE SUPPLIER PIC FOR FIXTURE',exact:true}).click();
+  await openDesktopControl(workspace.getByRole('button',{name:'CHANGE SUPPLIER PIC FOR FIXTURE',exact:true}));
   const dialog=page.getByRole('dialog',{name:'SUPPLIER PIC',exact:true});await expect(dialog).toBeVisible();
   return{workspace,dialog};
 }
@@ -111,7 +112,7 @@ for(const[engine,browserType]of[['chromium',chromium],['webkit',webkit]]){
       await expect(toggle(page)).toBeEnabled();await page.getByRole('combobox',{name:'Search ECO'}).fill('SUPPLIER FIXTURE');
       await page.getByRole('option').filter({hasText:record.legalName}).click();
       workspace=page.getByRole('dialog',{name:'Supplier Profiles',exact:true});
-      await workspace.getByRole('button',{name:'EDIT',exact:true}).click();
+      await openDesktopControl(workspace.getByRole('button',{name:'EDIT',exact:true}));
       await workspace.getByLabel('Payment terms',{exact:true}).fill('987');
       const writesBeforeMode=state.writes.length;
       await toggle(page).evaluate(button=>button.click());await expect(toggle(page)).toHaveAttribute('aria-pressed','true');
@@ -122,7 +123,7 @@ for(const[engine,browserType]of[['chromium',chromium],['webkit',webkit]]){
       await toggle(page).evaluate(button=>button.click());await expect(toggle(page)).toHaveAttribute('aria-pressed','false');
       await page.getByRole('combobox',{name:'Search ECO'}).fill('SUPPLIER FIXTURE');
       await page.getByRole('option').filter({hasText:record.legalName}).click();
-      await workspace.getByRole('button',{name:'EDIT',exact:true}).click();
+      await openDesktopControl(workspace.getByRole('button',{name:'EDIT',exact:true}));
       await expect(workspace.getByLabel('Payment terms',{exact:true})).toHaveValue('30');
       assert.equal(state.writes.length,writesBeforeMode,'Changing workspace mode clears a profile draft without writing it');
       await page.screenshot({path:`${output}/${engine}-${width}-${theme}-profile-mode-reset.png`,fullPage:true});

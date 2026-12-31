@@ -91,7 +91,6 @@
   :root .modal.window-dialog .modal-head { gap: 7px; }
   :root .modal.window-dialog .modal-head h2 { font-size: 18px; line-height: 1.35; }
 }
-/* The dedicated phone interface formerly hid resizing and forced workspace dimensions. */
 :root[data-interface="mobile"] .workspace-window[data-window-size] {
   inset: 0;
   margin: auto;
@@ -103,15 +102,6 @@
 :root[data-interface="mobile"] .workspace-window[data-window-size="expanded"] {
   width: calc(100vw - 12px);
   height: calc(100dvh - 12px);
-}
-:root[data-interface="mobile"] .workspace-window[data-window-size="compact"] {
-  width: calc(100vw - 28px);
-  height: calc(100dvh - 72px);
-}
-:root[data-interface="mobile"] .workspace-window[data-window-size] .window-tool:not(.window-close) {
-  display: grid;
-  width: 40px;
-  height: 40px;
 }
 /* All phone workspaces scroll through the footer. Only the window controls
    stay fixed. Keep a bounded viewport for the ledger's pinned rows and the brief. */
@@ -141,14 +131,6 @@
     padding-block: 6px;
     gap: 6px;
     --ui-control-padding: 3px 8px;
-  }
-  @media (max-width: 480px) {
-    & .profile-tabs-manage {
-      width: 84px;
-      white-space: normal;
-      text-align: center;
-    }
-    & .profile-tabs-manage > svg { display: none; }
   }
 }
 /* Personal Details is a desktop dialog; its account fields stay comfortably sized. */

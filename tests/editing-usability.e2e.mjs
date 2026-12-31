@@ -1,3 +1,4 @@
+import { openDesktopControl, withDesktopControls } from './fixtures/desktop-controls.mjs';
 import { activateDeveloperMode, installTestWorkspacePolicy } from './fixtures/test-workspace.mjs';
 import { installSharedLocations, sharedLocations } from './fixtures/shared-locations.mjs';
 import assert from 'node:assert/strict';
@@ -73,7 +74,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         assert.ok(controls.every(control => control.content.every(rect => rect.left >= control.left && rect.right <= control.right)), 'Toolbar labels and icons fit inside their controls');
         if (width < 760) assert.ok(controls.every(control => control.height >= 44), 'Phone toolbar controls remain touch-sized');
         await shot('locations');
-        await btn(workspace, 'Add location').click();
+        await openDesktopControl(btn(workspace, 'Add location'));
         const form = page.getByRole('dialog', { name: 'Add location', exact: true });
         await form.getByLabel('Name', { exact: true }).fill('example new port');
         await expect(form.getByLabel('Name', { exact: true })).toHaveValue('EXAMPLE NEW PORT');
@@ -85,11 +86,13 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         }
         await shot('add-location');
         await expect(form).toHaveAttribute('data-window-size', 'compact');
-        await btn(form, 'Expand window').click();
-        await expect(form.getByLabel('Name', { exact: true })).toHaveValue('EXAMPLE NEW PORT');
-        await btn(form, 'Shrink window').click();
+        await withDesktopControls(page, async () => {
+          await btn(form, 'Expand window').click();
+          await expect(form.getByLabel('Name', { exact: true })).toHaveValue('EXAMPLE NEW PORT');
+          await btn(form, 'Shrink window').click();
+        });
         await btn(form, 'Cancel').click();
-        await btn(workspace, 'Information extractor').click();
+        await openDesktopControl(btn(workspace, 'Information extractor'));
         let extractor = page.getByRole('dialog', { name: 'Information extractor', exact: true });
         await expect(extractor).toBeVisible();
         await extractor.locator('textarea').first().fill(`check ${link}`);
@@ -114,7 +117,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
           await expect(anchor).toHaveAttribute('rel', 'noopener noreferrer');
         }
         const prose = workspace.locator('.knowledge-block').filter({ has: page.getByRole('heading', { name: 'WEB REFERENCE', exact: true }) });
-        await btn(workspace.locator('.knowledge-content-toolbar'), 'EDIT').click();
+        await openDesktopControl(btn(workspace.locator('.knowledge-content-toolbar'), 'EDIT'));
         const text = workspace.getByLabel('Block 1 text', { exact: true });
         await expect(text).toHaveValue(`READ (${link}).`);
         assert.equal(await text.evaluate(el => getComputedStyle(el).textTransform), 'none');
@@ -134,7 +137,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         assert.ok(bounds.text.every(rect => rect.left >= bounds.left - 1 && rect.right <= bounds.arrow - 3), 'Every supplier text line fits before the arrow');
         assert.ok(bounds.scroll <= bounds.client + 1, 'Long legal name has no hidden inner overflow');
         await shot('supplier-names');
-        await btn(suppliers, 'Add supplier').click();
+        await openDesktopControl(btn(suppliers, 'Add supplier'));
         const supplierForm = page.getByRole('dialog', { name: 'Add supplier', exact: true });
         assert.ok(await supplierForm.locator('form').evaluate(el => el.getBoundingClientRect().width <= 721));
         await shot('add-supplier');

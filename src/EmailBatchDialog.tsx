@@ -1,3 +1,4 @@
+import { useMobileInterface } from './mobile';
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Maximize2, Pencil, Send, Sparkles, X } from 'lucide-react';
 import { useSpcDestination } from './SpcDestinationPicker';
@@ -31,6 +32,7 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
   const [rows, setRows] = useState<BatchDraft[]>([]);
   const { save, busy, error, setError } = useFixtureWrite();
   const [progress, setProgress] = useState('');
+  const mobile = useMobileInterface();
   const [editing, setEditing] = useState<string>();
   const [dirty, setDirty] = useState(false);
   const [discard, setDiscard] = useState(false);
@@ -164,9 +166,9 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
                   onChange={event => edit(row.id, { vessel: event.target.value })} />
                 <span>{details}</span>
                 {rows.length >= 2 && <div className="email-batch-actions">
-                  <button type="button" className="icon-button" disabled={locked}
+                  {(!mobile || editing === row.id) && <button type="button" className="icon-button" disabled={locked}
                     aria-label={'Edit date and quantities for ' + r.vessel} aria-expanded={editing === row.id}
-                    onClick={() => setEditing(editing === row.id ? undefined : row.id)}><Pencil size={16} /></button>
+                    onClick={() => setEditing(editing === row.id ? undefined : row.id)}><Pencil size={16} /></button>}
                   <button type="button" className="icon-button" disabled={cannotSave}
                     aria-label={'Save drafts and edit ' + r.vessel} title="OPEN FULL ENQUIRY"
                     onClick={() => void submit(false, row.id)}><Maximize2 size={16} /></button>

@@ -1,3 +1,4 @@
+import { useMobileInterface } from './mobile';
 import { ProfileTabs } from "./ProfileTabs";
 import { usePrivateProfileTabs, PrivateProfileTabPanel, PrivateProfileTabsStatus } from "./PrivateProfileTabs";
 import KnowledgeUpdateButton from "./KnowledgeUpdateButton";
@@ -158,7 +159,8 @@ export function KnowledgePanel({
 }) {
   const { state, actor, locations } = useDemo();
   const { user: realUser } = useAccess();
-  const canEdit = Boolean(realUser?.isActive && realUser.activated && (!['country', 'port', 'area'].includes(target.kind) || locations.ready));
+  const mobile = useMobileInterface();
+  const canEdit = !mobile && Boolean(realUser?.isActive && realUser.activated && (!['country', 'port', 'area'].includes(target.kind) || locations.ready));
   const tabId = useId();
   const content = useRef<HTMLDivElement>(null);
   const actual = canonicalTarget(state, locationProfileTarget(state, target));

@@ -1,3 +1,4 @@
+import { useMobileInterface } from './mobile';
 import { bdnEnabled } from '../shared/suppliers';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Plus, Search, X } from 'lucide-react';
@@ -37,6 +38,7 @@ export default function SupplierWorkspace({ onOpen, context, singapore = false, 
   const [selectedSpcView, setSpcView] = useState(false);
   const spcView = lockedSpcView || selectedSpcView;
   const createPort = scope ?? (spcView || singaporeOnly ? supplierPortById('port-singapore') : undefined);
+  const mobile = useMobileInterface();
   const canManage = Boolean(realUser?.isActive && dataMode === 'live' && (!scoped || scope) && (createPort?.countryCode !== 'SG' || realUser.isAdmin || realUser.isSpcTrader));
   const [traderFilter, setTraderFilter] = useState('');
   const [gradeFilter, setGradeFilter] = useState('');
@@ -89,7 +91,7 @@ export default function SupplierWorkspace({ onOpen, context, singapore = false, 
     <div className="shared-supplier-toolbar">
       {!lockedSpcView && (!scoped || scope?.countryCode === 'SG') && <button type="button" className={`button ${spcView ? 'primary' : 'secondary'}`} aria-pressed={spcView} onClick={() => { setSpcView(value => !value); reset(); }}>SPC VIEW</button>}
       <label className="shared-supplier-search"><Search size={16} aria-hidden="true" /><input ref={searchInput} type="search" aria-label="Search suppliers" maxLength={160} placeholder="Search suppliers" value={search} onChange={event => { setSearch(event.target.value); reset(); }} />{search && <button className="icon-button" aria-label="Clear supplier search" onClick={() => { setSearch(''); reset(); searchInput.current?.focus(); }}><X size={15} /></button>}</label>
-      {canManage && !lockedSpcView && <button className="button primary" onClick={() => setCreating(true)}><Plus size={14} />Add supplier</button>}
+      {!mobile && canManage && !lockedSpcView && <button className="button primary" onClick={() => setCreating(true)}><Plus size={14} />Add supplier</button>}
       {origin && onOpen && <button className="button secondary" onClick={() => onOpen(origin, { portId: context?.portId })}><ArrowLeft size={14} />{origin === 'enquiry' ? 'Enquiries' : 'Countries & Ports'}</button>}
     </div>
     {spcView && picOptions.error && <div className="shared-supplier-message" role="alert">{picOptions.error}<button className="button secondary" onClick={picOptions.refresh}>RETRY</button></div>}
@@ -106,7 +108,7 @@ export default function SupplierWorkspace({ onOpen, context, singapore = false, 
           </th>
           {spcView && <><td data-label="PAYMENT TERMS" className="shared-supplier-terms"><TermValue value={item.info.paymentTerms} /></td>
           <td data-label="QUALITY CLAIM BAR" className="shared-supplier-terms"><TermValue value={item.info.qualityClaimBar} /></td>
-          <td data-label="SUPPLIER PIC"><SupplierPicEditor supplier={item} onEdit={() => setSelectedPic(item)} /></td>
+          <td data-label="SUPPLIER PIC"><SupplierPicEditor supplier={item} onEdit={mobile ? undefined : () => setSelectedPic(item)} /></td>
           <td data-label="GRADES"><span className="shared-supplier-grades">{['HSFO', 'VLSFO', 'LSMGO'].map(value => <span key={value} data-grade={value} className={supplierGrades(item.info.availableGrade).includes(value) ? '' : 'is-unavailable'} aria-label={supplierGrades(item.info.availableGrade).includes(value) ? value : `${value} unavailable`}>{supplierGrades(item.info.availableGrade).includes(value) ? value : <span aria-hidden="true">—</span>}</span>)}</span></td>
           <td data-label="INFORMATION"><div className="shared-supplier-row-actions">{([
             ['bdn', 'BDN', (['foBdn', 'goBdn'] as const).some(key => item.info[key].trim() && bdnEnabled(item.info.availableGrade, key))],

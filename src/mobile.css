@@ -74,3 +74,17 @@
 :root[data-interface="mobile"] .account-inline-panel :is(input, button) { min-height: 44px; }
 :root[data-interface="mobile"] .account-inline-panel > header > button { width: 44px; }
 :root[data-interface="mobile"] .account-inline-panel .inbox-arrivals { flex-wrap: wrap; }
+
+:root[data-interface="mobile"] .workspace-window .enquiry-center {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root[data-interface="mobile"] .center-main > .center-sidebar {
+  padding-top: 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--ui-line);
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+}
+:root[data-interface="mobile"] .center-sidebar .center-incoming {
+  margin: 0;
+}

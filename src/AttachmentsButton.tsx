@@ -1,3 +1,4 @@
+import { useMobileInterface } from './mobile';
 import { useIntelligence } from './Intelligence';
 import { useTestWorkspace } from './TestWorkspace';
 import { useMemo, useState } from 'react';
@@ -10,6 +11,7 @@ import './attachments.css';
 
 import AttachmentBrowser from './AttachmentBrowser';
 export default function AttachmentsButton({ scope }: { scope: AttachmentScope }) {
+  const mobile = useMobileInterface();
   const { dataMode } = useTestWorkspace();
   const { state } = useDemo();
   const { snapshot } = useIntelligence();
@@ -22,11 +24,11 @@ export default function AttachmentsButton({ scope }: { scope: AttachmentScope })
     const matches = item.scope.target.kind === target.kind && (!target.id || item.scope.target.id === target.id);
     return matches && (!scope.section || item.scope.section?.id === scope.section.id);
   }).length;
-  if (dataMode === 'test') return null;
+  if (dataMode === 'test' || (mobile && !opened)) return null;
   return <span className="attachments-control" onDoubleClick={event => event.stopPropagation()}>
-    <button type="button" className="attachments-trigger" aria-label={`Attachments${count ? ` (${count})` : ''} for ${scopeLabel(state, scope, { suppliers: snapshot?.suppliers })}`} aria-haspopup="dialog" onClick={event => { event.stopPropagation(); setOpened(true); }}>
+    {!mobile && <button type="button" className="attachments-trigger" aria-label={`Attachments${count ? ` (${count})` : ''} for ${scopeLabel(state, scope, { suppliers: snapshot?.suppliers })}`} aria-haspopup="dialog" onClick={event => { event.stopPropagation(); setOpened(true); }}>
       <Paperclip size={13} aria-hidden="true" />Attachments{count ? ` (${count})` : ''}
-    </button>
+    </button>}
     {opened && createPortal(<AttachmentBrowser scope={scope} onClose={() => setOpened(false)} />, document.getElementById('root')!)}
   </span>;
 }

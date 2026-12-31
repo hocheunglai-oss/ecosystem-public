@@ -1,3 +1,4 @@
+import { useMobileInterface } from './mobile';
 import { supplierFixturesTitle } from './lib/knowledge';
 import PortDocuments from './PortDocuments';
 import { ProfileSearch, ProfileSettings } from './ProfileTools';
@@ -90,7 +91,9 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
   const tabAttempts = useRef<Partial<Record<'shared' | 'private', { body: string; id: string }>>>({});
   const attempt = useRef<{ body: string; id: string } | null>(null), archiveAttempt = useRef<string | null>(null), alive = useRef(true), tabId = useId();
   const target = { kind: 'supplier' as const, id: item?.id ?? id }, tabData = useProfileTabs(target, Boolean(item));
+  const mobile = useMobileInterface();
   const canEdit = Boolean(realUser?.isActive && item && dataMode === 'live' && (item.countryCode !== 'SG' || realUser.isAdmin || realUser.isSpcTrader));
+  const showManagement = !mobile && canEdit && !draft;
   const picOptions = useSupplierPicOptions(Boolean(draft && item?.countryCode === 'SG' && canEdit));
   useEffect(() => {
     if (!item) return;
@@ -249,7 +252,7 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
         <div className="knowledge-name">
           {back}
           <h2>{supplierName(item)}</h2>
-          {!searching && canEdit && !draft && active?.builtin === 'information' && <KnowledgeUpdateButton disabled={saving} onClick={() => { setDraft(copyDraft(item)); setMessage(''); setError(''); }} />}
+          {!searching && showManagement && active?.builtin === 'information' && <KnowledgeUpdateButton disabled={saving} onClick={() => { setDraft(copyDraft(item)); setMessage(''); setError(''); }} />}
           {active && !active.builtin && <span className="profile-edit-slot" ref={setEditSlot} />}
           {item.countryCode === 'SG' && <span className="knowledge-profile-country">SPC: {supplierShortName(item)}</span>}
           {item.isClosed && <strong className="shared-supplier-review">CLOSED</strong>}
@@ -258,9 +261,9 @@ function SupplierProfileContent({ id, initialTab = 'information', onBack, backLa
         <ProfileSearch query={query} onChange={value => leave(() => {
           setQuery(value); setDraft(null); setTabDirty(false); setInlineEditorTab(null); attempt.current = null;
         })} />
-        {(onOpenDirectory || (canEdit && !draft)) && <ProfileSettings label="Supplier settings">
+        {(onOpenDirectory || showManagement) && <ProfileSettings label="Supplier settings">
           {onOpenDirectory && <button className="button secondary" disabled={saving} onClick={() => leave(() => onOpenDirectory(item.id))}>Supplier profile<ArrowUpRight size={14} /></button>}
-          {canEdit && !draft && <button className="button danger" disabled={saving} onClick={() => void removeSupplier()}>REMOVE SUPPLIER</button>}
+          {showManagement && <button className="button danger" disabled={saving} onClick={() => void removeSupplier()}>REMOVE SUPPLIER</button>}
         </ProfileSettings>}
       </header>
       <ProfileTabs tabs={visibleTabs} activeId={searching ? '' : active?.id ?? ''} idPrefix={tabId} label="Supplier sections" onSelect={selectTab} onManage={canPrivate && tabData.data ? openManager : undefined} />

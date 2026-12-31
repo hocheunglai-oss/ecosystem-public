@@ -13,12 +13,12 @@ import { supplierShortName } from './lib/supplierPresentation';
 import { isSelectableSupplierPic, supplierPicChoices } from './lib/supplierPicSelection';
 import './supplier-pic-editor.css';
 
-export default function SupplierPicEditor({ supplier, onEdit }: { supplier: SupplierSummary; onEdit: () => void }) {
+export default function SupplierPicEditor({ supplier, onEdit }: { supplier: SupplierSummary; onEdit?: () => void }) {
   const { user: realUser } = useAccess();
   const allowed = Boolean(realUser?.isActive && (realUser.isAdmin || realUser.isSpcTrader) && supplier.countryCode === 'SG');
   const name = supplierShortName(supplier);
   return <div className="supplier-pic-cell">
-    {allowed ? <button type="button" className="supplier-pic-trigger" aria-label={`CHANGE SUPPLIER PIC FOR ${name}`} aria-haspopup="dialog"
+    {allowed && onEdit ? <button type="button" className="supplier-pic-trigger" aria-label={`CHANGE SUPPLIER PIC FOR ${name}`} aria-haspopup="dialog"
       onClick={onEdit}>
       <span>{supplier.info.supplierTrader || '—'}</span><Pencil size={13} aria-hidden="true" />
     </button> : <span>{supplier.info.supplierTrader || '—'}</span>}

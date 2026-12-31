@@ -1225,14 +1225,13 @@ function Composer({
             <section className="enquiry-reminders" aria-label="Overview">
               <h3>Overview</h3>
               {reviewWarnings.length > 0 && (
-                <section className="enquiry-review" aria-labelledby="enquiry-review-heading">
-                  <h4 id="enquiry-review-heading">Review ({reviewWarnings.length})</h4>
+                <div className="enquiry-review">
                   <ul>
                     {reviewWarnings.map((warning) => (
-                      <li key={warning}>{warning}</li>
+                      <li key={warning} id={warning === etaWarning ? 'eta-warning' : undefined}>{warning}</li>
                     ))}
                   </ul>
-                </section>
+                </div>
               )}
               {status && status !== 'draft' && status !== 'sent' && (
                 <div role="status">{saved ? <Status value={status} /> : status}</div>
@@ -1421,7 +1420,7 @@ function Composer({
                 </Field>
                 <Field label="ETA">
                   <EnquiryEtaInput value={fields.eta} referenceDay={referenceDay} review={etaReview}
-                    invalid={!!etaWarning} describedBy={etaWarning ? 'enquiry-review-heading' : undefined}
+                    invalid={!!etaWarning} describedBy={etaWarning ? 'eta-warning' : undefined}
                     onChange={value => update("eta", value)} />
                 </Field>
               </div>

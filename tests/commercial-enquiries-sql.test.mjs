@@ -41,6 +41,8 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    create function auth.uid() returns uuid language sql stable as $$select (auth.jwt()->>'sub')::uuid$$;
    grant usage on schema auth to authenticated,service_role;grant execute on function auth.uid(),auth.jwt() to authenticated,service_role;`);
     await applySchemaMigrations(query);
+  assert.deepEqual(JSON.parse(await query("select eco_private.whatsapp_special_terms('rmk500 / private note / MGO s0.5% max / COQ REQUIRED / RMK500')")),
+    ['RMK500','MGO S0.5% MAX','COQ REQUIRED']);
   await query("insert into eco_private.offices values('hk','Hong Kong'),('sg','Singapore'),('CREDIT','Credit') on conflict do nothing");
   await t.test('no fabricated data, private tables/RLS and RPC privileges',async()=>{
    for(const table of ['commercial_enquiries','commercial_enquiry_queue','commercial_enquiry_mutations','commercial_enquiry_history']){

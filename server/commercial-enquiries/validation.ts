@@ -1,5 +1,5 @@
 import { isBuyerReason, hasEnquiryImo, type DispatchAlert, type CommercialDeliveryRetry, type CommercialEnquiryDecision, type CommercialEnquiryMutation, type CommercialEnquiryQuery, type EnquiryVesselQuery, type CommercialProduct } from '../../shared/commercialEnquiries.ts';
-import { enquiryViscosities, reviewEnquiryEta } from '../../src/lib/parser.ts';
+import { enquiryRemarkParts, missingSpecificationGrade, enquiryViscosities, reviewEnquiryEta } from '../../src/lib/parser.ts';
 import { parseProductQuantity } from '../../shared/productQuantity.ts';
 import { supplierPortById } from '../../shared/supplierPorts.ts';
 import { snapshot } from '../parser/validation.ts';
@@ -92,6 +92,8 @@ export function commercialMutation(value: unknown): CommercialEnquiryMutation {
     viscosity:r.viscosity as string[],formattedText:text(r.formattedText,20000),warnings:warnings(r.warnings)};
   if (v.action !== 'save') {
     if (!hasEnquiryImo(reviewed.imo)) throw new ApiError(400, 'Enter a seven-digit IMO before sending.');
+    const missingGrade = missingSpecificationGrade(enquiryRemarkParts(reviewed.remarks.toUpperCase()), products);
+    if (missingGrade) throw new ApiError(400, `Confirm the ${missingGrade} quantity in MT.`);
     if (reviewed.viscosity.length > 1) throw new ApiError(400, 'Select one VLSFO viscosity.');
     if (reviewed.viscosity.length && !products.some(product => product.grade === 'VLSFO')) throw new ApiError(400, 'Confirm the VLSFO quantity in MT.');
     if (!reviewEnquiryEta(reviewed.eta).eta) throw new ApiError(400, 'Check the delivery dates.');

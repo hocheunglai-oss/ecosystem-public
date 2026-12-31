@@ -45,6 +45,9 @@ import {
 import {
   acknowledgeEnquiryCautions,
   specialEnquiryRemarks,
+  fuelKeys,
+  fuelSpecifications,
+  enquiryRemarkParts,
   enquiryViscosities,
   enquiryVesselName,
   formatEnquiry,
@@ -53,6 +56,7 @@ import {
   normalizeSuggestedPort,
   parseEnquiry,
   productsFromFields,
+  singleQuantity,
   reviewEnquiryEta,
   stripCommercialDetails,
   type ParsedEnquiry,
@@ -217,7 +221,6 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   );
   const [tab, setTab] = useState<Tab>("Enquiry");
   const [unreadOnly, setUnreadOnly] = useState(Boolean(context?.unreadOnly));
-  const [buyerId, setBuyerId] = useState("");
   const [epoch, setEpoch] = useState(0);
   const [, refreshDrafts] = useState(0);
   const drafts = useRef(new Map<string, Draft>());
@@ -233,7 +236,9 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   const saved = !live ? state.enquiries.find(
     (item) => item.id === recordId && item.owner === actor.id,
   ) : undefined;
-  const buyer = state.companies.find((item) => item.id === buyerId);
+  const currentDraft = drafts.current.get(key);
+  const selectedId = currentDraft?.savedId || recordId;
+  const buyer = state.companies.find(item => item.id === currentDraft?.fields.buyerId);
   const active = !live ? state.enquiries.filter(
     (item) =>
       !unreadOnly && canTrade(actor) && item.owner === actor.id &&
@@ -276,7 +281,6 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   const remember = useCallback(
     (draft: Draft) => {
       drafts.current.set(key, draft);
-      setBuyerId(draft.fields.buyerId);
       refreshDrafts((value) => value + 1);
     },
     [key],
@@ -286,7 +290,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     for (const product of products) fields[product.grade.toLowerCase() as 'hsfo' | 'vlsfo' | 'lsmgo'] = product.quantityText;
   }
   function initial(): Draft {
-    const cached = drafts.current.get(key);
+    const cached = currentDraft;
     const shared = live && remote?.key === key ? remote.item : null;
     if (cached && (!shared || cached.shared?.revision === shared.revision || cached.pendingSave || cached.editVersion !== cached.savedVersion) && !selection.edit) return cached;
     if (shared) {
@@ -359,8 +363,6 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       viscosity: saved?.vlsfoMaxRemarks ?? fields.vlsfoMaxRemarks,
     };
   }
-  const creditLimit = buyer ? effectiveCreditLimit(buyer) : 0;
-  const creditAvailable = buyer ? availableCredit(buyer) : 0;
   async function navigate(next: Selection) {
     if (selectionPending.current) return;
     selectionPending.current = true;
@@ -378,19 +380,24 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     void navigate({ kind: 'record', id, edit });
   }
   function newEnquiry() {
-    void navigate({ kind: 'new', id: uid('draft') });
+    void navigate(blankSelection());
   }
   async function reviewBatch(id: string, sent: boolean, initialAction?: SentBatchWrite['action']) {
     if (selectionPending.current || !liveEnabled || !canTrade(actor)) return;
     if (flushDraft.current && !await flushDraft.current()) return;
     setBatch({ id, sent, initialAction });
   }
+  function blankSelection(): Selection { return { kind: 'new', id: uid('draft') }; }
+  function clearCancelledSelection() {
+    // A successful cancellation is final. Never flush the cancelled draft again.
+    clearSelection();
+    setSelection(blankSelection());
+  }
   function sentBatchComplete(write: Omit<SentBatchWrite, 'requestId'>) {
     setBatch(null);
-    const selected = write.items.some(({id}) => id === recordId || id === drafts.current.get(key)?.savedId);
     for (const {id} of write.items) discardDrafts(id);
-    if (selected) {
-      if (write.action === 'cancel-batch') newEnquiry();
+    if (write.items.some(({id}) => id === selectedId)) {
+      if (write.action === 'cancel-batch') clearCancelledSelection();
       else reloadRecord();
     }
     notify(write.action === 'retry-batch' ? 'Queued one WhatsApp message for SPC.' : 'Enquiries cancelled.');
@@ -440,12 +447,11 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       && item.products.every(product => Boolean(parseProductQuantity(product.quantityText)));
     const label = item.queue ? deliveryLabel(item.queue, item.outcome || (singapore && item.queue.delivery === 'sent' ? '(SENT TO SPC)' : undefined))
       : item.outcome || item.status;
-    const currentDraft = drafts.current.get(key);
     const name = (isDraft && currentDraft?.savedId === item.id ? currentDraft.fields.vessel : '') || item.vessel || 'Enquiry';
     const text = isDraft ? name : sentEnquiryText({ vessel: name, imo: item.imo, portName: item.port?.portName ?? '', eta: item.eta, products: item.products });
     const summary = <QueueSummary queueDate={queueDate} vessel={text} context={isDraft ? item.port?.portName : undefined}
       status={!isDraft || item.outcome ? label : ''} stamp={isDraft ? item.updatedAt : item.createdAt} />;
-    return <article key={item.id} className={'center-incoming-row' + (selection.id === item.id || currentDraft?.savedId === item.id ? ' is-selected' : '')}
+    return <article key={item.id} className={'center-incoming-row' + (item.id === selectedId ? ' is-selected' : '')}
       data-commercial-id={item.id} data-delivery={item.queue?.delivery}>
       <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{summary}</button>
       {canDecide && <div className="center-lifecycle" aria-label={name + ' actions'}>
@@ -480,8 +486,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     }
   }
   async function openDecision(item: CommercialEnquirySummary, action: CommercialEnquiryDecision['action']) {
-    const active = drafts.current.get(key);
-    if (active?.savedId === item.id && flushDraft.current && !await flushDraft.current()) return;
+    if (currentDraft?.savedId === item.id && flushDraft.current && !await flushDraft.current()) return;
     const latest = drafts.current.get(key)?.shared;
     setDecision({ enquiry: latest?.id === item.id && latest.revision >= item.revision ? latest : item, action });
   }
@@ -492,9 +497,9 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   function finishDecision(item: CommercialEnquiry) {
     setDecision(undefined);
     sharedSaved(item);
-    const selected = recordId === item.id || drafts.current.get(key)?.savedId === item.id;
     discardDrafts(item.id);
-    if (selected) {
+    if (item.id === selectedId) {
+      if (item.outcome === 'cancelled') return clearCancelledSelection();
       clearSelection();
       setSelection({ kind: 'record', id: item.id });
       setRemote({ key: 'record:' + item.id, item });
@@ -524,7 +529,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     return (
       <article
         key={enquiry.id}
-        className={`center-incoming-row${saved?.id === enquiry.id || drafts.current.get(key)?.savedId === enquiry.id ? " is-selected" : ""}`}
+        className={`center-incoming-row${enquiry.id === selectedId ? " is-selected" : ""}`}
         data-enquiry-id={enquiry.id}
       >
         <button
@@ -537,7 +542,18 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
             status={enquiry.status === 'postponed' ? 'Postponed' : enquiry.status === 'sent' ? 'Confirmed' : ''} />
         </button>
         {["sent", "postponed"].includes(enquiry.status) && (
-          <Lifecycle enquiry={enquiry} amend={amend} open={open} />
+          <div className="center-lifecycle" aria-label={`${enquiry.vessel} actions`}>
+            <button onClick={() => amend(enquiry)}>Amend</button>
+            {enquiry.status === 'sent' && (['fixture', 'lost'] as const).map(kind =>
+              <button key={kind} onClick={() => open({ type: "outcome", id: enquiry.id, kind })}>
+                {kind === 'fixture' ? 'Stem' : 'Lost'}
+              </button>)}
+            <button onClick={() => {
+              if (!run({ type: 'cancel-enquiry', id: enquiry.id }, 'Enquiry cancelled.')) return;
+              discardDrafts(enquiry.id);
+              if (enquiry.id === selectedId) clearCancelledSelection();
+            }}>Cancel</button>
+          </div>
         )}
       </article>
     );
@@ -615,7 +631,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
         onClose={() => setDecision(undefined)} onSaved={finishDecision} />}
       {handoff && <FixtureHandoff enquiry={handoff} onClose={() => setHandoff(undefined)} onSaved={() => {
         commercial.remove(handoff.id);
-        if (recordId === handoff.id || drafts.current.get(key)?.savedId === handoff.id) newEnquiry();
+        if (handoff.id === selectedId) newEnquiry();
         setHandoff(undefined);
         void commercial.reload();
       }} />}
@@ -656,7 +672,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       <aside className="center-sidebar" hidden={tab === "Intelligence"}>
         {buyerCreditAvailable && buyer && <section className="center-credit-indicator" aria-label="Client credit">
           <strong className="center-client-name">{buyer.name.toUpperCase()}</strong>
-          <CreditUsage enquiry limit={creditLimit} used={buyer.exposure} available={creditAvailable} />
+          <CreditUsage enquiry limit={effectiveCreditLimit(buyer)} used={buyer.exposure} available={availableCredit(buyer)} />
         </section>}
         <section className="center-incoming" aria-label="Incoming enquiries" aria-busy={live && !unreadOnly && commercial.busy}>
           {live && !unreadOnly && <>
@@ -692,48 +708,6 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
           {live && !unreadOnly && commercial.cursor && <button className="button secondary" disabled={commercial.busy} onClick={() => void commercial.more()}>Load more</button>}
         </section>
       </aside>
-    </div>
-  );
-}
-
-function Lifecycle({
-  enquiry,
-  amend,
-  open,
-}: {
-  enquiry: Enquiry;
-  amend: (enquiry: Enquiry) => void;
-  open: OpenModal;
-}) {
-  const { run } = useDemo();
-  return (
-    <div className="center-lifecycle" aria-label={`${enquiry.vessel} actions`}>
-      <button onClick={() => amend(enquiry)}>Amend</button>
-      {enquiry.status === "sent" && (
-        <>
-          <button
-            onClick={() =>
-              open({ type: "outcome", id: enquiry.id, kind: "fixture" })
-            }
-          >
-            Stem
-          </button>
-          <button
-            onClick={() =>
-              open({ type: "outcome", id: enquiry.id, kind: "lost" })
-            }
-          >
-            Lost
-          </button>
-        </>
-      )}
-      <button
-        onClick={() =>
-          run({ type: "cancel-enquiry", id: enquiry.id }, "Enquiry cancelled.")
-        }
-      >
-        Cancel
-      </button>
     </div>
   );
 }
@@ -842,6 +816,8 @@ function Composer({
   }, [raw, draft.parsedRaw, setDraft]);
   const pending = raw !== draft.parsedRaw;
   const buyer = state.companies.find((item) => item.id === fields.buyerId);
+  const credit = buyer ? availableCredit(buyer) : 0;
+  const creditHold = buyer?.creditStatus && buyer.creditStatus !== 'Active';
   const port = state.ports.find((item) => item.id === fields.portId);
   const unmatchedPort = draft.original?.fields.portText || raw.match(/^\s*Port:\s*(.+)$/im)?.[1]?.trim() || "";
 
@@ -864,18 +840,35 @@ function Composer({
   const currentSnapshot = parserFields(fields, buyer?.name || fields.buyerText, port?.name || (buyerCreditAvailable ? unmatchedPort : ''));
   const reviewing = !pending && hasContent(draft);
   const etaReview = reviewEnquiryEta(fields.eta, referenceDay);
-  const reviewWarnings = [...new Set([
-    ...acknowledgeEnquiryCautions(fields.warnings, rmk, viscosity).filter(warning =>
-      (!etaReview.eta || !isDeliveryDateWarning(warning)) &&
-      (!port || !isPortSelectionWarning(warning)) &&
-      (dataMode !== 'live' || warning !== 'Buyer is not matched. Select an entity or request a new customer.')),
-    ...etaReview.warnings,
-    ...(!validImo && !imoSuggestion && reviewing
-      ? [fields.imo.trim() ? 'Enter a seven-digit IMO.' : 'IMO is missing.'] : []),
-    ...(viscosity.length > 1 ? ['Select one VLSFO viscosity.'] : []),
-    ...(viscosity.length === 1 && !parseProductQuantity(fields.vlsfo) ? ['Confirm the VLSFO quantity in MT.'] : []),
-    ...(!buyerCreditAvailable && !singapore && reviewing && !fields.warnings.some(isPortSelectionWarning) ? ['Select the delivery port.'] : []),
-  ])];
+  const products = useMemo(() => productsFromFields(fields), [fields]);
+  const remarks = enquiryRemarkParts(fields.remarks);
+  const terms = remarks.map(part => part.toUpperCase());
+  const rmk500 = terms.includes(fuelSpecifications.hsfo);
+  const warnings = new Set(acknowledgeEnquiryCautions(fields.warnings, rmk || rmk500, viscosity)
+    .filter(warning => (!etaReview.eta || !isDeliveryDateWarning(warning)) && (!port || !isPortSelectionWarning(warning))));
+  if (dataMode === 'live') warnings.delete('Buyer is not matched. Select an entity or request a new customer.');
+  for (const warning of etaReview.warnings) warnings.add(warning);
+  if (reviewing) {
+    if (!fields.vessel.trim()) warnings.add('Confirm vessel.');
+    if (!validImo && !imoSuggestion) warnings.add(fields.imo.trim() ? 'Enter a seven-digit IMO.' : 'IMO is missing.');
+    if (!fields.eta.trim()) warnings.add('Add the delivery window.');
+    if (!buyerCreditAvailable && !singapore && !fields.warnings.some(isPortSelectionWarning)) warnings.add('Select the delivery port.');
+    const missingQuantity = 'Confirm a product and quantity in MT.';
+    if (products.length) warnings.delete(missingQuantity);
+    else warnings.add(missingQuantity);
+  }
+  if (viscosity.length > 1) warnings.add('Select one VLSFO viscosity.');
+  let validAmounts = true;
+  for (const key of fuelKeys) {
+    const required = key === 'vlsfo' ? viscosity.length : terms.includes(fuelSpecifications[key]);
+    const warning = `Confirm the ${key.toUpperCase()} quantity in MT.`;
+    if ((parseProductQuantity(fields[key])?.max ?? Infinity) <= 1_000_000) warnings.delete(warning);
+    else if (fields[key].trim() || required) {
+      validAmounts = false;
+      warnings.add(warning);
+    }
+  }
+  const reviewWarnings = [...warnings];
   const etaWarning = reviewWarnings.find(isDeliveryDateWarning);
   const fingerprint = JSON.stringify([raw, currentSnapshot, rmk, viscosity, dataMode, generation]);
   if (revision.current.value !== fingerprint) revision.current = { value: fingerprint, id: crypto.randomUUID() };
@@ -893,8 +886,6 @@ function Composer({
       manualFields: [...new Set<ParserField>([...(current.manualFields ?? []), 'imo', 'vessel'])] }));
     setCorrection(undefined);
   }
-  const products = useMemo(() => productsFromFields(fields), [fields]);
-  const validAmounts = products.every(product => (parseProductQuantity(product.quantityText)?.max ?? Infinity) <= 1_000_000);
   const peers = dataMode === 'test' ? activeAccountTraders(state, fields.buyerId, actor.id, savedId) : [];
   const history = dataMode === 'test' ? enquiryImoHistory(state, fields.imo, savedId) : { wins: [], losses: [] };
   function hasContent(input: Draft) {
@@ -920,7 +911,6 @@ function Composer({
       !saveBusy &&
       !saveError &&
       viscosity.length <= 1 &&
-      (!viscosity.length || parseProductQuantity(fields.vlsfo)) &&
       (singapore || buyerCreditAvailable && !operation) &&
       (dataMode === 'live' || buyer) &&
       (dataMode === 'live' ? canonicalPort : port) &&
@@ -938,18 +928,17 @@ function Composer({
       return {
         ...parsed,
         fields: { ...parsed.fields, [key]: value },
+        rmk: key === 'remarks' && rmk500 ? false : parsed.rmk,
         imoSuggestion: key === 'vessel' || key === 'imo' ? undefined : parsed.imoSuggestion,
         manualFields: [...new Set<ParserField>([...(parsed.manualFields ?? []), protectedKey])],
       };
     });
   }
-  const remarks = fields.remarks.split(/\s*\/\s*|\n/).filter(Boolean);
-  const hasRemark = (term: string) => remarks.some(part => part.toUpperCase() === term);
   function toggleRemark(term: string) {
     update(
       "remarks",
-      (hasRemark(term)
-        ? remarks.filter((part) => part.toUpperCase() !== term)
+      (terms.includes(term)
+        ? remarks.filter((_, i) => terms[i] !== term)
         : [...remarks, term]
       ).join(" / "),
     );
@@ -1019,14 +1008,13 @@ function Composer({
     const { fields, raw, savedId } = input;
     const id = savedId || uid("enquiry");
     const products = productsFromFields(fields);
-    const quantity = products.length === 1 ? parseProductQuantity(products[0].quantityText) : null;
     const safeFormat = stripCommercialDetails(standard(input));
     const enquiry: Enquiry = {
       ...(saved || {}),
       id, owner: actor.id, buyerId: fields.buyerId, portId: fields.portId,
       vessel: fields.vessel.trim(), imo: fields.imo.trim(), eta: fields.eta.trim(),
       grade: products.map(product => product.grade).join(" / "),
-      quantity: quantity?.min === quantity?.max ? quantity?.min || 0 : 0,
+      quantity: singleQuantity(products),
       price: 0, margin: 0, products, remarks: stripCommercialDetails(fields.remarks),
       rmk: input.rmk, vlsfoMaxRemarks: input.viscosity, rawText: raw, formattedText: safeFormat,
       status: "draft", createdAt: saved?.createdAt || new Date().toISOString(),
@@ -1193,16 +1181,14 @@ function Composer({
             />
             <div className="center-format-heading">
               <label htmlFor="center-standard">Standard format</label>
-              <div>
-                <button
-                  className="enquiry-icon"
-                  aria-label="Copy standard format"
-                  disabled={!formatted || pending}
-                  onClick={copy}
-                >
-                  <Copy size={14} />
-                </button>
-              </div>
+              <button
+                className="enquiry-icon"
+                aria-label="Copy standard format"
+                disabled={!formatted || pending}
+                onClick={copy}
+              >
+                <Copy size={14} />
+              </button>
             </div>
             <textarea
               id="center-standard"
@@ -1233,144 +1219,134 @@ function Composer({
                 {operation === 'amend' ? 'SEND AMENDMENT' : operation === 'reoffer' ? 'SEND REOFFER' : singapore ? 'Send to ' + spc.label : 'Confirm'}
               </button>
             </div>
-            {(shared || saveBusy) && <div className="enquiry-terms">
-              {saveBusy && <span role="status">Saving…</span>}
-              {shared && <span>{queue ? deliveryLabel(queue, shared.outcome) : shared.outcome || shared.status}</span>}
-            </div>}
-            {saveError && <div className="enquiry-format-error" role="alert">
-              <p>{saveError}</p>
-              {!saveConflict && <button className="button secondary" onClick={() => {
-                const job = currentDraft.current.pendingSave;
-                if (job) void write(job);
-                else if (acceptsDraft) void saveDraft();
-                else setSaveError('');
-              }}>Retry</button>}
-              {saveConflict && !reloadPrompt && <button className="button secondary" onClick={() => setReloadPrompt(true)}>Load latest</button>}
-              {reloadPrompt && <><p>Discard these unsaved changes?</p><div className="enquiry-terms">
-                <button className="button secondary" onClick={() => setReloadPrompt(false)}>Keep editing</button>
-                <button className="button secondary" onClick={() => onReload(shared?.id ?? newId)}>Discard and load latest</button>
-              </div></>}
-            </div>}
-            {buyerCreditAvailable && buyer && (buyer.status !== "approved" || buyer.creditStatus && buyer.creditStatus !== "Active" || availableCredit(buyer) < 0 || buyer.overdue > 0) && <section className="center-enquiry-alerts" aria-label="Credit alerts">
-              {buyer.status !== "approved" && <p>Buyer awaiting credit approval.</p>}
-              {buyer.creditStatus && buyer.creditStatus !== "Active" && <p className="is-critical">Credit status: {buyer.creditStatus}. Credit approval required before STEM.</p>}
-              {availableCredit(buyer) < 0 && <p className="is-critical">Insufficient credit · Shortfall {money(-availableCredit(buyer))}.</p>}
-              {buyer.overdue > 0 && <p>Overdue payment: {money(buyer.overdue)}.</p>}
-              <button className="text-button" type="button" onClick={() => open({ type: "credit", companyId: buyer.id, enquiryId: saved?.buyerId === buyer.id ? saved.id : undefined })}>Credit request</button>
-            </section>}
-            {dataMode === 'live' && !pending && validImo && (
-              <EnquiryVesselHistory
-                key={JSON.stringify([actor.id, fields.imo, fields.vessel, products])}
-                imo={fields.imo.trim()} vessel={fields.vessel.trim()}
-                products={validAmounts ? products : undefined}
-              />
-            )}
-            {peers.length > 0 && (
-              <section
-                className="center-account-notice"
-                aria-label="Account activity"
-              >
-                {peers.map((peer) => {
-                  const relations = validImo ? [...new Set(peer.enquiries
-                    .filter(enquiry => hasEnquiryImo(enquiry.imo))
-                    .map(enquiry => fields.imo.trim() === enquiry.imo.trim() ? 'SAME VESSEL' : 'DIFFERENT VESSEL'))] : [];
-                  return (
-                    <p key={peer.trader.id}>
-                      <strong>
-                        {peer.trader.name.toUpperCase()} ALSO HAS AN ENQUIRY FOR{" "}
-                        {peer.sameAccount
-                          ? "THIS ACCOUNT"
-                          : "THIS ACCOUNT GROUP"}
-                        . PLEASE DOUBLE CHECK.
-                      </strong>
-                      {relations.length > 0 && (
-                        <span>{relations.join(" / ")}</span>
-                      )}
-                    </p>
-                  );
-                })}
-              </section>
-            )}
-            {(history.wins.length > 0 || history.losses.length > 0) && (
-              <section
-                className="center-history-compact"
-                aria-label="Win and loss record"
-              >
-                <header>
-                  <strong>Win / loss record</strong>
-                  <span>
-                    {history.wins.length} Win · {history.losses.length} Lost
-                  </span>
-                </header>
-                {[...history.wins, ...history.losses]
-                  .sort(
-                    (a, b) => Date.parse(b.bookedAt) - Date.parse(a.bookedAt),
-                  )
-                  .map((outcome) => (
-                    <details key={outcome.id}>
-                      <summary>
-                        <time>{date(outcome.bookedAt)}</time>
+            <section className="enquiry-reminders" aria-label="Reminders">
+              {reviewWarnings.length > 0 && (
+                <section className="enquiry-review" aria-labelledby="enquiry-review-heading">
+                  <h4 id="enquiry-review-heading">Review ({reviewWarnings.length})</h4>
+                  <ul>
+                    {reviewWarnings.map((warning) => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {(shared || saveBusy) && <div className="enquiry-terms">
+                {saveBusy && <span role="status">Saving…</span>}
+                {shared && <span>{queue ? deliveryLabel(queue, shared.outcome) : shared.outcome || shared.status}</span>}
+              </div>}
+              {saveError && <div className="enquiry-format-error" role="alert">
+                <p>{saveError}</p>
+                {!saveConflict && <button className="button secondary" onClick={() => {
+                  const job = currentDraft.current.pendingSave;
+                  if (job) void write(job);
+                  else if (acceptsDraft) void saveDraft();
+                  else setSaveError('');
+                }}>Retry</button>}
+                {saveConflict && !reloadPrompt && <button className="button secondary" onClick={() => setReloadPrompt(true)}>Load latest</button>}
+                {reloadPrompt && <><p>Discard these unsaved changes?</p><div className="enquiry-terms">
+                  <button className="button secondary" onClick={() => setReloadPrompt(false)}>Keep editing</button>
+                  <button className="button secondary" onClick={() => onReload(shared?.id ?? newId)}>Discard and load latest</button>
+                </div></>}
+              </div>}
+              {buyerCreditAvailable && buyer && (buyer.status !== "approved" || creditHold || credit < 0 || buyer.overdue > 0) && <section className="center-enquiry-alerts" aria-label="Credit alerts">
+                {buyer.status !== "approved" && <p>Buyer awaiting credit approval.</p>}
+                {creditHold && <p className="is-critical">Credit status: {buyer.creditStatus}. Credit approval required before STEM.</p>}
+                {credit < 0 && <p className="is-critical">Insufficient credit · Shortfall {money(-credit)}.</p>}
+                {buyer.overdue > 0 && <p>Overdue payment: {money(buyer.overdue)}.</p>}
+                <button className="text-button" type="button" onClick={() => open({ type: "credit", companyId: buyer.id, enquiryId: saved?.buyerId === buyer.id ? saved.id : undefined })}>Credit request</button>
+              </section>}
+              {dataMode === 'live' && !pending && validImo && (
+                <EnquiryVesselHistory
+                  key={JSON.stringify([actor.id, fields.imo, fields.vessel, products])}
+                  imo={fields.imo.trim()} vessel={fields.vessel.trim()}
+                  products={validAmounts ? products : undefined}
+                />
+              )}
+              {peers.length > 0 && (
+                <section
+                  className="center-account-notice"
+                  aria-label="Account activity"
+                >
+                  {peers.map((peer) => {
+                    const relations = validImo ? [...new Set(peer.enquiries
+                      .filter(enquiry => hasEnquiryImo(enquiry.imo))
+                      .map(enquiry => fields.imo.trim() === enquiry.imo.trim() ? 'SAME VESSEL' : 'DIFFERENT VESSEL'))] : [];
+                    return (
+                      <p key={peer.trader.id}>
                         <strong>
-                          {outcome.kind === "fixture" ? "Win" : "Lost"}
+                          {peer.trader.name.toUpperCase()} ALSO HAS AN ENQUIRY FOR{" "}
+                          {peer.sameAccount
+                            ? "THIS ACCOUNT"
+                            : "THIS ACCOUNT GROUP"}
+                          . PLEASE DOUBLE CHECK.
                         </strong>
-                        <span>
-                          {
-                            state.ports.find(
-                              (port) => port.id === outcome.portId,
-                            )?.name
-                          }
-                        </span>
-                        <span>{outcomeQuantityText(outcome)} MT</span>
-                      </summary>
-                      <div>
-                        {outcome.reason && <p>{outcome.reason}</p>}
-                        {outcome.groupNote && (
-                          <p>Group note: {outcome.groupNote}</p>
+                        {relations.length > 0 && (
+                          <span>{relations.join(" / ")}</span>
                         )}
-                        {getOutcomePrivateNote(state, outcome.id, actor.id) && (
-                          <p>
-                            Private note:{" "}
-                            {getOutcomePrivateNote(state, outcome.id, actor.id)}
-                          </p>
-                        )}
-                        {outcome.kind === "fixture" &&
-                          isPendingOutcome(outcome) && (
-                            <>
-                              {outcome.stemProducts?.map((product) => (
-                                <p key={product.grade}>
-                                  {product.grade} · {productSupplierName(outcome, product).toUpperCase() || "—"} · Buy price{" "}
-                                  {money(product.buyPrice)}
-                                </p>
-                              ))}
-                            </>
+                      </p>
+                    );
+                  })}
+                </section>
+              )}
+              {(history.wins.length > 0 || history.losses.length > 0) && (
+                <section
+                  className="center-history-compact"
+                  aria-label="Win and loss record"
+                >
+                  <header>
+                    <strong>Win / loss record</strong>
+                    <span>
+                      {history.wins.length} Win · {history.losses.length} Lost
+                    </span>
+                  </header>
+                  {[...history.wins, ...history.losses]
+                    .sort(
+                      (a, b) => Date.parse(b.bookedAt) - Date.parse(a.bookedAt),
+                    )
+                    .map((outcome) => (
+                      <details key={outcome.id}>
+                        <summary>
+                          <time>{date(outcome.bookedAt)}</time>
+                          <strong>
+                            {outcome.kind === "fixture" ? "Win" : "Lost"}
+                          </strong>
+                          <span>
+                            {
+                              state.ports.find(
+                                (port) => port.id === outcome.portId,
+                              )?.name
+                            }
+                          </span>
+                          <span>{outcomeQuantityText(outcome)} MT</span>
+                        </summary>
+                        <div>
+                          {outcome.reason && <p>{outcome.reason}</p>}
+                          {outcome.groupNote && (
+                            <p>Group note: {outcome.groupNote}</p>
                           )}
-                        {outcome.kind === "fixture" &&
-                          !isPendingOutcome(outcome) && (
+                          {getOutcomePrivateNote(state, outcome.id, actor.id) && (
                             <p>
-                              Price {money(outcome.price)} · Margin{" "}
-                              {money(outcome.margin)}
+                              Private note:{" "}
+                              {getOutcomePrivateNote(state, outcome.id, actor.id)}
                             </p>
                           )}
-                      </div>
-                    </details>
-                  ))}
-              </section>
-            )}
-            {saved && saved.status !== "sent" && (
-              <div className="center-saved-status">
-                <Status value={saved.status} />
-              </div>
-            )}
-            {reviewWarnings.length > 0 && (
-              <section className="enquiry-review" aria-labelledby="enquiry-review-heading">
-                <h4 id="enquiry-review-heading">Review ({reviewWarnings.length})</h4>
-                <ul>
-                  {reviewWarnings.map((warning) => (
-                    <li key={warning}>{warning}</li>
-                  ))}
-                </ul>
-              </section>
-            )}
+                          {outcome.kind === "fixture" && (isPendingOutcome(outcome)
+                            ? outcome.stemProducts?.map(product => <p key={product.grade}>
+                                {product.grade} · {productSupplierName(outcome, product).toUpperCase() || "—"} · Buy price{" "}
+                                {money(product.buyPrice)}
+                              </p>)
+                            : <p>Price {money(outcome.price)} · Margin {money(outcome.margin)}</p>)}
+                        </div>
+                      </details>
+                    ))}
+                </section>
+              )}
+              {saved && saved.status !== "sent" && (
+                <div className="center-saved-status">
+                  <Status value={saved.status} />
+                </div>
+              )}
+            </section>
           </div>
           <div className="center-details-column">
             <fieldset
@@ -1455,7 +1431,7 @@ function Composer({
                 </Field>
               </div>
               <div className="enquiry-fuels">
-                {(["hsfo", "vlsfo", "lsmgo"] as const).map((grade) => (
+                {fuelKeys.map((grade) => (
                   <Field key={grade} label={grade.toUpperCase()}>
                     <div className="quantity-field">
                       <input
@@ -1478,45 +1454,15 @@ function Composer({
                 />
               </Field>
               <div className="enquiry-terms">
-                <button
-                  type="button"
-                  aria-pressed={rmk}
-                  onClick={() =>
-                    editDraft((current) => ({
-                      ...current,
-                      rmk: !current.rmk,
-                    }))
-                  }
-                >
-                  RMK
-                </button>
-                {enquiryViscosities.filter(term => term !== '80cst max' || viscosity.includes(term)).map((term) => (
-                  <button
-                    key={term}
-                    type="button"
-                    aria-pressed={viscosity.includes(term)}
-                    onClick={() =>
-                      editDraft((current) => ({
-                        ...current,
-                        viscosity: current.viscosity.length === 1 && current.viscosity[0] === term ? [] : [term],
-                      }))
-                    }
-                  >
-                    {term}
-                  </button>
-                ))}
-                {specialEnquiryRemarks.map(
-                  (term) => (
-                    <button
-                      key={term}
-                      type="button"
-                      aria-pressed={hasRemark(term)}
-                      onClick={() => toggleRemark(term)}
-                    >
-                      {term === "BIMCO TERMS" ? "BIMCO" : term}
-                    </button>
-                  ),
-                )}
+                {[...enquiryViscosities, ...specialEnquiryRemarks].map(term => {
+                  const spec = (enquiryViscosities as readonly string[]).includes(term);
+                  const pressed = (spec ? viscosity : terms).includes(term);
+                  if (term === '80cst max' && !pressed) return null;
+                  return <button key={term} type="button" aria-pressed={pressed} onClick={() => {
+                    if (spec) editDraft(current => ({ ...current, viscosity: pressed && viscosity.length === 1 ? [] : [term] }));
+                    else toggleRemark(term);
+                  }}>{term === "BIMCO TERMS" ? "BIMCO" : term}</button>;
+                })}
               </div>
             </fieldset>
           </div>

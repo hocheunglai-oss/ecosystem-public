@@ -53,6 +53,22 @@ test('route access uses the user session and connecting requires a live same-ori
   assert.equal((await handleWhatsAppDispatch(post({ action: 'connect' }, live), config, gateway(new ApiError(403, 'Access denied.')), noWorker)).status, 403);
 });
 
+test('fuel specifications stay on their own quantity lines in original and amended messages', async () => {
+  const previous = { ...job, viscosity: [], specialTerms: [],
+    products: [{ grade: 'HSFO', quantityText: '180' }, { grade: 'LSMGO', quantityText: '40-60' }] };
+  const current = { ...previous, specialTerms: ['RMK500', 'MGO S0.5% MAX', 'PRIVATE NOTE', 'COQ REQUIRED'] };
+  const claim = async (value: object) => {
+    const response = await handleWhatsAppDispatch(post({ action: 'claim' }, { authorization: 'Bearer ' + code }),
+      config, gateway(), async () => ({ job: value }));
+    assert.equal(response.status, 200);
+    return (await response.json()).job.message;
+  };
+  assert.equal(await claim(current), 'SYNTHETIC TRADER (9319466) / SG 20 OCT / *RMK500 180 MT* / MGO S0.5% MAX 40-60 MT / *COQ REQUIRED*');
+  assert.equal(await claim({ ...current, event: 'amend', previous, specialTerms: current.specialTerms.slice(0, 2) }),
+    '*AMENDED (HSFO SPECIFICATION, LSMGO SPECIFICATION)*\nSYNTHETIC TRADER (9319466) / SG 20 OCT / *RMK500* 180 MT / *MGO S0.5% MAX* 40-60 MT');
+  assert.match(await claim({ ...previous, rmk: true }), /\*RMK 180 MT\* \/ LSMGO 40-60 MT$/);
+});
+
 test('each amendment describes changes against the last delivered version only', async () => {
   const first = { ...job, products: [{ grade: 'LSMGO', quantityText: '210-260' }], viscosity: [], specialTerms: [] };
   const second = { ...first, products: [{ grade: 'VLSFO', quantityText: '490' }, ...first.products] };

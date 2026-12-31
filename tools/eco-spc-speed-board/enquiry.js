@@ -1,4 +1,4 @@
-const grades = /^(HSFO|RMK|VLSFO|LSMGO)\b/;
+const grades = /^(HSFO|RMK(?:500)?|VLSFO|LSMGO|MGO S0\.5% MAX)\b/;
 const plain = (text) => text.replaceAll('*', '').trim();
 
 export function parts(text) {
@@ -8,7 +8,7 @@ export function parts(text) {
     terms = [];
   for (const part of rest) {
     const grade = plain(part).match(grades)?.[0];
-    if (grade) fuels.set(grade === 'RMK' ? 'HSFO' : grade, part);
+    if (grade) fuels.set(grade.startsWith('RMK') ? 'HSFO' : grade.startsWith('MGO') ? 'LSMGO' : grade, part);
     else terms.push(part);
   }
   return { ship, vessel: identity?.[1] || ship, imo: identity?.[2] || '', date, fuels, terms };

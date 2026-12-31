@@ -1,3 +1,4 @@
+import { MobileHeader, MobileSummary, MobileEtaPicker, batchSummary, Fold } from './MobileEnquiry';
 import { useMobileInterface } from './mobile';
 import { EnquiryEtaInput } from './EnquiryEtaInput';
 import { useImoHandoff } from './useImoHandoff';
@@ -24,8 +25,8 @@ import './email-batch.css';
 import type { SpcGroups, EmailBatchWrite, SentBatchWrite } from '../shared/commercialEnquiries';
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Flag, Check, ArrowUpRight, ChevronRight } from "lucide-react";
+import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, ChevronDown, Plus } from "lucide-react";
 import { useDemo } from "./store";
 import { useInbox, type IncomingEnquiry } from "./inbox";
 import { productSupplierName } from "./lib/fixtureSuppliers";
@@ -183,15 +184,17 @@ function DispatchAlertButton({ item, refresh }: { item: CommercialEnquirySummary
   </>;
 }
 
-export default function EnquiryPage({ open, onOpen, context }: { open: OpenModal; onOpen: OpenWorkspace; context?: WorkspaceNavigationContext }) {
+type PageProps = { open: OpenModal; onOpen: OpenWorkspace; context?: WorkspaceNavigationContext; onClose: () => void };
+
+export default function EnquiryPage(props: PageProps) {
   const { user: realUser } = useAccess();
   const { dataMode, generation } = useTestWorkspace();
   const accessScope = JSON.stringify([realUser?.id, realUser?.isAdmin, realUser?.isSpcTrader,
     realUser?.isManager, realUser?.isActive, realUser?.activated, realUser?.officeId, dataMode, generation]);
-  return <EnquiryWorkspace key={accessScope} open={open} onOpen={onOpen} context={context} />;
+  return <EnquiryWorkspace key={accessScope} {...props} />;
 }
 
-function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: OpenWorkspace; context?: WorkspaceNavigationContext }) {
+function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   const { state, actor, run, notify } = useDemo();
   const { timeZone } = useTimeZone();
   const queueDate = useMemo(() => new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'medium' }), [timeZone]);
@@ -221,7 +224,25 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       : { kind: "new", id: "initial" },
   );
   const mobile = useMobileInterface();
+  const [review, setReview] = useState(Boolean(selected && !batch));
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const container = useRef<HTMLDivElement>(null);
+  const listScroll = useRef(0);
   const [tab, setTab] = useState<Tab>("Enquiry");
+  const reviewing = mobile && tab === 'Enquiry' && review;
+  useLayoutEffect(() => {
+    const dialog = container.current?.closest('dialog');
+    if (mobile && dialog && tab === 'Enquiry') dialog.scrollTop = reviewing ? 0 : listScroll.current;
+  }, [mobile, tab, reviewing]);
+  async function back() {
+    if (selectionPending.current) return;
+    selectionPending.current = true;
+    try {
+      if (flushDraft.current && !await flushDraft.current()) return;
+      setReview(false);
+      clearSelection();
+    } finally { selectionPending.current = false; }
+  }
   const [unreadOnly, setUnreadOnly] = useState(Boolean(context?.unreadOnly));
   const [epoch, setEpoch] = useState(0);
   const [, refreshDrafts] = useState(0);
@@ -270,7 +291,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     return () => controller.abort();
   }, [actor.id, key, selection.edit, needsDetail, detailReload]);
   useEffect(() => {
-    if (selected && (selection.kind !== 'incoming' || selection.id !== selected.id)) {
+    if (selected && (mobile && !batch && !review || selection.kind !== 'incoming' || selection.id !== selected.id)) {
       void navigate({ kind: 'incoming', id: selected.id });
     }
   }, [selected?.id]);
@@ -372,6 +393,10 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       if (flushDraft.current && !await flushDraft.current()) return;
       if (next.kind === 'incoming') select(next.id);
       else clearSelection();
+      if (mobile && !reviewing) listScroll.current = container.current?.closest('dialog')?.scrollTop ?? 0;
+      setReview(true);
+      // Changing mode reloads the record. Do not briefly mount an editor with stale details.
+      if (next.edit !== selection.edit) setRemote(null);
       setSelection(next);
       setTab('Enquiry');
     } finally {
@@ -393,6 +418,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   function clearCancelledSelection() {
     // A successful cancellation is final. Never flush the cancelled draft again.
     clearSelection();
+    setReview(false);
     setSelection(blankSelection());
   }
   function sentBatchComplete(write: Omit<SentBatchWrite, 'requestId'>) {
@@ -419,7 +445,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const sending = write.action === 'confirm-batch';
     if (sending) batchLookups.results.delete(write.batchId);
     if (editId) chooseRecord(editId);
-    else if (selection.id in links || write.items.some(item => item.id === selection.id)) newEnquiry();
+    else if (selection.id in links || write.items.some(item => item.id === selection.id)) clearCancelledSelection();
     notify(sending ? 'Queued one WhatsApp message for SPC.' : 'Enquiry drafts saved.');
     refreshInbox();
     void commercial.reload();
@@ -435,7 +461,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     setRemote(null); setDetailError(''); setDetailReload(value => value + 1);
     setEpoch(value => value + 1);
   }
-  function sharedRow(item: CommercialEnquirySummary) {
+  function sharedRow(item: CommercialEnquirySummary, actionsOnly = false) {
     if (item.ownerId !== actor.id) return null;
     const singapore = item.status === 'confirmed' && item.port?.countryCode === 'SG';
     const open = !item.outcome;
@@ -453,23 +479,30 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     const text = isDraft ? name : sentEnquiryText({ vessel: name, imo: item.imo, portName: item.port?.portName ?? '', eta: item.eta, products: item.products });
     const summary = <QueueSummary queueDate={queueDate} vessel={text} context={isDraft ? item.port?.portName : undefined}
       status={!isDraft || item.outcome ? label : ''} stamp={isDraft ? item.updatedAt : item.createdAt} />;
+    const retry = canRetry && <button type="button" className={mobile ? "button secondary" : undefined} disabled={retrying} onClick={() => void retryDelivery(item)}>{actionsOnly && <RotateCcw size={17}/>}RESEND</button>;
+    const alertControl = canDecide && open && (unconfirmed || item.queue?.delivery === 'failed_before_send') &&
+          (item.queue?.alert || (item.queue?.attempts ?? 0) >= 2 || (item.queue?.userRetries ?? 0) > 0) &&
+          <DispatchAlertButton key={item.revision} item={item} refresh={() => void commercial.reload()} />;
+    const actions = canDecide && <div className="center-lifecycle" aria-label={name + ' actions'}>
+        {retry}
+        {alertControl}
+        {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>{actionsOnly && <Pencil size={17}/>}AMEND</button>}
+        {singapore && open && <>
+          <button type="button" onClick={() => setHandoff(item)}>{actionsOnly && <Check size={17}/>}STEM</button>
+          {(['lost', 'postpone'] as const).map(action =>
+            <button key={action} type="button" onClick={() => void openDecision(item, action)}>{actionsOnly && (action === 'lost' ? <Flag size={17}/> : <Clock size={17}/>)}{action.toUpperCase()}</button>)}
+        </>}
+        {canAmend && item.outcome === 'postponed' && <button type="button" onClick={() => chooseRecord(item.id, 'reoffer')}>{actionsOnly && <RotateCcw size={17}/>}REOFFER</button>}
+        <button type="button" className={actionsOnly ? 'phone-cancel' : undefined} onClick={() => void openDecision(item, 'cancel')}>{actionsOnly && <Ban size={17}/>}CANCEL</button>
+      </div>;
+    if (actionsOnly) return actions;
+    const failed = unconfirmed || item.queue?.delivery === 'failed_before_send';
     return <article key={item.id} className={'center-incoming-row' + (item.id === selectedId ? ' is-selected' : '')}
       data-commercial-id={item.id} data-delivery={item.queue?.delivery}>
-      <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{summary}</button>
-      {canDecide && <div className="center-lifecycle" aria-label={name + ' actions'}>
-        {canRetry && <button type="button" disabled={retrying} onClick={() => void retryDelivery(item)}>RESEND</button>}
-        {open && (unconfirmed || item.queue?.delivery === 'failed_before_send') &&
-          (item.queue?.alert || (item.queue?.attempts ?? 0) >= 2 || (item.queue?.userRetries ?? 0) > 0) &&
-          <DispatchAlertButton key={item.revision} item={item} refresh={() => void commercial.reload()} />}
-        {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>AMEND</button>}
-        {singapore && open && <>
-          <button type="button" onClick={() => setHandoff(item)}>STEM</button>
-          {(['lost', 'postpone'] as const).map(action =>
-            <button key={action} type="button" onClick={() => void openDecision(item, action)}>{action.toUpperCase()}</button>)}
-        </>}
-        {canAmend && item.outcome === 'postponed' && <button type="button" onClick={() => chooseRecord(item.id, 'reoffer')}>REOFFER</button>}
-        <button type="button" onClick={() => void openDecision(item, 'cancel')}>CANCEL</button>
-      </div>}
+      <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{mobile ?
+        <MobileSummary vessel={name} eta={item.eta} products={item.products} port={item.port?.portName} failed={failed} retry={canRetry}
+          status={isDraft || item.outcome === 'postponed' || item.queue?.delivery === 'sent' && !item.outcome && !item.queue.spcDestination ? '' : label} /> : summary}</button>
+      {mobile ? <>{retry}{alertControl && <div className="center-lifecycle">{alertControl}</div>}</> : actions}
     </article>;
   }
   async function retryDelivery(item: CommercialEnquirySummary) {
@@ -502,6 +535,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     discardDrafts(item.id);
     if (item.id === selectedId) {
       if (item.outcome === 'cancelled') return clearCancelledSelection();
+      setReview(false);
       clearSelection();
       setSelection({ kind: 'record', id: item.id });
       setRemote({ key: 'record:' + item.id, item });
@@ -521,13 +555,29 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
     chooseRecord(enquiry.id);
     setEpoch((value) => value + 1);
   }
-  function queueRecord(enquiry: Enquiry) {
+  function queueRecord(enquiry: Enquiry, actionsOnly = false) {
     const isDraft = enquiry.status === 'draft';
     const text = isDraft ? enquiry.vessel : sentEnquiryText({
       vessel: enquiry.vessel, imo: enquiry.imo, eta: enquiry.eta, products: enquiry.products,
       portName: state.ports.find(port => port.id === enquiry.portId)?.name ?? '',
       grade: enquiry.grade, quantity: enquiry.quantity,
     });
+    const actions = ["sent", "postponed"].includes(enquiry.status) && (
+          <div className="center-lifecycle" aria-label={`${enquiry.vessel} actions`}>
+            <button onClick={() => amend(enquiry)}>{actionsOnly && <Pencil size={17}/>}Amend</button>
+            {enquiry.status === 'sent' && (['fixture', 'lost'] as const).map(kind =>
+              <button key={kind} onClick={() => open({ type: "outcome", id: enquiry.id, kind })}>
+                {actionsOnly && (kind === 'fixture' ? <Check size={17}/> : <Flag size={17}/>)}
+                {kind === 'fixture' ? 'Stem' : 'Lost'}
+              </button>)}
+            <button className={actionsOnly ? 'phone-cancel' : undefined} onClick={() => {
+              if (!run({ type: 'cancel-enquiry', id: enquiry.id }, 'Enquiry cancelled.')) return;
+              discardDrafts(enquiry.id);
+              if (enquiry.id === selectedId) clearCancelledSelection();
+            }}>{actionsOnly && <Ban size={17}/>}Cancel</button>
+          </div>
+        );
+    if (actionsOnly) return actions;
     return (
       <article
         key={enquiry.id}
@@ -539,33 +589,28 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
           aria-label={`Open ${enquiry.vessel}`}
           onClick={() => chooseRecord(enquiry.id)}
         >
+          {mobile ? <MobileSummary vessel={enquiry.vessel} eta={enquiry.eta} port={state.ports.find(p => p.id === enquiry.portId)?.name} products={enquiry.products} /> :
           <QueueSummary queueDate={queueDate} vessel={text} stamp={enquiry.createdAt}
             context={isDraft ? state.companies.find(company => company.id === enquiry.buyerId)?.name : undefined}
-            status={enquiry.status === 'postponed' ? 'Postponed' : enquiry.status === 'sent' ? 'Confirmed' : ''} />
+            status={enquiry.status === 'postponed' ? 'Postponed' : enquiry.status === 'sent' ? 'Confirmed' : ''} />}
         </button>
-        {["sent", "postponed"].includes(enquiry.status) && (
-          <div className="center-lifecycle" aria-label={`${enquiry.vessel} actions`}>
-            <button onClick={() => amend(enquiry)}>Amend</button>
-            {enquiry.status === 'sent' && (['fixture', 'lost'] as const).map(kind =>
-              <button key={kind} onClick={() => open({ type: "outcome", id: enquiry.id, kind })}>
-                {kind === 'fixture' ? 'Stem' : 'Lost'}
-              </button>)}
-            <button onClick={() => {
-              if (!run({ type: 'cancel-enquiry', id: enquiry.id }, 'Enquiry cancelled.')) return;
-              discardDrafts(enquiry.id);
-              if (enquiry.id === selectedId) clearCancelledSelection();
-            }}>Cancel</button>
-          </div>
-        )}
+        {!mobile && actions}
       </article>
     );
   }
+  const parsedIncoming = useMemo(() => mobile ? new Map(items.map(item => {
+    const stamp = Date.parse(item.receivedAt);
+    const day = Number.isFinite(stamp) ? reportingDate.format(stamp) : undefined;
+    return [item.id, parseEnquiry(item.rawText, [], state.ports, day)] as const;
+  })) : null, [items, mobile, state.ports]);
   function newRow(row: { kind: 'new' | 'incoming'; id: string }, vessel: string, context?: string, stamp?: string, unread?: boolean) {
     const draftKey = row.kind === 'new' ? `new:${row.id}` : undefined;
+    const fields = draftKey ? drafts.current.get(draftKey)?.fields : parsedIncoming?.get(row.id);
     return <article key={row.id} className={'center-incoming-row' + (selection.id === row.id ? ' is-selected' : '')}
       data-draft-id={draftKey} data-incoming-id={draftKey ? undefined : row.id}>
       <button className="center-incoming-open" aria-label={'Open ' + vessel} onClick={() => void navigate(row)}>
-        <QueueSummary queueDate={queueDate} vessel={vessel} context={buyerCreditAvailable ? context : undefined} stamp={stamp} unread={unread} />
+        {mobile ? <MobileSummary vessel={vessel} eta={fields?.eta} port={state.ports.find(p => p.id === fields?.portId)?.name}
+          products={fields && productsFromFields(fields)} unread={unread} /> : <QueueSummary queueDate={queueDate} vessel={vessel} context={buyerCreditAvailable ? context : undefined} stamp={stamp} unread={unread} />}
       </button>
     </article>;
   }
@@ -579,7 +624,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
   }
   function sentQueue(postponed: boolean) {
     const rows = commercial.rows.filter(item => item.status === 'confirmed' && !item.fixture && (item.outcome === 'postponed') === postponed);
-    if (postponed) return rows.map(sharedRow);
+    if (postponed) return rows.map(item => sharedRow(item));
     return groupEmail(rows.map(item => ({ item, name: item.vessel })), true, ({item}) => sharedRow(item));
   }
   function groupEmail<T extends {item: IncomingEnquiry | CommercialEnquirySummary; name: string}>(
@@ -600,16 +645,23 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       if (size === 1) return render(members[0]);
       const count = size === members.length ? size + ' ENQUIRIES' : first.batchSize + ' IN EMAIL';
       const groupKey = sent ? 'sent:' + id : id;
-      const expanded = batchOpen[groupKey] ?? (sent || size < 3 || members.some(({item}) => item.id === selection.id));
+      const expanded = batchOpen[groupKey] ?? (!mobile && (sent || size < 3 || members.some(({item}) => item.id === selection.id)));
       const prefix = members[0].name.trim().split(/\s+/)[0]?.toUpperCase();
       const label = prefix && members.every(m => m.name.trim().split(/\s+/)[0]?.toUpperCase() === prefix)
         ? prefix : 'EMAIL';
       const canResend = sent && members.some(({item}) => 'batchCanResend' in item && item.batchCanResend);
+      const subtitle = mobile && size === members.length && batchSummary(members.map(({item}) => {
+        if ('rawText' in item) {
+          const fields = parsedIncoming?.get(item.id);
+          return { port: state.ports.find(p => p.id === fields?.portId)?.name, eta: fields?.eta || '', createdAt: item.receivedAt };
+        }
+        return { port: item.port?.portName, eta: item.eta, createdAt: item.createdAt };
+      }));
       return <div key={id} className="email-batch-group">
         <div className="email-batch-bar">
           <button type="button" className="email-batch-toggle" aria-expanded={expanded}
             onClick={() => setBatchOpen(current => ({ ...current, [groupKey]: !expanded }))}>
-            <ChevronRight size={16} /><strong>{label} - {count}</strong>
+            <ChevronRight size={16} /><strong>{label}{mobile ? ' · ' : ' - '}{count}{subtitle && <small>{subtitle}</small>}</strong>
           </button>
           {canTrade(actor) && <div className="email-batch-actions">
             {canResend && <button type="button" className="button primary" disabled={retrying}
@@ -623,8 +675,18 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       </div>;
     });
   }
+  const localDrafts = unreadOnly ? [] : [...drafts.current.entries()].filter(([id, d]) => id.startsWith('new:') && d.raw.trim() && !d.savedId);
+  const testDrafts = active.filter(item => item.status === 'draft');
+  const newCount = localDrafts.length + unlinked.length + testDrafts.length + (live && !unreadOnly ? commercial.rows.filter(row => row.status === 'draft').length : 0);
+  const selectedRow = commercial.rows.find(item => item.id === selectedId);
+  const header = (draftActions?: React.ReactNode) => reviewing && <MobileHeader title={currentDraft?.fields.vessel || selectedRow?.vessel || incomingVessels.get(selection.id) || ''}
+          back={back} close={onClose} key={key}>
+          {selectedRow && selectedRow.status !== 'draft' && draftActions !== false ? sharedRow(selectedRow, true)
+            : saved && saved.status !== 'draft' ? queueRecord(saved, true) : draftActions}
+        </MobileHeader>;
   const sidebar = (
-      <aside className="center-sidebar" hidden={tab === "Intelligence" || (mobile && tab !== "Enquiry")}>
+      <aside className="center-sidebar" hidden={tab === "Intelligence" || (mobile && (reviewing || tab !== "Enquiry"))}
+        {...mobile && { role: 'tabpanel', 'aria-labelledby': 'center-tab-Enquiry', id: 'center-panel-list' }}>
         {buyerCreditAvailable && buyer && <section className="center-credit-indicator" aria-label="Client credit">
           <strong className="center-client-name">{buyer.name.toUpperCase()}</strong>
           <CreditUsage enquiry limit={effectiveCreditLimit(buyer)} used={buyer.exposure} available={availableCredit(buyer)} />
@@ -638,25 +700,25 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
           <div className="center-incoming-list">
             {unreadOnly && !unlinked.length && <p className="enquiry-unread-filter">No unread enquiries</p>}
             <section className="center-queue-new" aria-label="New enquiries">
-              <h3>New enquiries</h3>
-              {!unreadOnly && [...drafts.current.entries()]
-                .filter(([id, draft]) => id.startsWith('new:') && draft.raw.trim() && !draft.savedId)
-                .map(([id, draft]) => newRow({ kind: 'new', id: id.slice(4) }, draft.fields.vessel || 'New enquiry', draft.fields.buyerText))}
+              <h3>New enquiries{mobile && <><small>{newCount}</small>
+                <button type="button" className="button primary" onClick={newEnquiry}><Plus size={16}/> New enquiry</button></>}</h3>
+              {localDrafts.map(([id, draft]) => newRow({ kind: 'new', id: id.slice(4) }, draft.fields.vessel || 'New enquiry', draft.fields.buyerText))}
               {newQueue()}
-              {active
-                .filter((enquiry) => enquiry.status === "draft")
-                .map(queueRecord)}
+              {testDrafts.map(item => queueRecord(item))}
             </section>
             {!unreadOnly && [false, true].map(postponed => {
               const label = postponed ? 'Postponed enquiries' : 'Sent enquiries';
               const rows = live
                 ? sentQueue(postponed)
-                : active.filter(item => item.status === (postponed ? 'postponed' : 'sent')).map(queueRecord);
+                : active.filter(item => item.status === (postponed ? 'postponed' : 'sent')).map(item => queueRecord(item));
               if (postponed && !rows.length) return null;
+              const count = live ? commercial.rows.filter(item => item.status === 'confirmed' && !item.fixture && (item.outcome === 'postponed') === postponed).length : rows.length;
               return <section className="center-queue-confirmed" key={label} aria-label={label}>
                 <div className="center-queue-divider" role="separator" aria-label={postponed ? label : 'Incoming and confirmed enquiries'} />
-                <h3>{label}</h3>
-                {rows}
+                <h3>{mobile ? <button type="button" aria-expanded={!collapsed[label]}
+                  onClick={() => setCollapsed(current => ({ ...current, [label]: !current[label] }))}>
+                  {label}<small>{count}</small><ChevronDown size={17} /></button> : label}</h3>
+                {(!mobile || !collapsed[label]) && rows}
               </section>;
             })}
           </div>
@@ -665,7 +727,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
       </aside>
   );
   return (
-    <div className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
+    <div ref={container} className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
       {batch && liveEnabled && <Suspense fallback={<p role="status">Loading batch...</p>}>
         <EmailBatchDialog key={batch.id} batchId={batch.id} onClose={() => setBatch(null)}
           {...batch.sent ? {owner: actor.id, initialAction: batch.initialAction, onComplete: sentBatchComplete} : {lookups: batchLookups, spcGroups: commercial.spcGroups, onComplete: batchComplete}} />
@@ -674,12 +736,12 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
         onClose={() => setDecision(undefined)} onSaved={finishDecision} />}
       {handoff && <FixtureHandoff enquiry={handoff} onClose={() => setHandoff(undefined)} onSaved={() => {
         commercial.remove(handoff.id);
-        if (handoff.id === selectedId) newEnquiry();
+        if (handoff.id === selectedId) clearCancelledSelection();
         setHandoff(undefined);
         void commercial.reload();
       }} />}
       <div className="center-main">
-        <div className="center-tabs" role="tablist" aria-label="Enquiries">
+        <div className="center-tabs" hidden={reviewing} role="tablist" aria-label="Enquiries">
           {(["Enquiry", "Intelligence", "Credit"] as Tab[]).map((item) => (
             <button
               key={item}
@@ -687,7 +749,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
               type="button"
               role="tab"
               aria-selected={tab === item}
-              aria-controls={`center-panel-${item}`}
+              aria-controls={mobile && item === 'Enquiry' && !review ? 'center-panel-list' : `center-panel-${item}`}
               onClick={() => setTab(item)}
             >
               {tabLabels[item]}
@@ -695,8 +757,12 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
           ))}
         </div>
         {mobile && sidebar}
+        {(detailLoading || detailError) && header()}
         {detailLoading ? <p role="status">Loading enquiry…</p> : detailError ? <div role="alert"><p>{detailError}</p><button className="button secondary" onClick={() => reloadRecord()}>Retry</button></div> : <Composer
           key={[key, epoch, selection.edit ?? 'view'].join(':')}
+          header={header}
+          mobile={mobile}
+          showEditor={!mobile || review}
           initial={initial()}
           spcGroups={commercial.spcGroups}
           liveRows={commercial.rows}
@@ -719,6 +785,7 @@ function EnquiryWorkspace({ open, onOpen, context }: { open: OpenModal; onOpen: 
 }
 
 function Composer({
+  mobile, showEditor, header,
   spcGroups,
   liveRows,
   initial,
@@ -734,6 +801,8 @@ function Composer({
   onSaved,
   onReload,
 }: {
+  header: (actions?: React.ReactNode) => React.ReactNode;
+  mobile: boolean; showEditor: boolean;
   spcGroups?: SpcGroups;
   liveRows: CommercialEnquirySummary[];
   initial: Draft;
@@ -754,6 +823,7 @@ function Composer({
   const revision = useRef({ value: "", id: crypto.randomUUID() });
   const buyerCreditAvailable = useBuyerCreditAvailable();
   const { markLinked } = useInbox();
+  const start = useRef(initial).current;
   const [draft, renderDraft] = useState(initial);
   const currentDraft = useRef(initial);
   const setDraft = useCallback((next: Draft | ((current: Draft) => Draft)) => {
@@ -1075,6 +1145,10 @@ function Composer({
 
   function clear() {
     spc.clear();
+    if (mobile) {
+      const source = preview.current?.closest('.center-parser-column')?.querySelector('details');
+      if (source) source.open = true;
+    }
     editDraft(current => ({ ...current, ...empty(), savedId: current.savedId,
       aiRequest: undefined, imoSuggestion: undefined, original: undefined, originalRevision: undefined, manualFields: [], reportedEvidence: undefined }));
   }
@@ -1190,37 +1264,115 @@ function Composer({
     finally { request.pending = false; if (run === reportEpoch.current) setReportBusy(false); }
   }
 
+  const draftActions = (
+    <div className="center-draft-actions">
+      <button type="button" className="ui-button ui-button--secondary" disabled={!editable || !hasContent(draft)} onClick={clear}>{mobile && <Eraser size={17}/>}CLEAR</button>
+      {acceptsDraft && !finalWrite && (incoming || shared || saved || hasContent(draft)) &&
+        <button className="ui-button ui-button--secondary phone-cancel" type="button" disabled={sending} onClick={() => void cancelDraft()}>{mobile && <Ban size={17}/>}CANCEL ENQUIRY</button>}
+    </div>
+  );
+  const buyerInSource = mobile && !buyerCreditAvailable;
+  const buyerField = (
+    <div className="enquiry-buyer-field">
+      <Field label="Buyer">
+        {dataMode === 'live' || !buyerCreditAvailable ? <input disabled={!buyerCreditAvailable}
+          className={buyerCreditAvailable ? undefined : 'enquiry-release-field'} value={buyerCreditAvailable ? fields.buyerText : ECO_2_RELEASE_NOTICE}
+          maxLength={500} onChange={event => update('buyerText', event.target.value)} /> : <SearchableSelect
+          key={`buyer:${draft.parsedRaw}`}
+          label="Buyer"
+          value={fields.buyerId}
+          disabled={!editable || pending}
+          unmatched={fields.buyerText.toUpperCase()}
+          placeholder="Search buyer"
+          options={state.companies.map((company) => ({
+            value: company.id,
+            label: company.name.toUpperCase(),
+            keywords: [company.customerId, ...company.aliases].filter(Boolean).join(" "),
+          }))}
+          onChange={(value) => update("buyerId", value)}
+        />}
+      </Field>
+    </div>
+  );
+  const original = (
+    <textarea
+      id="center-raw"
+      className="center-parser"
+      aria-label="Raw enquiry"
+      placeholder="Paste enquiry"
+      value={raw}
+      disabled={!editable}
+      maxLength={20000}
+      onChange={(event) => {
+        const value = event.target.value;
+        editDraft(current => ({ ...current, raw: value, manualFields: [] }));
+      }}
+    />
+  );
+  const commands = (
+    <div className="center-command-bar">
+      <ParserFixPanel rawText={raw} current={currentSnapshot} sourceRevision={sourceRevision}
+        disabled={!editable || pending} onApply={applySuggestions} onBusyChange={setAiBusy}
+        onReceipt={attempt => setDraft(current => current.raw === attempt.raw ? { ...current, aiRequest: attempt } : current)} />
+      <button
+        className="button secondary"
+        disabled={!raw.trim() || pending || reportBusy || reported || aiBusy} onClick={() => void report()}
+      >
+        <Flag size={15} />
+        {reported ? 'REPORTED' : reportBusy ? 'REPORTING…' : 'REPORT'}
+      </button>
+      <button
+        className="button primary"
+        disabled={!complete || aiBusy}
+        onClick={confirm}
+      >
+        <Check size={15} />
+        {operation === 'amend' ? 'SEND AMENDMENT' : operation === 'reoffer' ? 'SEND REOFFER' : singapore ? 'Send to ' + spc.label : 'Confirm'}
+      </button>
+    </div>
+  );
+  const remarkFields = (
+    <>
+    <Field label="Remarks">
+      <textarea
+        rows={3}
+        className={fields.remarks.trim() ? 'enquiry-remarks-present' : undefined}
+        value={fields.remarks}
+        onChange={(event) => update("remarks", event.target.value)}
+      />
+    </Field>
+    <div className="enquiry-terms">
+      {[...enquiryViscosities, ...specialEnquiryRemarks].map(term => {
+        const spec = (enquiryViscosities as readonly string[]).includes(term);
+        const pressed = (spec ? viscosity : terms).includes(term);
+        if (term === '80cst max' && !pressed) return null;
+        return <button key={term} type="button" aria-pressed={pressed} onClick={() => {
+          if (spec) editDraft(current => ({ ...current, viscosity: pressed && viscosity.length === 1 ? [] : [term] }));
+          else toggleRemark(term);
+        }}>{term === "BIMCO TERMS" ? "BIMCO" : term}</button>;
+      })}
+    </div>
+    </>
+  );
   return (
     <>
       <section
         role="tabpanel"
         id="center-panel-Enquiry"
         aria-labelledby="center-tab-Enquiry"
-        hidden={tab !== "Enquiry"}
+        hidden={tab !== "Enquiry" || !showEditor}
       >
+        {header(operation ? false : acceptsDraft ? draftActions : undefined)}
         <div className="center-editor-grid">
           <div className="center-parser-column">
-            <div className="center-parser-actions">
+            {!mobile && <div className="center-parser-actions">
               <button type="button" className="ui-button ui-button--secondary" disabled={sending} onClick={onNew}>NEW ENQUIRY</button>
-              <div className="center-draft-actions">
-                <button type="button" className="ui-button ui-button--secondary" disabled={!editable || !hasContent(draft)} onClick={clear}>CLEAR</button>
-                {acceptsDraft && !finalWrite && (incoming || shared || saved || hasContent(draft)) &&
-                  <button className="ui-button ui-button--secondary" type="button" disabled={sending} onClick={() => void cancelDraft()}>CANCEL ENQUIRY</button>}
-              </div>
-            </div>
-            <textarea
-              id="center-raw"
-              className="center-parser"
-              aria-label="Raw enquiry"
-              placeholder="Paste enquiry"
-              value={raw}
-              disabled={!editable}
-              maxLength={20000}
-              onChange={(event) => {
-                const value = event.target.value;
-                editDraft(current => ({ ...current, raw: value, manualFields: [] }));
-              }}
-            />
+              {draftActions}
+            </div>}
+            {mobile ? <Fold label="Original enquiry" expanded={!start.raw}>
+              {original}
+              {buyerInSource && <div className="enquiry-fields">{buyerField}</div>}
+            </Fold> : original}
             <div className="center-format-heading">
               <label htmlFor="center-standard">Standard format</label>
               <button
@@ -1244,26 +1396,7 @@ function Composer({
               disabled={pending}
             />
             {spc.picker(!editable || saveBusy || pending)}
-            <div className="center-command-bar">
-              <ParserFixPanel rawText={raw} current={currentSnapshot} sourceRevision={sourceRevision}
-                disabled={!editable || pending} onApply={applySuggestions} onBusyChange={setAiBusy}
-                onReceipt={attempt => setDraft(current => current.raw === attempt.raw ? { ...current, aiRequest: attempt } : current)} />
-              <button
-                className="button secondary"
-                disabled={!raw.trim() || pending || reportBusy || reported || aiBusy} onClick={() => void report()}
-              >
-                <Flag size={15} />
-                {reported ? 'REPORTED' : reportBusy ? 'REPORTING…' : 'REPORT'}
-              </button>
-              <button
-                className="button primary"
-                disabled={!complete || aiBusy}
-                onClick={confirm}
-              >
-                <Check size={15} />
-                {operation === 'amend' ? 'SEND AMENDMENT' : operation === 'reoffer' ? 'SEND REOFFER' : singapore ? 'Send to ' + spc.label : 'Confirm'}
-              </button>
-            </div>
+            {!mobile && commands}
             <section className="enquiry-reminders" aria-label="Overview">
               <h3>Overview</h3>
               {reviewWarnings.length > 0 && (
@@ -1389,26 +1522,7 @@ function Composer({
               className="enquiry-fields"
               disabled={!editable || pending}
             >
-              <div className="enquiry-buyer-field">
-                <Field label="Buyer">
-                  {dataMode === 'live' || !buyerCreditAvailable ? <input disabled={!buyerCreditAvailable}
-                    className={buyerCreditAvailable ? undefined : 'enquiry-release-field'} value={buyerCreditAvailable ? fields.buyerText : ECO_2_RELEASE_NOTICE}
-                    maxLength={500} onChange={event => update('buyerText', event.target.value)} /> : <SearchableSelect
-                    key={`buyer:${draft.parsedRaw}`}
-                    label="Buyer"
-                    value={fields.buyerId}
-                    disabled={!editable || pending}
-                    unmatched={fields.buyerText.toUpperCase()}
-                    placeholder="Search buyer"
-                    options={state.companies.map((company) => ({
-                      value: company.id,
-                      label: company.name.toUpperCase(),
-                      keywords: [company.customerId, ...company.aliases].filter(Boolean).join(" "),
-                    }))}
-                    onChange={(value) => update("buyerId", value)}
-                  />}
-                </Field>
-              </div>
+              {!buyerInSource && buyerField}
               {dataMode === 'test' && !buyer && fields.buyerText && <div className="enquiry-unmatched">Buyer not found</div>}
               <div className="center-detail-grid">
                 <Field label="Vessel">
@@ -1428,7 +1542,7 @@ function Composer({
                       onChange={(event) => update("imo", event.target.value)}
                     />
                   </Field>
-                  {hasImoLookup && !pending ? <a className="button secondary" onClick={event => openImo(event, 'single')} href={`https://www.google.com/search?q=${encodeURIComponent(imoLookupQuery)}`} target="_blank" rel="noopener noreferrer">CHECK IMO<ArrowUpRight size={15} aria-hidden="true" /></a> : <button className="button secondary" type="button" disabled>CHECK IMO<ArrowUpRight size={15} aria-hidden="true" /></button>}
+                  {hasImoLookup && !pending ? <a className="button secondary" onClick={event => openImo(event, 'single')} href={`https://www.google.com/search?q=${encodeURIComponent(imoLookupQuery)}`} target="_blank" rel="noopener noreferrer" aria-label="CHECK IMO">{!mobile && "CHECK IMO"}<ArrowUpRight size={15} aria-hidden="true" /></a> : <button className="button secondary" type="button" disabled aria-label="CHECK IMO">{!mobile && "CHECK IMO"}<ArrowUpRight size={15} aria-hidden="true" /></button>}
                 </div>
                 {proposed && <div className="enquiry-imo-review" role="status">
                   <strong>Please double-check</strong>
@@ -1460,11 +1574,15 @@ function Composer({
                   />
                   {buyerCreditAvailable && !port && unmatchedPort && <span className="enquiry-unmatched">Port not found · <button className="text-button" type="button" onClick={() => onOpen("ports", { returnTo: "enquiry" })}>Countries & Ports</button></span>}
                 </Field>
+                <div className="center-eta">
                 <Field label="ETA">
                   <EnquiryEtaInput value={fields.eta} referenceDay={referenceDay} review={etaReview}
                     invalid={!!etaWarning} describedBy={etaWarning ? 'eta-warning' : undefined}
                     onChange={value => update("eta", value)} />
                 </Field>
+                {mobile && editable && !pending && !etaReview.display.includes(' - ') &&
+                  <MobileEtaPicker day={referenceDay} eta={etaReview.eta} change={value => update('eta', value)} />}
+                </div>
               </div>
               <div className="enquiry-fuels">
                 {fuelKeys.map((grade) => (
@@ -1481,28 +1599,11 @@ function Composer({
                   </Field>
                 ))}
               </div>
-              <Field label="Remarks">
-                <textarea
-                  rows={3}
-                  className={fields.remarks.trim() ? 'enquiry-remarks-present' : undefined}
-                  value={fields.remarks}
-                  onChange={(event) => update("remarks", event.target.value)}
-                />
-              </Field>
-              <div className="enquiry-terms">
-                {[...enquiryViscosities, ...specialEnquiryRemarks].map(term => {
-                  const spec = (enquiryViscosities as readonly string[]).includes(term);
-                  const pressed = (spec ? viscosity : terms).includes(term);
-                  if (term === '80cst max' && !pressed) return null;
-                  return <button key={term} type="button" aria-pressed={pressed} onClick={() => {
-                    if (spec) editDraft(current => ({ ...current, viscosity: pressed && viscosity.length === 1 ? [] : [term] }));
-                    else toggleRemark(term);
-                  }}>{term === "BIMCO TERMS" ? "BIMCO" : term}</button>;
-                })}
-              </div>
+              {mobile ? <Fold label="Remarks" expanded={Boolean(start.fields.remarks || start.viscosity.length || start.rmk)}>{remarkFields}</Fold> : remarkFields}
             </fieldset>
           </div>
         </div>
+        {mobile && commands}
       </section>
       <section
         role="tabpanel"

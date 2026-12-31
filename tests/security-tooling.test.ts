@@ -66,6 +66,15 @@ test('build check blocks leaked files, source maps, symlinks and excessive paylo
     await writeFile(join(root, 'index.html'), '<link rel="modulepreload" href="/assets/UsersAccess-abc.js">');
     assert.ok((await inspectBuild(root, cap)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
     await rm(management);
+    const reports = join(root, 'assets', 'ParserReports-abc.js');
+    await writeFile(reports, 'export const reports=true;');
+    const parser = await inspectBuild(root, limits);
+    assert.ok(parser.findings.some(f => f.rule === 'budget:optionalParserReportsGzipBytes'));
+    const reportsCap = { ...limits, maxOptionalParserReportsGzipBytes: parser.metrics.optionalParserReportsGzipBytes };
+    assert.deepEqual((await inspectBuild(root, reportsCap)).findings, []);
+    await writeFile(join(root, 'index.html'), '<link rel="modulepreload" href="/assets/ParserReports-abc.js">');
+    assert.ok((await inspectBuild(root, reportsCap)).findings.some(f => f.rule === 'budget:startupJavaScriptGzipBytes'));
+    await rm(reports);
     for (const component of ['AccountSetupPrompt', 'PasswordSettings']) {
       const prompt = join(root, 'assets', component + '-abc.js');
       await writeFile(prompt, 'export const setup=true;');

@@ -36,7 +36,15 @@ async function mocks(context) {
     if (path === '/api/enquiries/test-policy') return route.fulfill({ json: { enabled: false, generation: '' } });
     if (path === '/api/enquiries/dispatcher') return route.fulfill({ json: { routes: [] } });
     if (path === '/api/enquiries/inbox') return route.fulfill({ json: { items: [], nextCursor: null, unreadCount: 0 } });
-    if (path === '/api/enquiries/records') return route.fulfill({ json: { items: [], nextCursor: null } });
+    if (path === '/api/enquiries/records') {
+      // A full mobile list scrolls independently of the review screen.
+      const items = Array.from({ length: 15 }, (_, i) => ({
+        id: '20000000-0000-4000-8000-' + String(i).padStart(12, '0'), ownerId: member.id, ownerName: member.displayName,
+        revision: 1, reference: 'TEST-' + i, status: 'draft', vessel: 'SAMPLE ' + i, imo: '', eta: '5 JAN',
+        products: [], port: null, queue: null, createdAt: '2026-12-31T03:00:00Z', updatedAt: '2026-12-31T03:00:00Z',
+      }));
+      return route.fulfill({ json: { items, nextCursor: null } });
+    }
     if (path === '/api/access/port-fixtures') return route.fulfill({ json: { items: [], supplierCount: 0 } });
     if (path === '/api/intelligence/snapshot') return route.fulfill({ json: { available: false, snapshot: null } });
     if (path.startsWith('/api/suppliers/')) return route.fulfill({ json: { items: [], page: 1, pageSize: 100, total: 0 } });
@@ -274,6 +282,7 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
         const workspace = await openWorkspace(page, name), control = controlIn(workspace.locator('.window-foot'));
         if (mobile && name === 'Countries & Ports') await phonePortReading(page, workspace, control);
         if (mobile && (name === 'Settings' || name === 'Enquiries')) {
+          if (name === 'Enquiries') await expect(workspace.locator('.center-queue-new [data-commercial-id]')).toHaveCount(15);
           await expect(control).not.toBeInViewport();
           await expect(workspace.locator('.window-content')).toHaveCSS('overflow-y', 'visible');
           await control.scrollIntoViewIfNeeded();

@@ -1,3 +1,4 @@
+import { mobileNew, expandEnquiry } from './fixtures/mobile-enquiry.mjs';
 import { activateTestWorkspace } from './fixtures/test-workspace.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -66,6 +67,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await page.goto(base,{waitUntil:'domcontentloaded'});
       await activateTestWorkspace(page);
       const dialog=await openEnquiry(page);
+      await mobileNew(dialog);
       await expect(dialog.getByRole('button',{name:'CHECK IMO',exact:true})).toBeDisabled();
       const eta=dialog.getByLabel('ETA',{exact:true});
       const standard=dialog.getByLabel('Standard format',{exact:true});
@@ -108,9 +110,20 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(lookup).toHaveAttribute('target','_blank');await expect(lookup).toHaveAttribute('rel','noopener noreferrer');
       await lookup.scrollIntoViewIfNeeded();await shot('imo-lookup');await caution.scrollIntoViewIfNeeded();await shot('source-cautions');
       await expect(dialog.getByLabel('LSMGO',{exact:true})).toHaveValue('');
+      await expandEnquiry(dialog, 'Remarks');
       await dialog.getByRole('textbox',{name:'Remarks',exact:true}).fill('MANUAL SOURCE NOTE');
       await dialog.getByLabel('VLSFO',{exact:true}).fill('500');
-      await dialog.getByRole('button',{name:'AI FIX',exact:true}).click();
+      const ai = dialog.getByRole('button',{name:'AI FIX',exact:true});
+      if (width < 760) {
+        const bar = dialog.locator('.center-command-bar'), editor = dialog.locator('.center-editor-grid');
+        const position = await bar.boundingBox(), frame = await dialog.boundingBox();
+        assert.ok(Math.abs(frame.y + frame.height - position.y - position.height) < 3);
+        for (const edge of ['start','end']) {
+          await editor.evaluate((node,side) => { node.scrollTop = side === 'start' ? 0 : node.scrollHeight; },edge);
+          assert.deepEqual(await bar.boundingBox(),position);
+        }
+        await ai.tap();
+      } else await ai.click();
       await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue('ALPHA CORRECTED');
       await expect(dialog.getByLabel('VLSFO',{exact:true})).toHaveValue('500');
       await expect(eta).toHaveValue('20 OCT 2026');

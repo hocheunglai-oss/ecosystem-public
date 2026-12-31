@@ -1,0 +1,120 @@
+/* The list scrolls with its workspace. Review owns one scroll area between two fixed rows. */
+:root[data-interface=mobile] #root [data-workspace=enquiry] {
+  & .center-tabs[hidden], & .center-main > [hidden] { display:none }
+  & .center-incoming-list h3, & .center-incoming-list h3 button:not(.primary), & .phone-header, & .phone-fold summary {
+    display:flex; align-items:center; gap:7px; min-height:44px;
+  }
+  & .center-incoming-list h3 { margin:8px 0 }
+  & .center-incoming-list h3 button:not(.primary) {
+    padding:0; width:100%; background:none; border:0; color:inherit; font:inherit;
+  }
+  & .center-incoming-list h3 small {
+    font:600 12px var(--ui-font); padding:2px 6px; border:1px solid var(--line);
+    border-radius:7px; background:var(--ui-raised); color:var(--muted)
+  }
+  & .center-incoming-list h3 :is(svg,.primary), & .phone-fold summary svg:last-child { margin-left:auto }
+  & .center-incoming-list h3 [aria-expanded=false] svg { transform:rotate(-90deg) }
+  & .center-incoming-list .center-incoming-row {
+    display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:0; padding:0; border:1px solid var(--line);
+    border-radius:0; background:var(--ui-field); box-shadow:none;
+    & + .center-incoming-row { border-top:0 }
+    &:first-of-type, .email-batch-group + & { border-top-left-radius:12px; border-top-right-radius:12px }
+    &:last-of-type, &:has(+ .email-batch-group) { border-bottom-left-radius:12px; border-bottom-right-radius:12px }
+    &[data-delivery=failed_before_send] { background:color-mix(in srgb,var(--ui-danger) 4%,var(--ui-field)) }
+    & > .button { margin-right:8px; color:var(--ui-danger); border-color:var(--ui-danger-border) }
+  }
+  & .center-incoming-list .center-incoming-open { flex:1 0 60%; min-height:56px; padding:12px 10px }
+  & .phone-summary {
+    display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:4px 8px;
+    overflow-wrap:anywhere; color:var(--muted); font:530 12px/1.4 var(--ui-font);
+    & strong {font-size:var(--ui-text-section); color:var(--ink)}
+    & > span:nth-child(2) {align-self:center}
+    & > span:nth-child(n+3) {grid-column:1/3}
+    & > svg {grid-area:1/3/4; align-self:center}
+    & .center-queue-status {display:flex; align-items:center; gap:4px}
+  }
+  & .center-queue-divider {display:none}
+  & .center-sidebar .center-incoming {margin:0}
+  & .center-incoming-list .button {font-size:13px; padding-inline:10px}
+  & .email-batch-bar {flex-wrap:wrap; margin-block:5px}
+  & .center-incoming-row > .center-lifecycle {flex-basis:100%;padding:4px}
+  & .email-batch-toggle small {display:block;color:var(--muted);font-weight:500;margin-top:3px}
+  & .email-batch-actions {flex-wrap:wrap}
+  &:has(.phone-header) {
+    overflow:hidden;
+    & > .window-toolbar, & > .window-foot {display:none}
+    & > .window-content {padding:0}
+    & .center-main {display:flex;flex-direction:column;height:100cqh}
+    & #center-panel-Enquiry:not([hidden]) {display:flex;flex-direction:column;min-height:0;flex:1}
+    & .center-editor-grid {
+      display:flex; flex-direction:column; align-items:stretch; gap:0;
+      overflow:auto; min-height:0; flex:1; padding:10px 12px 14px; overscroll-behavior:contain;
+      & > *, & .center-parser-column > * { flex:none }
+    }
+    & .center-parser-column {display:contents}
+    & .center-details-column {order:-1; padding:0; border:0; margin:11px 0}
+    & .center-parser-column > .phone-fold {order:-2}
+    & .center-detail-grid {grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:10px 8px}
+    & .enquiry-imo-review {grid-column:1/-1}
+    & .center-eta {position:relative;min-width:0}
+    & .center-eta:has(.phone-calendar) .field input {padding-right:32px}
+    & .phone-calendar {position:absolute;bottom:0;right:0;width:34px;height:44px;display:grid;place-items:center;color:var(--muted)}
+    & .phone-calendar input {position:absolute;inset:0;width:100%;opacity:0}
+    & .phone-calendar:focus-within {outline:1px solid}
+    & .enquiry-imo-row {position:relative;display:block}
+    & .enquiry-imo-row input {padding-right:36px}
+    & .enquiry-imo-row .button {position:absolute;right:0;bottom:0;width:40px;padding:0;border:none;background:transparent;color:var(--ui-link)}
+    & .enquiry-fields input {min-width:0;height:44px;padding-left:8px}
+    & .enquiry-fields .field {min-width:0}
+    & .center-standard {height:78px; font-size:var(--ui-text-body)!important}
+    & .enquiry-reminders {background:transparent;border:0;padding:0}
+    & .enquiry-vessel-history > div {display:flex; flex-wrap:wrap; gap:4px 8px}
+    & .enquiry-vessel-history > div > span {margin-left:auto; font-size:var(--ui-text-label)}
+    & .center-command-bar {
+      grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1.55fr);
+      flex:none; margin:0; padding:10px 8px max(10px,env(safe-area-inset-bottom));
+      border-top:1px solid var(--line); background:var(--ui-raised);
+      & .button {padding:4px; gap:4px; min-width:0; min-height:44px; font-size:13px; white-space:normal; overflow-wrap:anywhere}
+      & .primary {grid-column:auto}
+      & p {margin:0;overflow:auto;max-height:15dvh;color:var(--ui-danger)}
+    }
+  }
+  & .phone-header {
+    flex:none; padding:5px 10px; background:var(--ui-raised); border-bottom:1px solid var(--line);
+    z-index:6; position:relative;
+    & strong {margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+    & .icon-button {width:44px;height:44px;flex:none}
+    & details > div {
+      position:absolute;right:10px;top:calc(100% - 3px);width:min(234px,100% - 20px);max-height:calc(100cqh - 130px);overflow:auto;
+      background:var(--ui-control-surface);border:1px solid var(--line);border-radius:var(--ui-radius-panel);padding:5px;box-shadow:var(--ui-menu-shadow)
+    }
+    & details[open] summary {background:var(--ui-selection)}
+    & :is(.center-draft-actions,.center-lifecycle) {
+      display:grid;gap:0;padding:0;
+      & > button {
+        display:flex;justify-content:flex-start;align-items:center;gap:12px;
+        padding:10px 12px;min-height:46px;border:0;border-radius:var(--ui-radius-control);
+        font-size:14px;font-weight:600;box-shadow:none;
+        background:var(--ui-control-surface);color:var(--ui-ink);
+        &:is(:hover,:focus-visible,:active):enabled {background:var(--ui-control-hover)}
+        &.phone-cancel {margin-top:9px;color:var(--ui-danger);position:relative}
+        &.phone-cancel::before {
+          content:"";position:absolute;inset:-5px 8px auto;border-top:1px solid var(--line)
+        }
+      }
+    }
+  }
+  & .phone-fold {
+    border-radius:var(--ui-radius-control); border:1px solid var(--line); background:var(--ui-field);
+    & summary {font-size:13px;font-weight:700;padding:0 10px}
+    &[open] summary svg:last-child {transform:rotate(180deg)}
+    & > :not(summary) {padding:8px}
+  }
+  & summary {list-style:none}
+  & summary::-webkit-details-marker {display:none}
+  @media(max-width:360px) {
+    & .center-command-bar .primary svg {display:none}
+    & .center-incoming-list .button {padding-inline:7px}
+    & .center-editor-grid .enquiry-imo-row input {font-size:14px!important}
+  }
+}

@@ -1,3 +1,4 @@
+import { expandEnquiry } from './fixtures/mobile-enquiry.mjs';
 import { activateDeveloperMode } from './fixtures/test-workspace.mjs';
 import { invalidateFixtureAuthority } from './fixtures/authority-transition.mjs';
 import assert from 'node:assert/strict';
@@ -105,12 +106,14 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
       await shot('notification');
       await inbox.locator('.inbox-item').filter({ hasText: 'WHATSAPP SYNTHETIC' }).click();
       const enquiry = page.getByRole('dialog', { name: 'Enquiries', exact: true });
+      await expandEnquiry(enquiry, 'Original enquiry');
       await expect(enquiry.getByRole('textbox', { name: 'Raw enquiry', exact: true })).toHaveValue(raw);
       await page.clock.runFor(300);
       await expect(enquiry.getByRole('textbox', { name: 'Vessel', exact: true })).toHaveValue('WHATSAPP SYNTHETIC');
       await expect(enquiry.getByRole('textbox', { name: 'IMO', exact: true })).toHaveValue('9074729');
       await expect(enquiry.getByRole('textbox', { name: 'VLSFO', exact: true })).toHaveValue('500');
       await expect(enquiry.getByRole('textbox', { name: 'LSMGO', exact: true })).toHaveValue('40');
+      await expandEnquiry(enquiry, 'Remarks');
       await expect(enquiry.getByRole('textbox', { name: 'Remarks', exact: true })).toHaveValue('');
       await expect(enquiry.getByRole('button', { name: 'COQ REQUIRED', exact: true })).toHaveAttribute('aria-pressed', 'false');
       await expect(enquiry.getByLabel('Standard format', { exact: true })).not.toHaveValue(/COQ REQUIRED/);

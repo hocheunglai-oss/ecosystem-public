@@ -1,3 +1,5 @@
+import { installProfileTabMocks } from './fixtures/profile-tabs.mjs';
+import { menuFor } from './fixtures/mobile-enquiry.mjs';
 import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -112,6 +114,11 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
             filters: { supplier: parties('supplier'), buyer: parties('buyer'), canSeeDeleted: Boolean(booking?.deleted) } } });
         }
         if (url.pathname === '/api/enquiries/records') {
+          if (url.searchParams.has('id')) {
+            assert.equal(url.searchParams.get('id'), enquiry.id);
+            return route.fulfill({ json: { item: { ...enquiry, source: { rawText: enquiry.vessel },
+              reviewed: { ...enquiry, portId: enquiry.port.id, remarks: '', formattedText: enquiry.vessel, warnings: [], viscosity: [], rmk: false } } } });
+          }
           return route.fulfill({ json: { items: actor.id === member.id ? [{ ...enquiry, fixture: booking }] : [], nextCursor: null } });
         }
         if (url.pathname === '/api/enquiries/fixtures') {
@@ -221,6 +228,7 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
       });
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
+      await installProfileTabMocks(context, {ownerId: () => actor.id});
       page.on('pageerror', error => errors.push(error.message));
       const shot = async name => {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'No page overflow');
@@ -325,8 +333,9 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         actor = member;
         await page.reload();
         const enquiries = await openTrading('Enquiries');
-        await expect(enquiries.locator('[data-commercial-id] time')).toHaveText('10 Oct 2026');
-        await enquiries.getByRole('button', { name: 'STEM', exact: true }).click();
+        if (width < 760) await expect(enquiries.locator('.phone-summary')).toContainText('12 - 14 OCT');
+        else await expect(enquiries.locator('[data-commercial-id] time')).toHaveText('10 Oct 2026');
+        await (await menuFor(enquiries, enquiries.locator('[data-commercial-id]'))).getByRole('button', { name: 'STEM', exact: true }).click();
         const stem = page.getByRole('dialog', { name: 'STEM', exact: true });
         await stem.getByLabel('SUPPLIER TRADER', { exact: true }).selectOption(seller.id);
         await expect(stem.locator('input')).toHaveCount(0);

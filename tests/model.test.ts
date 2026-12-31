@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actors, availableCredit, currentMonth, monthlyStats, reportingMonth, parseProductQuantity, activeAccountTraders, enquiryImoHistory, personalResources, resourceHistory, type Action, type Company, type Enquiry, type DemoState, type Outcome } from '../src/lib/model';
+import { actors, availableCredit, currentMonth, monthlyStats, reportingMonth, parseProductQuantity, activeAccountTraders, enquiryImoOutcomes, enquiryImoHistory, personalResources, resourceHistory, type Action, type Company, type Enquiry, type DemoState, type Outcome } from '../src/lib/model';
 import { createSeedState, upgradeDemoState } from '../src/lib/seed';
 import { accountingTestState } from './fixtures/accounting';
 import { applyAction, activeSupplierFixtures } from './fixtures/activeSuppliers';
@@ -430,6 +430,9 @@ test('IMO history finds wins and losses through immutable outcomes or linked leg
   state.outcomes[1].kind = 'lost';
   state.enquiries.find(item => item.id === state.outcomes[1].enquiryId)!.imo = '9319466';
   state.outcomes[2].imo = '9876543';
+  state.outcomes[0].bookedAt = '2026-09-01T00:00:00Z';
+  state.outcomes[1].bookedAt = '2026-10-01T00:00:00Z';
+  assert.deepEqual(enquiryImoOutcomes(state, '9319466'), [state.outcomes[1], state.outcomes[0]]);
   const history = enquiryImoHistory(state, '9319466');
   assert.deepEqual(history.wins.map(item => item.id), [state.outcomes[0].id]);
   assert.deepEqual(history.losses.map(item => item.id), [state.outcomes[1].id]);

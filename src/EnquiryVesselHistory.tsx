@@ -36,7 +36,7 @@ export function EnquiryVesselHistory({ imo, vessel, products }: Lookup) {
         return <div key={index} data-outcome={row.label}>
           <strong><Icon size={16} aria-hidden="true" />{row.label}</strong>
           {row.date && <time dateTime={row.date}>{date(row.date + 'T00:00:00')}</time>}
-          <span>{row.value}{row.nameOnly && <small>Name only</small>}</span>
+          <span>{row.value}{row.nameOnly && <small>REMARK: OLD RECORD, NAME MATCHED BUT UNCERTAIN IMO</small>}</span>
         </div>;
       })}
     </section>

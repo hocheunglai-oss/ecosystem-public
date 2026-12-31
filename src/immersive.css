@@ -1157,7 +1157,7 @@ body {
   display: grid;
   gap: 6px;
   color: var(--ui-ink);
-  font-size: var(--ui-text-body);
+  font-size: var(--ui-text-label);
   container-type: inline-size;
 }
 .enquiry-vessel-history > div,
@@ -1184,10 +1184,11 @@ body {
   border-inline-start-width: 4px;
 }
 .enquiry-vessel-history > div {
+  padding-inline: 8px;
   display: grid;
   align-items: center;
   grid-template-columns: minmax(6em, max-content) max-content minmax(0, 1fr);
-  gap: 4px 8px;
+  gap: 4px 6px;
 }
 .enquiry-vessel-history [data-outcome="Stemmed"] { --notice-tone: var(--ui-success); }
 .enquiry-vessel-history [data-outcome="Lost"] { --notice-tone: var(--ui-danger); }

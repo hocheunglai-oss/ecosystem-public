@@ -667,11 +667,14 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
           await work.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
           const cancel=editor.getByRole('dialog',{name:'CANCEL ENQUIRY',exact:true});
           await cancel.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
+          // The incoming form was already empty. Wait for the replacement before typing again.
+          await expect(cancel).toHaveCount(0);
+          await expect(work.getByRole('button',{name:'CANCEL ENQUIRY',exact:true})).toHaveCount(0);
           await expect.poll(()=>[...emptyState.records.values()][0]?.outcome).toBe('cancelled');
           assert.equal([...emptyState.records.values()][0].source.rawText,raw);
           await expect(input).toBeEditable();
           await expect(work.getByLabel('Standard format',{exact:true})).toHaveValue('');
-          await expect(work.locator('.enquiry-reminders')).toBeHidden();
+          await expect(work.getByRole('region',{name:'Overview'})).toHaveText('Overview');
           await input.fill('VESSEL: SAMPLE FUEL\nIMO: 9319466\nPORT: SINGAPORE\nETA: 20 OCT 2026\nHSFO: 180 MT\nLSMGO: 40-60 MT');
           const preview=work.getByLabel('Standard format',{exact:true});
           await expect(preview).toHaveValue(/HSFO 180 MT.*LSMGO 40-60 MT/);
@@ -784,9 +787,14 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(history).toContainText('DUP-EXACTTEST TRADER A');
       await expect(history).toContainText('DUP-PARTIALTEST TRADER B');
       await expect(history).toContainText('5 Oct 2026SUPPLIER A · SUPPLIER B');
-      await expect(history).toContainText('Name only');
+      const remark='REMARK: OLD RECORD, NAME MATCHED BUT UNCERTAIN IMO';
+      await expect(history.getByText(remark,{exact:true})).toHaveCount(1);
+      await expect(history.locator('[data-outcome]').filter({hasText:'SUPPLIER C'})).toContainText(remark);
+      await expect(history).not.toContainText(/name only/i);
       await expect(history).toContainText('6 Oct 2026NOT TIMELY OFFERED');
       const reminders=dialog.locator('.center-command-bar + .enquiry-reminders');
+      await expect(reminders.getByRole('heading',{name:'Overview'})).toBeVisible();
+      await expect(reminders).not.toContainText(/\bdraft\b/i);
       await expect(reminders.locator('.enquiry-review')).toContainText('CBM');
       await expect(reminders.getByRole('region',{name:'Vessel history'})).toBeVisible();
       await history.scrollIntoViewIfNeeded();
@@ -987,7 +995,8 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(fresh).toBeEditable();
       await expect(standard).toHaveValue('');
       await expect(dialog.getByLabel('Vessel',{exact:true})).toHaveValue('');
-      await expect(dialog.locator('.enquiry-reminders')).toBeHidden();
+      await expect(reminders).toBeVisible();
+      await expect(reminders).toHaveText('Overview');
 
       // A pre-fix saved draft has automatic vessel and port errors plus a real edit.
       const legacyId = '40000000-0000-4000-8000-000000000007';

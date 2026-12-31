@@ -282,12 +282,16 @@ export function activeAccountTraders(state: DemoState, buyerId: string, owner: s
   });
 }
 
-export function enquiryImoHistory(state: DemoState, imo: string, excludeEnquiryId?: string): { wins: Outcome[]; losses: Outcome[] } {
+export function enquiryImoOutcomes(state: DemoState, imo: string, excludeEnquiryId?: string): Outcome[] {
   const normalized = imo.trim();
-  if (!/^\d{7}$/.test(normalized) || normalized.slice(0, 6).split('').reduce((sum, digit, index) => sum + Number(digit) * (7 - index), 0) % 10 !== Number(normalized[6])) return { wins: [], losses: [] };
-  const matches = state.outcomes.filter(outcome => outcome.enquiryId !== excludeEnquiryId &&
+  if (!/^\d{7}$/.test(normalized) || normalized.slice(0, 6).split('').reduce((sum, digit, index) => sum + Number(digit) * (7 - index), 0) % 10 !== Number(normalized[6])) return [];
+  return state.outcomes.filter(outcome => outcome.enquiryId !== excludeEnquiryId &&
     (outcome.imo || state.enquiries.find(enquiry => enquiry.id === outcome.enquiryId)?.imo)?.trim() === normalized)
     .sort((a, b) => Date.parse(b.bookedAt) - Date.parse(a.bookedAt));
+}
+
+export function enquiryImoHistory(state: DemoState, imo: string, excludeEnquiryId?: string): { wins: Outcome[]; losses: Outcome[] } {
+  const matches = enquiryImoOutcomes(state, imo, excludeEnquiryId);
   return { wins: matches.filter(outcome => outcome.kind === 'fixture'), losses: matches.filter(outcome => outcome.kind === 'lost') };
 }
 

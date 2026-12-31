@@ -34,7 +34,7 @@ import {
   activeAccountTraders,
   canTrade,
   availableCredit,
-  enquiryImoHistory,
+  enquiryImoOutcomes,
   outcomeQuantityText,
   isPendingOutcome,
   getOutcomePrivateNote,
@@ -826,6 +826,8 @@ function Composer({
   ) : undefined;
   const shared = draft.shared;
   const queue = liveRows.find(row => row.id === shared?.id && row.revision === shared.revision)?.queue ?? shared?.queue;
+  const status = saveBusy ? 'Saving…' : queue ? deliveryLabel(queue, shared?.outcome)
+    : shared?.outcome || shared?.status || saved?.status;
   const finalWrite = draft.pendingSave && draft.pendingSave.input.action !== 'save';
   const trader = canTrade(actor);
   const acceptsDraft = trader && !operation &&
@@ -887,7 +889,8 @@ function Composer({
     setCorrection(undefined);
   }
   const peers = dataMode === 'test' ? activeAccountTraders(state, fields.buyerId, actor.id, savedId) : [];
-  const history = dataMode === 'test' ? enquiryImoHistory(state, fields.imo, savedId) : { wins: [], losses: [] };
+  const outcomes = dataMode === 'test' ? enquiryImoOutcomes(state, fields.imo, savedId) : [];
+  const wins = outcomes.filter(item => item.kind === 'fixture').length;
   function hasContent(input: Draft) {
     const { fields, raw } = input;
     return input.rmk || input.viscosity.length > 0 || Boolean(raw.trim() ||
@@ -1219,7 +1222,8 @@ function Composer({
                 {operation === 'amend' ? 'SEND AMENDMENT' : operation === 'reoffer' ? 'SEND REOFFER' : singapore ? 'Send to ' + spc.label : 'Confirm'}
               </button>
             </div>
-            <section className="enquiry-reminders" aria-label="Reminders">
+            <section className="enquiry-reminders" aria-label="Overview">
+              <h3>Overview</h3>
               {reviewWarnings.length > 0 && (
                 <section className="enquiry-review" aria-labelledby="enquiry-review-heading">
                   <h4 id="enquiry-review-heading">Review ({reviewWarnings.length})</h4>
@@ -1230,10 +1234,9 @@ function Composer({
                   </ul>
                 </section>
               )}
-              {(shared || saveBusy) && <div className="enquiry-terms">
-                {saveBusy && <span role="status">Saving…</span>}
-                {shared && <span>{queue ? deliveryLabel(queue, shared.outcome) : shared.outcome || shared.status}</span>}
-              </div>}
+              {status && status !== 'draft' && status !== 'sent' && (
+                <div role="status">{saved ? <Status value={status} /> : status}</div>
+              )}
               {saveError && <div className="enquiry-format-error" role="alert">
                 <p>{saveError}</p>
                 {!saveConflict && <button className="button secondary" onClick={() => {
@@ -1288,7 +1291,7 @@ function Composer({
                   })}
                 </section>
               )}
-              {(history.wins.length > 0 || history.losses.length > 0) && (
+              {outcomes.length > 0 && (
                 <section
                   className="center-history-compact"
                   aria-label="Win and loss record"
@@ -1296,13 +1299,10 @@ function Composer({
                   <header>
                     <strong>Win / loss record</strong>
                     <span>
-                      {history.wins.length} Win · {history.losses.length} Lost
+                      {wins} Win · {outcomes.length - wins} Lost
                     </span>
                   </header>
-                  {[...history.wins, ...history.losses]
-                    .sort(
-                      (a, b) => Date.parse(b.bookedAt) - Date.parse(a.bookedAt),
-                    )
+                  {outcomes
                     .map((outcome) => (
                       <details key={outcome.id}>
                         <summary>
@@ -1340,11 +1340,6 @@ function Composer({
                       </details>
                     ))}
                 </section>
-              )}
-              {saved && saved.status !== "sent" && (
-                <div className="center-saved-status">
-                  <Status value={saved.status} />
-                </div>
               )}
             </section>
           </div>

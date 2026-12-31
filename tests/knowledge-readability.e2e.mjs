@@ -142,8 +142,12 @@ for (const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       const headers=await workspace.locator('.knowledge-port-summary > * > header').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height));
       assert.equal(headers.length,3);
       if(width===1440)assert.equal(new Set(headers).size,1,'All summary headers align');
-      const alignment=await infoHeader.evaluate(node=>{const heading=node.querySelector('h3').getBoundingClientRect(),action=node.querySelector('.attachments-control').getBoundingClientRect();return {headingRight:heading.right,actionLeft:action.left,actionRight:action.right,right:node.getBoundingClientRect().right};});
-      assert.ok(alignment.actionLeft>=alignment.headingRight-1&&alignment.right-alignment.actionRight<=20,'Key Info attachments align at header right');
+      if (width <= 760) {
+        await expect(infoHeader.locator('.attachments-control')).toHaveCount(0);
+      } else {
+        const alignment=await infoHeader.evaluate(node=>{const heading=node.querySelector('h3').getBoundingClientRect(),action=node.querySelector('.attachments-control').getBoundingClientRect();return {headingRight:heading.right,actionLeft:action.left,actionRight:action.right,right:node.getBoundingClientRect().right};});
+        assert.ok(alignment.actionLeft>=alignment.headingRight-1&&alignment.right-alignment.actionRight<=20,'Key Info attachments align at header right');
+      }
       await infoHeader.scrollIntoViewIfNeeded();await shot('key-info-read');
       const before=sharedLocations(page).snapshot().contributions.length;
       await openDesktopControl(btn(workspace,/^EDIT$/i));

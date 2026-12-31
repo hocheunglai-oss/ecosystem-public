@@ -788,14 +788,24 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(history).toContainText('DUP-PARTIALTEST TRADER B');
       await expect(history).toContainText('5 Oct 2026SUPPLIER A · SUPPLIER B');
       const remark='REMARK: OLD RECORD, NAME MATCHED BUT UNCERTAIN IMO';
-      await expect(history.getByText(remark,{exact:true})).toHaveCount(1);
-      await expect(history.locator('[data-outcome]').filter({hasText:'SUPPLIER C'})).toContainText(remark);
+      const matchNote=history.getByText(remark,{exact:true});
+      await expect(matchNote).toHaveCount(1);
+      const matchedRow=history.locator('[data-outcome]').filter({hasText:'SUPPLIER C'});
+      await expect(matchNote).toHaveCSS('color',await matchedRow.locator('strong').evaluate(el=>getComputedStyle(el).color));
+      if(width===1920) assert.ok(await matchNote.evaluate(el=>{
+        const supplier=document.createRange();
+        supplier.selectNodeContents(el.parentElement.firstChild);
+        const label=supplier.getBoundingClientRect(), note=el.getBoundingClientRect();
+        return el.getClientRects().length===1 && note.left>label.right && note.top<label.bottom;
+      }), 'The old-record remark fits beside the supplier');
+      await expect(matchedRow).toContainText(remark);
       await expect(history).not.toContainText(/name only/i);
       await expect(history).toContainText('6 Oct 2026NOT TIMELY OFFERED');
       const reminders=dialog.locator('.center-command-bar + .enquiry-reminders');
       await expect(reminders.getByRole('heading',{name:'Overview'})).toBeVisible();
       await expect(reminders).not.toContainText(/\bdraft\b/i);
       await expect(reminders.locator('.enquiry-review')).toContainText('CBM');
+      await expect(reminders).not.toContainText(/review\s*\(\d+\)/i);
       await expect(reminders.getByRole('region',{name:'Vessel history'})).toBeVisible();
       await history.scrollIntoViewIfNeeded();
       assert.ok(await history.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && [...el.children].every(row=>

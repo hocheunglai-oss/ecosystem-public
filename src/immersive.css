@@ -696,13 +696,9 @@ body {
   line-height: 1.5;
   color: var(--ui-danger);
 }
-.enquiry-review h4 {
-  font-size: inherit;
-  margin: 0;
-}
 .enquiry-review ul {
   padding-left: 16px;
-  margin: 8px 0 0;
+  margin: 0;
   display: grid;
   gap: 6px;
 }
@@ -1190,7 +1186,7 @@ body {
 .enquiry-vessel-history > div {
   display: grid;
   align-items: center;
-  grid-template-columns: 9em 7.5em minmax(0, 1fr);
+  grid-template-columns: minmax(6em, max-content) max-content minmax(0, 1fr);
   gap: 4px 8px;
 }
 .enquiry-vessel-history [data-outcome="Stemmed"] { --notice-tone: var(--ui-success); }
@@ -1206,9 +1202,9 @@ body {
 .enquiry-vessel-history span { font-weight: 700; }
 .enquiry-vessel-history time { font-size: var(--ui-text-label); font-variant-numeric: tabular-nums; }
 .enquiry-vessel-history small {
-  display: block;
-  color: var(--ui-warning);
-  font-size: var(--ui-text-label);
+  margin-inline-start: 8px;
+  color: var(--ui-success);
+  font-size: var(--ui-text-meta);
   font-weight: var(--ui-weight-label);
 }
 @container (max-width: 470px) {

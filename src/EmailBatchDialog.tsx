@@ -140,16 +140,17 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
       if (!signal.aborted) onComplete(body, editId);
     });
   }
-  return <Modal title={multiple ? 'REVIEW MULTIPLE ENQUIRIES' : 'REVIEW EMAIL BATCH'}
+  const ready = `${rows.length - incomplete} / ${rows.length} READY`;
+  const lookupButton = rows.length > 1 && <button type="button" className="button secondary"
+    onClick={() => void lookup(names)} disabled={!names.length || !!progress || busy}>
+    {!mobile && <Sparkles size={15} />}{progress || 'BULK IMO LOOKUP'}</button>;
+  return <Modal title={mobile ? 'BULK REVIEW' : multiple ? 'REVIEW MULTIPLE ENQUIRIES' : 'REVIEW EMAIL BATCH'}
+    wide={mobile} kicker={mobile && rows.length ? ready : undefined} headerActions={mobile && lookupButton}
     onClose={() => { if (!busy) dirty ? setDiscard(true) : onClose(); }}>
     <div className="email-batch">
       {!rows.length && !error && <p role="status">Loading enquiries...</p>}
       {rows.length > 0 && <>
-        <div className="email-batch-bar">
-          <strong>{rows.length - incomplete} / {rows.length} READY</strong>
-          {rows.length > 1 && <button type="button" className="button secondary" onClick={() => void lookup(names)} disabled={!names.length || !!progress || busy}>
-            <Sparkles size={15} />{progress || 'BULK IMO LOOKUP'}</button>}
-        </div>
+        {!mobile && <div className="email-batch-bar"><strong>{ready}</strong>{lookupButton}</div>}
         {rows.some(row => row.suggestion || row.pasted) &&
           <strong className="batch-check" role="status">Please double-check suggested IMOs before confirming.</strong>}
         <div className="email-batch-rows">
@@ -223,7 +224,8 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
         </div>
         {rows.length > 1 && spc.picker(busy)}
         <div className="email-batch-foot">
-          {error ? <span role="alert">{error}</span> : <span role="status">{rows.length === 1 ? 'One enquiry remains. Send it individually.' : incomplete
+          {error ? <span role="alert">{error}</span> : (!mobile || rows.length === 1 || (!incomplete && !message)) &&
+            <span role="status">{rows.length === 1 ? 'One enquiry remains. Send it individually.' : incomplete
             ? 'COMPLETE EVERY ENQUIRY FOR BULK SENDING.' : !message ? 'Message too long. Send individually.' : 'All enquiries complete.'}
             </span>}
           {rows.length > 1 && <>

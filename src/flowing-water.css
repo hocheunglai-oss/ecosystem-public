@@ -224,7 +224,6 @@
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .is-open .launcher-expansion { margin-top: 8px; }
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .flowing-footer { padding: 12px max(22px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left)); gap: 14px; }
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .home-display-controls { gap: 14px 16px; justify-content: center; }
-:root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .home-display-controls .ecosystem-feedback { flex-basis: auto; margin: 0; }
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .entry-screen { min-height: 0; padding: 60px 24px 48px; gap: 35px; }
 :root[data-interface="mobile"] #root .immersive-app[data-design="flowing-water"] .entry-brand { width: min(100%,360px); }
 @media (prefers-reduced-motion: reduce) {

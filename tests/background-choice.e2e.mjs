@@ -311,7 +311,9 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
           await page.getByRole('button',{name:'Trading',exact:true}).click();await page.getByRole('button',{name:'Enquiries',exact:true}).click();
           await expect(page.getByRole('dialog',{name:'Enquiries',exact:true})).toBeVisible();await expect.poll(()=>v.evaluate(n=>n.paused)).toBe(true);
           const paused=await v.evaluate(n=>n.currentTime);await page.waitForTimeout(200);assert.equal(await v.evaluate(n=>n.currentTime),paused);
-          pausedThemePhase=await verifyPausedThemePhase(page,v,page.getByRole('dialog',{name:'Enquiries',exact:true}),width);
+          const workspace=page.getByRole('dialog',{name:'Enquiries',exact:true});
+          if (width<760) await expect(workspace.locator('.theme-mode-toggle')).toHaveCount(0);
+          else pausedThemePhase=await verifyPausedThemePhase(page,v,workspace,width);
           await page.getByRole('button',{name:'Close workspace',exact:true}).click();await expect.poll(()=>v.evaluate(n=>n.paused)).toBe(false);
         }
         await authenticationNavigation(page,'logout',()=>tap(page,page.getByRole('button',{name:'Sign out',exact:true}),width),false);

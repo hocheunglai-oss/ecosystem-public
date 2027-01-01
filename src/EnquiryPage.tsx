@@ -26,7 +26,7 @@ import type { SpcGroups, EmailBatchWrite, SentBatchWrite } from '../shared/comme
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
 import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, ChevronDown, Plus } from "lucide-react";
+import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, Plus } from "lucide-react";
 import { useDemo } from "./store";
 import { useInbox, type IncomingEnquiry } from "./inbox";
 import { parseSplitOrder } from './lib/parseSplitOrder';
@@ -231,7 +231,6 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   );
   const mobile = useMobileInterface();
   const [review, setReview] = useState(Boolean(selected && !batch));
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const container = useRef<HTMLDivElement>(null);
   const listScroll = useRef(0);
   const newBatchTarget = useRef<HTMLDivElement>(null);
@@ -312,7 +311,6 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     setTab('Enquiry');
     setReview(false);
     setBatchOpen(current => ({ ...current, [id]: false, ['sent:' + id]: false }));
-    setCollapsed(current => ({ ...current, 'Sent enquiries': false }));
     listScroll.current = 0;
   }, [context]);
   useLayoutEffect(() => {
@@ -322,7 +320,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     if (!target) return;
     target.scrollIntoView({ block: 'nearest' });
     pendingBatchScroll.current = false;
-  }, [mobile, reviewing, tab, collapsed, commercial.rows]);
+  }, [mobile, reviewing, tab, commercial.rows]);
   useEffect(() => {
     setUnreadOnly(Boolean(context?.unreadOnly));
     if (context?.enquiryId && (liveEnabled || state.enquiries.some(item => item.id === context.enquiryId && item.owner === actor.id))) {
@@ -511,8 +509,9 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     const alertControl = canDecide && open && (unconfirmed || item.queue?.delivery === 'failed_before_send') &&
           (item.queue?.alert || (item.queue?.attempts ?? 0) >= 2 || (item.queue?.userRetries ?? 0) > 0) &&
           <DispatchAlertButton key={item.revision} item={item} refresh={() => void commercial.reload()} />;
-    const actions = canDecide && <div className="center-lifecycle" aria-label={name + ' actions'}>
-        {retry}
+    const mobileRow = mobile && !actionsOnly;
+    const actions = canDecide && !(mobileRow && isDraft) && <div className="center-lifecycle" aria-label={name + ' actions'}>
+        {!mobileRow && retry}
         {alertControl}
         {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>{actionsOnly && <Pencil size={17}/>}AMEND</button>}
         {singapore && open && <>
@@ -521,7 +520,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
             <button key={action} type="button" onClick={() => void openDecision(item, action)}>{actionsOnly && (action === 'lost' ? <Flag size={17}/> : <Clock size={17}/>)}{action.toUpperCase()}</button>)}
         </>}
         {canAmend && item.outcome === 'postponed' && <button type="button" onClick={() => chooseRecord(item.id, 'reoffer')}>{actionsOnly && <RotateCcw size={17}/>}REOFFER</button>}
-        <button type="button" className={actionsOnly ? 'phone-cancel' : undefined} onClick={() => void openDecision(item, 'cancel')}>{actionsOnly && <Ban size={17}/>}CANCEL</button>
+        <button type="button" className={mobile ? 'phone-cancel' : undefined} onClick={() => void openDecision(item, 'cancel')}>{actionsOnly && <Ban size={17}/>}CANCEL</button>
       </div>;
     if (actionsOnly) return actions;
     const failed = unconfirmed || item.queue?.delivery === 'failed_before_send';
@@ -530,7 +529,8 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{mobile ?
         <MobileSummary vessel={name} failed={failed} retry={canRetry}
           status={!isDraft && item.queue && item.queue.delivery !== 'sent' ? label : ''} /> : summary}</button>
-      {mobile ? <>{retry}{alertControl && <div className="center-lifecycle">{alertControl}</div>}</> : actions}
+      {mobile && retry}
+      {actions}
     </article>;
   }
   async function retryDelivery(item: CommercialEnquirySummary) {
@@ -598,7 +598,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
                 {actionsOnly && (kind === 'fixture' ? <Check size={17}/> : <Flag size={17}/>)}
                 {kind === 'fixture' ? 'Stem' : 'Lost'}
               </button>)}
-            <button className={actionsOnly ? 'phone-cancel' : undefined} onClick={() => {
+            <button className={mobile ? 'phone-cancel' : undefined} onClick={() => {
               if (!run({ type: 'cancel-enquiry', id: enquiry.id }, 'Enquiry cancelled.')) return;
               discardDrafts(enquiry.id);
               if (enquiry.id === selectedId) clearCancelledSelection();
@@ -622,7 +622,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
             context={isDraft ? state.companies.find(company => company.id === enquiry.buyerId)?.name : undefined}
             status={enquiry.status === 'postponed' ? 'Postponed' : enquiry.status === 'sent' ? 'Confirmed' : ''} />}
         </button>
-        {!mobile && actions}
+        {actions}
       </article>
     );
   }
@@ -728,10 +728,8 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
               if (postponed && !rows.length) return null;
               return <section className="center-queue-confirmed" key={label} aria-label={label}>
                 <div className="center-queue-divider" role="separator" aria-label={postponed ? label : 'Incoming and confirmed enquiries'} />
-                <h3>{mobile ? <button type="button" aria-expanded={!collapsed[label]}
-                  onClick={() => setCollapsed(current => ({ ...current, [label]: !current[label] }))}>
-                  {label}<ChevronDown size={17} /></button> : label}</h3>
-                {(!mobile || !collapsed[label]) && rows}
+                <h3>{label}</h3>
+                {rows}
               </section>;
             })}
           </div>

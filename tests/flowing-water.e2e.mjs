@@ -671,7 +671,9 @@ async function originalLogoColours(page) {
 }
 async function stageOneActionColours(page) {
   await page.mouse.move(0, 0);
-  await expect(page.getByRole('button', { name: 'Feedback for ecosystem', exact: true })).toHaveCSS('background-color', 'rgb(0, 111, 238)');
+  const feedback = page.getByRole('button', { name: 'Feedback for ecosystem', exact: true });
+  if (await page.locator('html').getAttribute('data-interface') === 'mobile') await expect(feedback).toHaveCount(0);
+  else await expect(feedback).toHaveCSS('background-color', 'rgb(0, 111, 238)');
   await expect(page.locator('.ui-button--contribution:visible, .contribution-action-hint:visible')).toHaveCount(0);
   const actions = await page.locator('button:visible:not(.ecosystem-feedback)').evaluateAll(nodes => nodes.map(node => ({
     text: node.textContent.trim(),
@@ -730,7 +732,10 @@ async function verifyNightContrast(page) {
   const deferred = page.locator('.world-launcher .launcher-group--deferred');
   const footer = await page.locator('.home-display-controls button:visible').all();
   assert.equal(navigation.length, Object.keys(groups).length - 1, 'All available secondary entry actions are checked');
-  assert.ok(footer.length >= 2, 'Ordinary theme and account-view footer controls are checked');
+  if (await page.locator('html').getAttribute('data-interface') === 'mobile') {
+    assert.equal(footer.length, 1, 'Only the theme switch belongs in the regular mobile footer');
+    await expect(footer[0]).toHaveRole('switch');
+  } else assert.ok(footer.length >= 2, 'Desktop theme and feedback controls are checked');
   for (const action of [...navigation, ...footer]) {
     await page.mouse.move(0, 0); await inspect(action, 'normal');
     await action.hover(); await inspect(action, 'hover');

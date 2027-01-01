@@ -1,21 +1,18 @@
 /* The list scrolls with its workspace. Review owns one scroll area between two fixed rows. */
 :root[data-interface=mobile] #root [data-workspace=enquiry] {
   & .center-tabs[hidden], & .center-main > [hidden] { display:none }
-  & .center-incoming-list h3, & .center-incoming-list h3 button:not(.primary), & .phone-header, & .phone-fold summary {
+  & .center-incoming-list h3, & .phone-header, & .phone-fold summary {
     display:flex; align-items:center; gap:7px; min-height:44px;
   }
-  & .center-incoming-list h3 { margin:8px 0 }
-  & .center-incoming-list h3 button:not(.primary) {
-    padding:0; width:100%; background:none; border:0; color:inherit; font:inherit;
-  }
-  & .center-incoming-list h3 :is(svg,.primary), & .phone-fold summary svg:last-child { margin-left:auto }
-  & .center-incoming-list h3 [aria-expanded=false] svg { transform:rotate(-90deg) }
+  & .center-incoming-list h3 { margin:8px 0; color:var(--ui-muted); font-size:var(--ui-text-label) }
+  & .center-queue-confirmed h3 { min-height:24px; margin-top:14px }
+  & .center-incoming-list h3 .primary, & .phone-fold summary svg:last-child { margin-left:auto }
   & .center-incoming-list .center-incoming-row {
-    display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin:0; padding:0; border:1px solid var(--line);
+    display:flex; flex-wrap:wrap; align-items:center; margin:0; padding:0; border:1px solid var(--line);
     border-radius:0; background:var(--ui-field); box-shadow:none;
     & + .center-incoming-row { border-top:0 }
-    &:first-of-type, .email-batch-group + & { border-top-left-radius:12px; border-top-right-radius:12px }
-    &:last-of-type, &:has(+ .email-batch-group) { border-bottom-left-radius:12px; border-bottom-right-radius:12px }
+    &:first-of-type, .email-batch-group + & { border-top-left-radius:8px; border-top-right-radius:8px }
+    &:last-of-type, &:has(+ .email-batch-group) { border-bottom-left-radius:8px; border-bottom-right-radius:8px }
     &[data-delivery=failed_before_send] { background:color-mix(in srgb,var(--ui-danger) 4%,var(--ui-field)) }
     & > .button { margin-right:8px; color:var(--ui-danger); border-color:var(--ui-danger-border) }
   }
@@ -30,9 +27,16 @@
   & .center-queue-divider {display:none}
   & .center-sidebar .center-incoming {margin:0}
   & .center-incoming-list .button {font-size:13px; padding-inline:10px}
-  & .email-batch-bar {flex-wrap:wrap; margin-block:5px}
-  & .center-incoming-row > .center-lifecycle {flex-basis:100%;padding:4px}
-  & .email-batch-actions {flex-wrap:wrap}
+  & .email-batch-bar {margin-block:6px; padding:3px 6px; border:1px solid var(--line); background:var(--ui-field)}
+  & .center-incoming-row > .center-lifecycle {
+    flex-basis:100%; padding:0; gap:0; border-top:1px solid var(--line);
+    & > button {
+      flex:1 0 auto; min-width:44px; min-height:44px; padding:4px 2px;
+      border:0; background:none; font-size:13px;
+      &:active {background:var(--ui-selection)}
+      &.phone-cancel {color:var(--ui-danger)}
+    }
+  }
   &:has(.phone-header) {
     overflow:hidden;
     & > .window-toolbar, & > .window-foot {display:none}
@@ -46,9 +50,9 @@
     }
     & .center-parser-column {display:contents}
     & .center-details-column {order:-1; padding:0; border:0; margin:11px 0}
-    & .center-parser-column > :is(.center-format-heading,textarea) {order:-2}
+    & .center-parser-column > :is(.center-format-heading,textarea,.enquiry-reminders) {order:-2}
     & .center-parser, & .center-standard {
-      height:118px;min-height:64px;max-height:154px;padding:8px;line-height:1.35;resize:none;
+      height:96px;min-height:64px;max-height:132px;padding:8px;line-height:1.35;resize:none;
       @supports (field-sizing:content) {height:auto;field-sizing:content}
     }
     & .center-standard {font-size:var(--ui-text-body)!important}
@@ -72,7 +76,8 @@
     & .enquiry-imo-row .button {position:absolute;right:0;bottom:0;width:40px;padding:0;border:none;background:transparent;color:var(--ui-link)}
     & .enquiry-fields input {min-width:0;height:44px;padding-left:8px}
     & .enquiry-fields .field {min-width:0}
-    & .enquiry-reminders {background:transparent;border:0;padding:0}
+    & .enquiry-reminders {min-height:0; background:none; border:0; padding:0}
+    & .enquiry-reminders:has(.enquiry-review) h3 {color:var(--ui-danger)}
     & .enquiry-vessel-history > div {display:flex; flex-wrap:wrap; gap:4px 8px}
     & .enquiry-vessel-history > div > span {margin-left:auto; font-size:var(--ui-text-label)}
     & .center-command-bar {

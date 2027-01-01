@@ -214,7 +214,7 @@ async function openWorkspace(page, name) {
   }
   const workspace = page.getByRole('dialog', { name, exact: true }); await expect(workspace).toBeVisible(); return workspace;
 }
-async function phonePortReading(page, workspace, control) {
+async function phonePortReading(page, workspace) {
   // Browser bars can leave only 540px for the entire standalone workspace.
   const viewport = page.viewportSize();
   await page.setViewportSize({ width: viewport.width, height: 540 });
@@ -224,9 +224,7 @@ async function phonePortReading(page, workspace, control) {
   const visible = Math.min(info.y + info.height, bounds.y + bounds.height) - info.y;
   assert.ok(visible >= bounds.height * .4, 'Show port details on opening, not a sliver below the controls');
   assert.ok(await workspace.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'No sideways workspace scroll');
-  await expect(control).not.toBeInViewport();
-  await control.scrollIntoViewIfNeeded();
-  await expect(control).toBeInViewport();
+  await workspace.evaluate(node => node.scrollTop = node.scrollHeight);
   const close = workspace.getByRole('button', { name: 'Close workspace' });
   await expect(close).toBeInViewport();
   await expect(workspace.locator('.location-workspace-profile .knowledge-location-header')).not.toBeInViewport();
@@ -272,28 +270,30 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
       await translucent(page.locator('.trader-hud[data-trader-hud], .world-launcher button.launcher-toggle'));
       const contributionTier = page.locator('.hud-resource-activity > .contribution-tier');
       await expect(contributionTier).toHaveCount(0);
-      if (mobile) {
-        const feedback = await page.locator('.home-display-controls .ecosystem-feedback').boundingBox();
-        const toggle = await home.boundingBox();
-        assert.ok(Math.max(toggle.y - feedback.y - feedback.height, toggle.x - feedback.x - feedback.width) >= 12,
-          'Leave a distinct gap between Feedback and the phone theme switch, even when wrapped');
-      }
+      if (mobile) await expect(page.locator('.home-display-controls .ecosystem-feedback')).toHaveCount(0);
       for (const name of ['Enquiries', 'Countries & Ports', 'Supplier Profiles', 'Settings']) {
-        const workspace = await openWorkspace(page, name), control = controlIn(workspace.locator('.window-foot'));
-        if (mobile && name === 'Countries & Ports') await phonePortReading(page, workspace, control);
-        if (mobile && (name === 'Settings' || name === 'Enquiries')) {
-          if (name === 'Enquiries') await expect(workspace.locator('.center-queue-new [data-commercial-id]')).toHaveCount(15);
-          await expect(control).not.toBeInViewport();
-          await expect(workspace.locator('.window-content')).toHaveCSS('overflow-y', 'visible');
-          await control.scrollIntoViewIfNeeded();
-          await expect(workspace.getByRole('button', { name: 'Close workspace' })).toBeInViewport();
+        if (mobile) {
+          await activateHalf(page, home, 'right', mobile); theme = opposite(theme); await mode(page, theme);
         }
-        await mode(page, theme); await usable(page, control);
-        const before = await geometry(page);
-        await activateHalf(page, control, 'left', mobile); theme = opposite(theme); await mode(page, theme);
-        await activateHalf(page, control, 'right', mobile); theme = opposite(theme); await mode(page, theme);
-        unchangedGeometry(before, await geometry(page), `${name} footer`);
-        await control.focus(); await control.press('Space'); theme = opposite(theme); await mode(page, theme); await expect(control).toBeFocused();
+        const workspace = await openWorkspace(page, name), control = controlIn(workspace.locator('.window-foot'));
+        if (mobile) {
+          await expect(control).toHaveCount(0);
+          await expect(workspace.locator('.ecosystem-feedback')).toHaveCount(0);
+          if (name === 'Countries & Ports') await phonePortReading(page, workspace);
+          if (name === 'Settings' || name === 'Enquiries') {
+            if (name === 'Enquiries') await expect(workspace.locator('.center-queue-new [data-commercial-id]')).toHaveCount(15);
+            await expect(workspace.locator('.window-content')).toHaveCSS('overflow-y', 'visible');
+            await workspace.evaluate(node => node.scrollTop = node.scrollHeight);
+            await expect(workspace.getByRole('button', { name: 'Close workspace' })).toBeInViewport();
+          }
+        } else {
+          await mode(page, theme); await usable(page, control);
+          const before = await geometry(page);
+          await activateHalf(page, control, 'left', mobile); theme = opposite(theme); await mode(page, theme);
+          await activateHalf(page, control, 'right', mobile); theme = opposite(theme); await mode(page, theme);
+          unchangedGeometry(before, await geometry(page), `${name} footer`);
+          await control.focus(); await control.press('Space'); theme = opposite(theme); await mode(page, theme); await expect(control).toBeFocused();
+        }
         await workspacePaint(workspace, name, theme);
         await page.screenshot({ path: `${out}/${engine}-${width}-${initialTheme}-${name.replaceAll(' ', '-')}-${theme}.png`, fullPage: true });
         await workspace.getByRole('button', { name: 'Close workspace', exact: true }).click(); await mode(page, theme);
@@ -302,7 +302,7 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
       await authentication(page, 'logout', () => page.getByRole('button', { name: 'Sign out', exact: true }).click(), false); await mode(page, theme);
       await authentication(page, 'session', () => page.reload({ waitUntil: 'domcontentloaded' }), false); await mode(page, theme);
       assert.deepEqual(state.writes, ['/api/access/login', '/api/access/logout']); assert.deepEqual(state.unexpected, []); assert.deepEqual(errors, []);
-      results.push({ engine, width, initialTheme, passed: true, keyboard: ['Enter', 'Space'], bothHalves: true, geometryStable: true, workspaceFooters: ['Enquiries', 'Countries & Ports', 'Supplier Profiles', 'Settings'], persistence: true, workspacePaint: true });
+      results.push({ engine, width, initialTheme, passed: true, keyboard: ['Enter', 'Space'], bothHalves: true, geometryStable: true, workspaceFooters: mobile ? [] : ['Enquiries', 'Countries & Ports', 'Supplier Profiles', 'Settings'], persistence: true, workspacePaint: true });
       console.log(`PASS ${engine} ${width} ${initialTheme}: switch, palette, stable geometry and session persistence`);
     } catch (error) {
       results.push({ engine, width, initialTheme, passed: false, error: error.message, errors, unexpected: state.unexpected });

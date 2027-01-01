@@ -81,7 +81,7 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
    if (width<760) {
     await expect(remote).toHaveCount(0);
     await expect(brief).toHaveCount(0);
-    await expect(a.locator('.home-display-controls .ecosystem-feedback')).toBeVisible();
+    await expect(a.locator('.home-display-controls .ecosystem-feedback')).toHaveCount(0);
     await snapshot(a,'mobile-home');
     // A desktop admin can still help a mobile recipient.
     await a.setViewportSize({width:1440,height:850});
@@ -141,7 +141,8 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
    await expect(button(u,'Disconnect')).toBeVisible();
    const view=a.frameLocator('iframe[title="Remote ECO"]');
    try {
-    await expect(view.locator('.home-display-controls .ecosystem-feedback')).toBeVisible({timeout:8000});
+    await expect(button(view,'Ports & Suppliers')).toBeVisible({timeout:8000});
+    await expect(view.locator('.home-display-controls .ecosystem-feedback')).toHaveCount(width<760?0:1);
     await expect(view.locator('[data-remote],.hud-personal-menu')).toHaveCount(0);
     await snapshot(a,'connected');
     if (width===1440 && theme==='light' || width===320 && theme==='dark') {
@@ -177,17 +178,21 @@ for (const [engine,type] of Object.entries({chromium,webkit})) {
       await expect(local).toHaveCount(0);
       await expect(mirror).toHaveCount(0);
     }
-    await view.locator('.home-display-controls .ecosystem-feedback').click();
-    await expect(u.locator('.eco-feedback-portal')).toBeVisible();
-    await expect(view.locator('.eco-feedback-portal input').first()).toBeVisible();
-    await view.locator('.eco-feedback-portal input').first().fill('TEST INPUT');
-    await expect(u.locator('.eco-feedback-portal input').first()).toHaveValue('TEST INPUT',{timeout:8000});
+    if (width<760) {
+      const ports=button(view,'Ports & Suppliers');
+      if(await ports.getAttribute('aria-expanded')!=='true') await ports.click();
+      await button(view,'Countries & Ports').click();
+    } else await view.locator('.home-display-controls .ecosystem-feedback').click();
+    const field=scope=>scope.locator(width<760?'.knowledge-profile-search input':'.eco-feedback-portal input').first();
+    await expect(field(view)).toBeVisible();
+    await field(view).fill('TEST INPUT');
+    await expect(field(u)).toHaveValue('TEST INPUT',{timeout:8000});
     await snapshot(a,'edit');
     await snapshot(u,'indicator');
     const status=await u.locator('.remote-indicator').boundingBox(), editor=await u.locator('dialog[open]').boundingBox();
     assert.ok(status && editor && status.y+status.height <= editor.y+1);
-    await u.locator('.eco-feedback-portal input').first().fill('LOCAL INPUT');
-    await expect(view.locator('.eco-feedback-portal input').first()).toHaveValue('LOCAL INPUT',{timeout:8000});
+    await field(u).fill('LOCAL INPUT');
+    await expect(field(view)).toHaveValue('LOCAL INPUT',{timeout:8000});
     await button(width===320 ? a:u,'Disconnect').click();
     await expect(a.locator('iframe')).toHaveCount(0);
     await expect(button(u,'Disconnect')).toHaveCount(0);

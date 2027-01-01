@@ -266,6 +266,7 @@ function WorkspaceWindow({
   const [visited, setVisited] = useState<WorkspaceId[]>([]);
   const [windowSizes, setWindowSizes] = useState<Partial<Record<WorkspaceId, boolean>>>({});
   const mobile = useMobileInterface();
+  const { available: testWorkspaceAvailable } = useTestWorkspace();
   const expanded = mobile || !active || (windowSizes[active] ?? true);
   const contentRef = useRef<HTMLDivElement>(null);
   const backdropPress = useRef(false);
@@ -364,15 +365,18 @@ function WorkspaceWindow({
           </section>
         ))}
       </div>
-      <div className="window-foot"><FooterIdentity />
+      {(!mobile || testWorkspaceAvailable) && <div className="window-foot">
+        {!mobile && <FooterIdentity />}
         <div className="window-foot-actions">
-        <KnowledgeUpdateButton className="window-theme-toggle ecosystem-feedback" aria-label="Feedback for ecosystem" onClick={() => open({ type: "feedback" })}>
-          <MessageSquare size={13} aria-hidden="true" /> Feedback for ecosystem
-        </KnowledgeUpdateButton>
-        <ThemeToggle className="window-theme-toggle" theme={themeControl.requested} onToggle={themeControl.toggle} pending={themeControl.pending} error={themeControl.error} />
-        <TestWorkspaceControl pending={Boolean(pendingAdminRequest)} />
+          {!mobile && <>
+            <KnowledgeUpdateButton className="window-theme-toggle ecosystem-feedback" aria-label="Feedback for ecosystem" onClick={() => open({ type: "feedback" })}>
+              <MessageSquare size={13} aria-hidden="true" /> Feedback for ecosystem
+            </KnowledgeUpdateButton>
+            <ThemeToggle className="window-theme-toggle" theme={themeControl.requested} onToggle={themeControl.toggle} pending={themeControl.pending} error={themeControl.error} />
+          </>}
+          <TestWorkspaceControl pending={Boolean(pendingAdminRequest)} />
         </div>
-      </div>
+      </div>}
     </dialog>
   );
 }
@@ -571,7 +575,7 @@ function Workspace() {
         {session && !developerMode && (remote !== undefined || session.remoteInvitation) && <Suspense fallback={null}>
           <Remote user={session} directory={!!remote} hide={()=>setRemote(false)} />
         </Suspense>}
-        {session && <KnowledgeUpdateButton className="theme-toggle ecosystem-feedback" aria-label="Feedback for ecosystem" onClick={() => setModal({ type: "feedback" })}>
+        {session && !mobile && <KnowledgeUpdateButton className="theme-toggle ecosystem-feedback" aria-label="Feedback for ecosystem" onClick={() => setModal({ type: "feedback" })}>
           <MessageSquare size={15} aria-hidden="true" /> Feedback for ecosystem
         </KnowledgeUpdateButton>}
         {!session && <a className="entry-privacy-link" href="/privacy.html">Privacy</a>}

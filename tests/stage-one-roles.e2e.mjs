@@ -130,7 +130,8 @@ for (const [engine, browserType] of [['chromium',chromium],['webkit',webkit]]) {
         await expect(account.getByRole('button',{name:'Profile',exact:true})).toHaveAttribute('aria-current','page');
         await expect(account.getByRole('button',{name:'Users',exact:true})).toBeVisible();
         await expect(account.getByRole('button',{name:'Contribution',exact:true})).toHaveCount(0);
-        await expect(account.locator('.window-foot')).toContainText('ECOSYSTEM 1.0 | FRATELLI COSULICH');
+        if (width < 760) await expect(account.locator('.window-foot')).toHaveCount(0);
+        else await expect(account.locator('.window-foot')).toContainText('ECOSYSTEM 1.0 | FRATELLI COSULICH');
         assert.equal(await account.locator('.live-dot').evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(57, 196, 51)');
         await expect(account.getByText(group,{exact:true})).toBeVisible();
         await expect(account.getByRole('button',{name:'Connect dispatcher',exact:true})).toHaveCount(0);

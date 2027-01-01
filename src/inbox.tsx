@@ -340,6 +340,9 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState({ scope, loading: false, busy: false, error: '' });
   const [selection, setSelection] = useState<{ id: string; scope: string } | null>(null);
   const pages = useRef(1);
+  // Older pages can consist entirely of cleared receipts. Remember their cursor
+  // boundaries, not their contents, so polling doesn't rescan cleared history.
+  const clearedPages = useRef(new Map<string, string | null>());
   const requestVersion = useRef(0);
   const readController = useRef<AbortController | null>(null);
   const polling = useRef<ReturnType<typeof createInboxPolling> | null>(null);
@@ -371,13 +374,23 @@ export function InboxProvider({ children }: { children: ReactNode }) {
         // Only a verified session can show or withdraw the prompt. Keep the inbox
         // and its current page intact when a request arrives or is cancelled.
         if (!cursor && result.remoteInvitationId !== invitationId.current) void refreshSession();
-        for (const item of result.items) byId.set(item.id, item);
-        if (!result.nextCursor) break;
         if (result.nextCursor === cursor) throw new Error('Inbox unavailable. Try again.');
+        if (more && cursor && result.items.every(item => item.dismissed)) {
+          clearedPages.current.set(cursor, result.nextCursor);
+        } else {
+          for (const item of result.items) byId.set(item.id, item);
+          if (more) pages.current++;
+        }
+        const visited = new Set<string>();
+        while (result.nextCursor && clearedPages.current.has(result.nextCursor)) {
+          if (visited.has(result.nextCursor)) throw new Error('Inbox unavailable. Try again.');
+          visited.add(result.nextCursor);
+          result.nextCursor = clearedPages.current.get(result.nextCursor)!;
+        }
+        if (!result.nextCursor) break;
         cursor = result.nextCursor;
       }
       if (!result) return 'cancelled';
-      if (more) pages.current++;
       publish({ ...result, scope, items: [...byId.values()] });
       setStatus(value => ({ ...value, scope, loading: false, error: mutations.current.size ? value.error : '' }));
       return 'success';
@@ -396,7 +409,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     mounted.current = true;
     let initial = emptySnapshot(scope);
-    links.current = {}; pages.current = 1; mutations.current.clear();
+    links.current = {}; pages.current = 1; clearedPages.current.clear(); mutations.current.clear();
     setSelection(null); setStatus({ scope, loading: false, busy: false, error: '' });
     if (current() && dataMode === 'test') {
       try { const saved = localStorage.getItem(key); const restored = saved ? deserializeInbox(saved, owner) : null; if (restored) initial = { ...initial, items: restored }; } catch { /* Empty TEST inbox when storage is unavailable. */ }

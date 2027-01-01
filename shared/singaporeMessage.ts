@@ -1,5 +1,5 @@
-import { formatEnquiry, reviewEnquiryEta, specialEnquiryRemarks } from '../src/lib/parser.ts';
-import { hasEnquiryImo, type CommercialProduct } from './commercialEnquiries.ts';
+import { acknowledgeEnquiryCautions, enquiryRemarkParts, formatEnquiry, fuelSpecifications, reviewEnquiryEta, specialEnquiryRemarks } from '../src/lib/parser.ts';
+import { hasEnquiryImo, type CommercialProduct, type CommercialReviewed } from './commercialEnquiries.ts';
 import { parseProductQuantity } from './productQuantity.ts';
 
 export interface SingaporeEnquiryMessage {
@@ -10,6 +10,13 @@ export interface SingaporeEnquiryMessage {
   rmk: boolean;
   viscosity: string[];
   specialTerms?: string[];
+}
+
+// Keep source evidence intact: changing a confirmed field can make a caution relevant again.
+export function batchWarnings(reviewed: CommercialReviewed, validEta: boolean) {
+  const rmk = reviewed.rmk || enquiryRemarkParts(reviewed.remarks.toUpperCase()).includes(fuelSpecifications.hsfo);
+  return acknowledgeEnquiryCautions(reviewed.warnings, rmk, reviewed.viscosity, validEta)
+    .filter(warning => /^WARNING:|non-MT quantity unit/i.test(warning));
 }
 
 export function formatSingaporeMessage(enquiry: SingaporeEnquiryMessage): string {

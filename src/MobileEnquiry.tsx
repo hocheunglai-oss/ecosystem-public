@@ -50,8 +50,8 @@ export function MobileSummary({ vessel, status, unread, retry, failed }: {
   </span>;
 }
 
-export function MobileHeader({ title, back, close, children }: {
-  title: string; back: () => void; close: () => void; children: ReactNode;
+export function MobileHeader({ title, back, toBatch, close, children }: {
+  title: string; back: () => void; toBatch: boolean; close: () => void; children: ReactNode;
 }) {
   const menu = useRef<HTMLDetailsElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
@@ -64,7 +64,7 @@ export function MobileHeader({ title, back, close, children }: {
     return () => document.removeEventListener('pointerdown', dismiss);
   }, []);
   return <header className="phone-header">
-    <button ref={backButton} className="icon-button" aria-label="Back to enquiries" onClick={back}><ArrowLeft size={18}/></button>
+    <button ref={backButton} className="icon-button" aria-label={toBatch ? 'Back to bulk review' : 'Back to enquiries'} onClick={back}><ArrowLeft size={18}/></button>
     <strong>{title || 'New enquiry'}</strong>
     {children && <details ref={menu} onKeyDown={event => {
       if (event.key === 'Escape' && menu.current?.open) {

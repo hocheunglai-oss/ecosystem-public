@@ -56,7 +56,17 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
   const [scenarioChannel, setScenarioChannel] = useState<InboxChannel | null>(null);
   const panelId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!expanded) setScenarioChannel(null); }, [expanded]);
+  useEffect(() => {
+    if (!expanded || !target || !hasMore || loading || busy || error || !list.current) return;
+    // The page scrolls on phones; on desktop the list has its own scroll container.
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) loadMore();
+    });
+    observer.observe(list.current.querySelector('.inbox-notification-row:last-child') ?? list.current);
+    return () => observer.disconnect();
+  }, [expanded, target, hasMore, loading, busy, error, loadMore, notifications.at(-1)?.id]);
   const unread = unreadCount + pendingCount + Number(dispatcherStalled) + deliveryFailures;
   useEffect(() => {
     if (!expanded) return;
@@ -76,7 +86,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
         <h2>Notifications</h2>
         <div className="inbox-heading-actions">
           <button type="button" className="ui-button ui-button--secondary inbox-clear-all"
-            disabled={busy || (!notifications.length && !unreadCount && !hasMore)}
+            disabled={busy || (!notifications.length && !unreadCount)}
             title="Clear all enquiry notifications" onClick={clearNotifications}>Clear all</button>
           <button type="button" className="ui-button ui-button--icon inbox-inline-close" aria-label="Close notifications" onClick={() => {
             setExpanded(false);
@@ -108,10 +118,9 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
             toggle.current?.focus({ preventScroll: true });
           }}>{scenario.label}<ArrowUpRight size={13} /></button>)}
         </section>}
-        <div className="inbox-list" aria-busy={loading || busy}>
+        <div ref={list} className="inbox-list" aria-busy={loading || busy}>
           {error && <div className="inbox-message" role="alert"><span>{error}</span><button type="button" className="ui-button ui-button--secondary" disabled={loading || busy} onClick={retry}>Retry</button></div>}
-          {loading && !notifications.length && <p role="status">Loading enquiries…</p>}
-          {!loading && !error && !notifications.length && !hasMore && <p className="inbox-empty" role="status">No enquiry notifications.</p>}
+          {!error && !notifications.length && !unreadCount && <p className="inbox-empty" role="status">No enquiry notifications.</p>}
           {notifications.length > 0 && <ul className="inbox-notifications">{notifications.map((item) => {
             const title = preview(item);
             return <li className={`inbox-notification-row${item.read ? '' : ' is-unread'}`} key={item.id}>
@@ -151,7 +160,6 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
               </button>
             </li>;
           })}</ul>}
-          {hasMore && <button type="button" className="ui-button ui-button--secondary" disabled={loading || busy} onClick={loadMore}>Load more</button>}
         </div>
       </div>
     </section>

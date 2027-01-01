@@ -1,5 +1,6 @@
 import { auditDescription } from '../server/admin/auditDescription.ts';
 import { installEmptyLiveInbox } from './fixtures/empty-live-inbox.mjs';
+import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -639,12 +640,7 @@ for (const [engine, type] of [
           await page
             .getByRole("button", { name: "Close workspace", exact: true })
             .click();
-          await page
-            .getByRole("button", {
-              name: "Feedback for ecosystem",
-              exact: true,
-            })
-            .click();
+          await openDesktopControl(page.getByRole("button", { name: "Feedback for ecosystem", exact: true }));
           // The portal preserves an unsent draft while users check their shared status.
           const composer = page.getByRole("form", {
             name: "Submit feedback",
@@ -756,12 +752,7 @@ for (const [engine, type] of [
             await page
               .getByRole("button", { name: "Close workspace", exact: true })
               .click();
-            await page
-              .getByRole("button", {
-                name: "Feedback for ecosystem",
-                exact: true,
-              })
-              .click();
+            await openDesktopControl(page.getByRole("button", { name: "Feedback for ecosystem", exact: true }));
             const composer = page.getByRole("form", {
               name: "Submit feedback",
             });

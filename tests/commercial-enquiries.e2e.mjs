@@ -209,10 +209,11 @@ async function checkEnquiryTabs(dialog) {
         assert.ok(frame.y + frame.height - (await content.boundingBox()).y >= frame.height / 3,
           'Port details are readable on a short phone before scrolling');
         assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'No sideways workspace scroll');
-        await dialog.getByRole('switch', { name: 'Dark mode' }).scrollIntoViewIfNeeded();
+        await expect(dialog.getByRole('switch', { name: 'Dark mode' })).toHaveCount(0);
+        await dialog.evaluate(node => node.scrollTop = node.scrollHeight);
         await expect(tabs).not.toBeInViewport();
         await expect(dialog.getByRole('button', { name: 'Close workspace' })).toBeInViewport();
-        await expect(dialog.getByRole('button', { name: 'Feedback for ecosystem' })).toBeInViewport();
+        await expect(dialog.getByRole('button', { name: 'Feedback for ecosystem' })).toHaveCount(0);
         await page.setViewportSize(original);
       }
     }
@@ -951,9 +952,9 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       if (width < 760) {
         await expect(buyer).toHaveCount(0);
         await expect(rawInput).toBeVisible();
-        const [source, output, vessel] = await Promise.all([rawInput, dialog.getByLabel('Standard format',{exact:true}),
-          dialog.getByLabel('Vessel',{exact:true})].map(field => field.boundingBox()));
-        assert.ok(source.y + source.height <= output.y && output.y + output.height <= vessel.y);
+        const [source, output, overview, vessel] = await Promise.all([rawInput, dialog.getByLabel('Standard format',{exact:true}),
+          dialog.getByRole('region',{name:'Overview'}), dialog.getByLabel('Vessel',{exact:true})].map(field => field.boundingBox()));
+        assert.ok(source.y + source.height <= output.y && output.y + output.height <= overview.y && overview.y + overview.height <= vessel.y);
       } else {
         await expect(buyer).toBeVisible();
         await expect(buyer).toBeDisabled();
@@ -1166,11 +1167,22 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await device.close();
 
       const activeCard=dialog.locator('[data-commercial-id="'+id+'"]');
-      await (await menuFor(dialog,activeCard)).getByRole('button',{name:'AMEND',exact:true}).click();
+      await backToList(dialog);
+      if (width < 760) {
+        await expect(dialog.locator('.center-incoming-list h3 [aria-expanded]')).toHaveCount(0);
+        const actions = activeCard.locator('.center-lifecycle > button');
+        await expect(actions).toHaveText(['AMEND','STEM','LOST','POSTPONE','CANCEL']);
+        assert.ok(await actions.evaluateAll(buttons => buttons.every(button => {
+          const box = button.getBoundingClientRect();
+          return box.height >= 44 && box.width >= 44 && box.x >= 0 && box.right <= innerWidth;
+        })), 'All sent actions fit without opening the detail menu');
+      }
+      await activeCard.getByRole('button',{name:'AMEND',exact:true}).click();
       await dialog.getByLabel('ETA',{exact:true}).fill('27 OCT 2026');
       await dialog.getByRole('button',{name:'SEND AMENDMENT',exact:true}).click();
       await expect.poll(()=>state.records.get(id).eta).toBe('27 OCT 2026');
-      await (await menuFor(dialog,activeCard)).getByRole('button',{name:'POSTPONE',exact:true}).click();
+      await backToList(dialog);
+      await activeCard.getByRole('button',{name:'POSTPONE',exact:true}).click();
       const postpone=page.getByRole('dialog',{name:'POSTPONE ENQUIRY',exact:true});
       await postpone.getByRole('button',{name:'POSTPONE ENQUIRY',exact:true}).click();
       if(width<760) await expect(dialog.locator(".center-queue-new")).toBeVisible();
@@ -1181,7 +1193,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       assert.ok(await postponed.evaluate(node => node.previousElementSibling?.getAttribute('aria-label') === 'Sent enquiries'));
       await activeCard.scrollIntoViewIfNeeded();
       await shot('postponed');
-      await (await menuFor(dialog,activeCard)).getByRole('button',{name:'REOFFER',exact:true}).click();
+      await activeCard.getByRole('button',{name:'REOFFER',exact:true}).click();
       await dialog.getByRole('button',{name:'SEND REOFFER',exact:true}).click();
       await expect((await menuFor(dialog,activeCard)).getByRole('button',{name:'LOST',exact:true})).toBeVisible();
 

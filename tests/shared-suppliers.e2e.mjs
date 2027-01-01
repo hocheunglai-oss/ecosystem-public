@@ -90,7 +90,7 @@ async function phoneReading(page, workspace, table) {
   const heading = await workspace.locator('.shared-supplier-profile-heading').boundingBox();
   const toolbar = await workspace.locator('.window-toolbar').boundingBox();
   assert.ok(heading.y + heading.height <= toolbar.y + toolbar.height + 1);
-  await expect(workspace.locator('.window-foot')).not.toBeInViewport();
+  await expect(workspace.locator('.window-foot')).toHaveCount(0);
   await expect(workspace.getByRole('button', { name: 'Close workspace' })).toBeInViewport();
   await workspace.getByRole('button', { name: 'Supplier results', exact: true }).tap();
   await expect(row).toBeFocused();

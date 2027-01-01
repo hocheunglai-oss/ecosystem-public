@@ -1,5 +1,5 @@
 import { menuFor, mobileNew } from './fixtures/mobile-enquiry.mjs';
-import { openDesktopControl } from './fixtures/desktop-controls.mjs';
+import { openDesktopControl, withDesktopControls } from './fixtures/desktop-controls.mjs';
 import { installSharedLocations, sharedLocations } from './fixtures/shared-locations.mjs';
 import { installSharedAttachments } from './fixtures/shared-attachments.mjs';
 import assert from 'node:assert/strict';
@@ -169,13 +169,20 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
     try {
       await page.goto(base);await expect(page.getByRole('navigation',{name:'Workspace navigation'})).toBeVisible();
       const feedback=page.locator('.home-display-controls').getByRole('button',{name:'Feedback for ecosystem',exact:true});
-      await expect(feedback).toHaveCSS('background-color','rgb(0, 111, 238)');
-      await expect(feedback).not.toHaveClass(/ui-button--contribution/);
-      await expect(feedback.locator('.contribution-action-hint')).toHaveCount(0);
+      if(width<760) await expect(feedback).toHaveCount(0);
+      await withDesktopControls(page,async()=>{
+        await expect(feedback).toHaveCSS('background-color','rgb(0, 111, 238)');
+        await expect(feedback).not.toHaveClass(/ui-button--contribution/);
+        await expect(feedback.locator('.contribution-action-hint')).toHaveCount(0);
+      });
       await activateDeveloperMode(page);
-      await credited(feedback);await swappedInside(feedback,page);
-      await expect(feedback.locator('.contribution-action-hint')).toBeVisible();await shot('feedback-hint');
-      await feedback.click();const modal=page.getByRole('dialog',{name:'Feedback for ecosystem',exact:true});
+      if(width<760) await expect(feedback).toHaveCount(0);
+      await withDesktopControls(page,async()=>{
+        await credited(feedback);await swappedInside(feedback,page);
+        await expect(feedback.locator('.contribution-action-hint')).toBeVisible();await shot('feedback-hint');
+        await feedback.click();
+      });
+      const modal=page.getByRole('dialog',{name:'Feedback for ecosystem',exact:true});
       const submit=button(modal.getByRole('form',{name:'Submit feedback',exact:true}),'Submit feedback');await credited(submit);
       await modal.getByLabel('Title',{exact:true}).fill('ACTION FEEDBACK FIXTURE');
       await modal.getByLabel('Details',{exact:true}).fill('SYNTHETIC FEEDBACK VERIFICATION WITH NO BUSINESS DATA OR EXTERNAL WRITES.');
@@ -207,7 +214,8 @@ for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]) {
       await competition.getByLabel('Competition 1',{exact:true}).fill('COMPETITOR FIXTURE SHARED NOTE');await button(competition,'SAVE').click();await button(team,'Cancel').click();await button(own,'Cancel').click();
       await expect(button(view,'EDIT')).toHaveCount(width<760?0:1);after=await saved(page);assert.equal(after.contributions.length,initial.contributions.length+2);assert.deepEqual(finance(after),initialFinance);
       await button(page,'Close workspace').click();view=await profile(page);overview=view.locator('.buyer-overview-grid');await expect(overview).toContainText('PRIVATE FIXTURE OWNER NOTE');await expect(overview).toContainText('COMPETITOR FIXTURE SHARED NOTE');
-      const workspaceFeedback=page.locator('.window-foot').getByRole('button',{name:'Feedback for ecosystem',exact:true});await credited(workspaceFeedback);
+      const workspaceFeedback=page.locator('.window-foot').getByRole('button',{name:'Feedback for ecosystem',exact:true});
+      if(width<760) await expect(workspaceFeedback).toHaveCount(0);else await credited(workspaceFeedback);
       await openDesktopControl(button(view,'Manage tabs'));let manager=page.getByRole('dialog',{name:'Manage tabs',exact:true});await button(manager,'PRIVATE TAB').click();await manager.getByLabel('Tab 1 name',{exact:true}).fill('PRIVATE ACTION NOTE');await neutral(button(manager,'SAVE'));await button(manager,'SAVE').click();
       await view.getByRole('tab',{name:/PRIVATE ACTION NOTE/}).click();const content=view.locator('.profile-tab-content');if(width>=760)await neutral(button(content,'EDIT'));await openDesktopControl(button(content,'EDIT'));await neutral(button(content,'SAVE'));await button(content,'Cancel').click();
       await view.getByRole('tab',{name:'Overview',exact:true}).click();await openDesktopControl(button(view,'EDIT'));await team.getByLabel('Team Remarks 1',{exact:true}).fill('UNSAVED DRAFT');const beforePreview=await saved(page);

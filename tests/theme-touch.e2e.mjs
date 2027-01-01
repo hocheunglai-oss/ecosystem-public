@@ -226,8 +226,11 @@ for (const engine of (process.env.ECO_THEME_BROWSER ? [process.env.ECO_THEME_BRO
       const workspace = page.getByRole('dialog', { name: 'Enquiries', exact: true }); await expect(workspace).toBeVisible();
       await mode(page, 'dark');
       const dialogToggle = workspace.locator('.window-foot').getByRole('switch', { name: 'Dark mode', exact: true });
-      await activate(dialogToggle, mobile); await mode(page, 'light');
-      await activate(dialogToggle, mobile); await mode(page, 'dark');
+      if (mobile) await expect(dialogToggle).toHaveCount(0);
+      else {
+        await activate(dialogToggle, mobile); await mode(page, 'light');
+        await activate(dialogToggle, mobile); await mode(page, 'dark');
+      }
       await activate(page.getByRole('button', { name: 'Close workspace', exact: true }), mobile);
       await mode(page, 'dark');
       await authenticationNavigation(page, 'session', () => page.reload({ waitUntil: 'domcontentloaded' })); await mode(page, 'dark');

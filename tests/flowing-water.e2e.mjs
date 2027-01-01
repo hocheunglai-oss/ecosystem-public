@@ -671,7 +671,9 @@ async function originalLogoColours(page) {
 }
 async function stageOneActionColours(page) {
   await page.mouse.move(0, 0);
-  await expect(page.getByRole('button', { name: 'Feedback for ecosystem', exact: true })).toHaveCSS('background-color', 'rgb(0, 111, 238)');
+  const feedback = page.getByRole('button', { name: 'Feedback for ecosystem', exact: true });
+  if (await page.locator('html').getAttribute('data-interface') === 'mobile') await expect(feedback).toHaveCount(0);
+  else await expect(feedback).toHaveCSS('background-color', 'rgb(0, 111, 238)');
   await expect(page.locator('.ui-button--contribution:visible, .contribution-action-hint:visible')).toHaveCount(0);
   const actions = await page.locator('button:visible:not(.ecosystem-feedback)').evaluateAll(nodes => nodes.map(node => ({
     text: node.textContent.trim(),

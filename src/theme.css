@@ -170,15 +170,7 @@
   display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px;
   min-height: 30px; white-space: nowrap;
 }
-:root[data-interface="mobile"] .home-display-controls .theme-toggle.ecosystem-feedback {
-  min-width: 0;
-  white-space: normal;
-  gap: 4px;
-  justify-content: center;
-}
 @media (max-width: 650px) {
   .window-foot { gap: 6px; flex-wrap: wrap; padding-inline: 10px; }
   .window-foot-actions { margin-left: auto; gap: 6px; display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; }
-  .window-foot-actions .window-theme-toggle { min-height: 34px; }
-  .workspace-window .window-foot-actions .ecosystem-feedback { min-width: 0; white-space: normal; justify-content: center; gap: 4px; }
 }

@@ -481,6 +481,25 @@ async function exerciseBatch(page, shot, dual) {
   await expect(banner).not.toContainText('SAMPLE RIVER');
   await shot('batch-arrival');
   await banner.click();
+  if (viewport.width <= 760) {
+    const workspace=page.getByRole('dialog',{name:'Enquiries',exact:true});
+    const toggle=workspace.locator('.email-batch-toggle');
+    await expect(toggle).toHaveAttribute('aria-expanded','false');
+    await expect(workspace.getByRole('button',{name:'BULK REVIEW'})).toBeInViewport();
+    await expect(workspace.locator('.phone-header')).toHaveCount(0);
+    await expect(page.locator('.email-batch-line')).toHaveCount(0);
+    await shot('batch-landing');
+    await toggle.click();
+    await workspace.getByRole('button',{name:'Open SAMPLE LAKE'}).click();
+    await expect(workspace.getByLabel('Vessel',{exact:true})).toHaveValue('SAMPLE LAKE');
+    await workspace.getByRole('button',{name:'Close workspace',exact:true}).click();
+    await page.getByRole('button',{name:'Notifications',exact:true}).click();
+    await page.locator('.inbox-notification-row .inbox-item').click();
+    await expect(toggle).toHaveAttribute('aria-expanded','false');
+    await expect(workspace.getByRole('button',{name:'BULK REVIEW'})).toBeInViewport();
+    await expect(workspace.locator('.phone-header')).toHaveCount(0);
+    await workspace.getByRole('button',{name:'BULK REVIEW'}).click();
+  }
   await expect(page.locator('.email-batch-line')).toHaveCount(3);
   assert.deepEqual(mutations,['read-batch']);
   await page.reload({waitUntil:'domcontentloaded'});
@@ -497,12 +516,13 @@ async function exerciseBatch(page, shot, dual) {
   await expect(group.locator('.center-incoming-row')).toHaveCount(0);
   await expect(group.locator('.email-batch-bar')).toHaveCSS('border-top-style','solid');
   await expect(group.locator('.email-batch-toggle')).toHaveText(/SAMPLE [-·] 3 ENQUIRIES/);
-  if (viewport.width <= 760) await expect(group.locator('.email-batch-toggle small')).toHaveText('SG · 10 - 12 NOV');
+  if (viewport.width <= 760) await expect(group.locator('.email-batch-toggle')).toHaveText('SAMPLE · 3 ENQUIRIES');
   await group.scrollIntoViewIfNeeded();
   await expect(group.locator('.email-batch-bar').getByRole('button',{name:'CANCEL',exact:true})).toHaveCount(0);
   await shot('batch-card');
   await group.locator('.email-batch-toggle').click();
   await expect(group.locator('.center-incoming-row')).toHaveCount(3);
+  if (viewport.width <= 760) await expect(group.locator('.phone-summary')).toHaveText(['SAMPLE RIVER','SAMPLE LAKE','SAMPLE RIVER']);
   await group.getByText('BULK REVIEW').click();
   const modal=page.getByRole('dialog',{name:'REVIEW EMAIL BATCH',exact:true});
   const inputs=modal.locator('.email-batch-imo input');
@@ -683,6 +703,18 @@ async function exerciseBatch(page, shot, dual) {
   await review.getByRole('button',{name:'CONFIRM CANCEL (1)'}).click();
   await expect(review).toHaveCount(0);
   await expect(list.locator('[data-commercial-id="'+sent.items[1].id+'"]')).toHaveCount(0);
+  if (viewport.width <= 760) {
+    // Revisit a linked notification with enough unrelated enquiries to push the sent group off screen.
+    const linked=rows.map((row,i)=>({...row,read:true,dismissed:false,enquiryId:sent.items[i].id}));
+    const others=Array.from({length:20},(_,i)=>({...receipt,read:true,providerMessageId:'other-'+i,
+      id:'80000000-0000-4000-8000-'+String(i).padStart(12,'0')}));
+    await page.route('**/api/enquiries/inbox*',r=>r.fulfill({json:{items:[...linked,...others],unreadCount:0,nextCursor:null}}));
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.getByRole('button',{name:'Notifications',exact:true}).click();
+    await notifications.filter({hasText:'3 ENQUIRIES'}).locator('.inbox-item').click();
+    await expect(list.locator('.email-batch-toggle')).toHaveAttribute('aria-expanded','false');
+    await expect(bulk).toBeInViewport({ratio:1});
+  }
   await page.unrouteAll({behavior:'wait'});
 }
 async function assertCardText(card, vessel){
@@ -742,7 +774,10 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
           const preview=work.getByLabel('Standard format',{exact:true});
           await expect(preview).toHaveValue(/HSFO 180 MT.*LSMGO 40-60 MT/);
           await expect(preview).toHaveJSProperty('readOnly',true);
-          await expandEnquiry(work,'Remarks');
+          if (width < 760) {
+            await expect(work.locator('.phone-fold')).toHaveJSProperty('open',false);
+            await expect(work.locator('.enquiry-terms + .phone-fold')).toBeVisible();
+          }
           await work.getByRole('button',{name:'RMK500',exact:true}).click();
           const mgo=work.getByRole('button',{name:'MGO S0.5% MAX',exact:true});
           await mgo.click();
@@ -1082,7 +1117,10 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       const sentQueue=dialog.getByRole('region',{name:'Sent enquiries',exact:true});
       await expect(newQueue.locator(`[data-commercial-id="${uncertain.id}"] strong`)).toHaveText('SYNTHETIC RETRY');
       const sentCard=sentQueue.locator(`[data-commercial-id="${sentId}"]`);
-      if(width<760) await expect(sentCard).toHaveAttribute('data-delivery','sent');
+      if(width<760) {
+        await expect(sentCard).toHaveAttribute('data-delivery','sent');
+        await expect(sentCard.locator('.phone-summary')).toHaveText('SAMPLE ECHO');
+      }
       else await expect(sentCard.locator('.center-queue-status')).toHaveText('(SENT TO SPC)');
       await expect(sentCard).not.toContainText('Singapore');
       if (width >= 1440) assert.ok((await sentQueue.boundingBox()).width <= 511, 'Sent list is bounded on wide screens');

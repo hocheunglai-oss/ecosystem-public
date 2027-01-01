@@ -1,8 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, CalendarDays, ChevronDown, ChevronRight, Ellipsis, TriangleAlert, X } from 'lucide-react';
-import { formatEnquiryEta } from './lib/parser';
-import { normalizeSpcPort } from './vendor/fcuno/lib/spcEnquiryText';
-import type { CommercialProduct } from '../shared/commercialEnquiries';
 import { fixtureSchedule } from './lib/fixtureSchedule';
 import { formatHolidayDate } from './lib/publicHolidays';
 import './mobile-enquiry.css';
@@ -43,26 +40,11 @@ export function EnquiryEtaField({ day, eta, editable, change, mobile, children }
   </>;
 }
 
-export function batchSummary(items: {port?: string; eta: string; createdAt: string}[]) {
-  const port = items[0]?.port;
-  const common = port && items.every(item => item.port === port) ? normalizeSpcPort(port) : '';
-  const ranges = items.map(fixtureSchedule);
-  if (ranges.some(range => !range)) return common;
-  const dates = ranges.flatMap(range => range ? [range.eta, range.etaEnd || range.eta] : []).sort();
-  const first = dates[0], last = dates[dates.length - 1];
-  const start = first.slice(0, 7) === last.slice(0, 7) ? Number(first.slice(-2)) : formatHolidayDate(first);
-  return [common, (first === last ? '' : start + ' - ') + formatHolidayDate(last)].filter(Boolean).join(' · ');
-}
-
-export function MobileSummary({ vessel, eta, port, products, status, unread, retry, failed }: {
-  vessel: string; eta?: string; port?: string; products?: CommercialProduct[];
-  status?: string; unread?: boolean; retry?: boolean; failed?: boolean;
+export function MobileSummary({ vessel, status, unread, retry, failed }: {
+  vessel: string; status?: string; unread?: boolean; retry?: boolean; failed?: boolean;
 }) {
-  const text = [port?.trim() && normalizeSpcPort(port), products?.map(p => p.grade + ' ' + p.quantityText + ' MT').join(' / ')].filter(Boolean).join(' · ');
   return <span className="phone-summary">
     <strong>{unread && <i className="live-dot" aria-label="Unread" />}{vessel}</strong>
-    <span>{eta && (formatEnquiryEta(eta) || eta)}</span>
-    {text && <span>{text}</span>}
     {status && <span className="center-queue-status">{failed && <TriangleAlert size={13} />}{status}</span>}
     {!retry && <ChevronRight size={16} />}
   </span>;
@@ -101,6 +83,6 @@ export function MobileHeader({ title, back, close, children }: {
 export function MobileRemarks({ expanded, children }: { expanded?: boolean; children: ReactNode }) {
   return <details className="phone-fold" open={expanded}>
     <summary>Remarks<ChevronDown size={17}/></summary>
-    {children}
+    <div className="field">{children}</div>
   </details>;
 }

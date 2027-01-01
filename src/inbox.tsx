@@ -1,3 +1,4 @@
+import { useMobileInterface } from './mobile';
 import {
   createContext,
   useCallback,
@@ -320,6 +321,7 @@ const emptySnapshot = (scope: string): Snapshot => ({ scope, items: [], unreadCo
 const InboxContext = createContext<InboxStore | null>(null);
 
 export function InboxProvider({ children }: { children: ReactNode }) {
+  const mobile = useMobileInterface();
   const { actor, state, notify } = useDemo();
   const { user: realUser, refresh: refreshSession } = useAccess();
   const invitationId = useRef(realUser?.remoteInvitation?.id);
@@ -489,7 +491,8 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     if (!current()) return;
     const item = snapshotRef.current.items.find(row => row.id === id && row.owner === owner);
     if (!item) return;
-    setSelection({ id, scope });
+    // The notification represents the batch, not its first receipt. Explicit row taps still select a vessel.
+    setSelection(mobile && notification && item.batchId ? null : { id, scope });
     if (testAvailable) updateTest(selectInboxMessage(snapshotRef.current.items, id, owner, actor).items);
     else if (!item.read) void mutate(notification && item.batchId ? 'read-batch' : 'read', id);
   }

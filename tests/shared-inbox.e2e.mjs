@@ -152,6 +152,7 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
     const context = await browser.newContext(options), device2 = await browser.newContext(options);
     await Promise.all([installStagingCookies(context, base), installStagingCookies(device2, base)]);
     const shared = { items: Array.from({ length: 53 }, (_, n) => record(53-n)), receipts: new Map() };
+    shared.items.splice(50, 0, ...Array.from({ length: 50 }, (_, n) => ({ ...record(200-n), dismissed: true })));
     const session = await fixture(context, shared), second = await fixture(device2, shared); session.getError = true;
     await context.addInitScript(({ theme, owner }) => { localStorage.setItem('ecosystem.theme.v1', theme); localStorage.setItem(`ecosystem.live.v1:${owner}:inbox`, JSON.stringify({ version: 2, items: [{ rawText: 'LEGACY PRIVATE MESSAGE' }] })); }, { theme, owner: otto.id });
     await device2.addInitScript(theme => localStorage.setItem('ecosystem.theme.v1', theme), theme);
@@ -198,9 +199,15 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
         await expect(banner).toHaveCSS(property, await accountCard.evaluate((node, key) => getComputedStyle(node).getPropertyValue(key), property));
       }
       await shot('new-enquiry-banner');
-      await activateDeveloperMode(page); await expect(control(page)).toBeEnabled(); await openInbox(page);
+      await activateDeveloperMode(page); await expect(control(page)).toBeEnabled();
+      // WebKit can stay anchored to the footer after switching modes.
+      await page.evaluate(() => scrollTo(0, 0)); await openInbox(page);
       await verifyPolling(page, session, inbox);
-      await inbox.getByRole('button', { name: 'Load more', exact: true }).click(); await expect(inbox.locator('.inbox-notification-row')).toHaveCount(53); await shot('notifications');
+      await expect(inbox.getByRole('button', { name: 'Load more', exact: true })).toHaveCount(0);
+      await inbox.locator('.inbox-notification-row').last().scrollIntoViewIfNeeded();
+      await expect(inbox.locator('.inbox-notification-row')).toHaveCount(53);
+      await expect(inbox.locator('.inbox-notification-row').last()).toContainText('FIXTURE 1');
+      await shot('notifications');
       await inbox.locator('.inbox-item').filter({ hasText: 'FIXTURE 53' }).click(); const enquiry = page.getByRole('dialog', { name: 'Enquiries', exact: true });
       await expect(enquiry.getByLabel('Raw enquiry',{exact:true})).toBeVisible();
       await expect(enquiry.getByRole('textbox', { name: 'Raw enquiry', exact: true })).toHaveValue(shared.items[0].rawText);
@@ -229,7 +236,30 @@ for (const [engine, browserType] of [['chromium', chromium], ['webkit', webkit]]
       await openInbox(page); await expect(panel(page).locator('.inbox-notification-row')).toHaveCount(0); await page.getByRole('button', { name: 'WhatsApp (demo)', exact: true }).click(); await page.getByRole('button', { name: 'Normal enquiry', exact: true }).click(); await openInbox(page); await expect(panel(page).locator('.inbox-notification-row')).toHaveCount(1); await focus(page); assert.equal(session.calls.length, callsInTest); await shot('test');
       await page.getByRole('button', { name: 'Notifications', exact: true }).click(); await control(page).click(); await expect(page.locator('.inbox-count')).toHaveCount(0);
       // Completion-based polling starts after the initial LIVE read, not the mode toggle.
-      await openInbox(page); await expect(panel(page).locator('.inbox-list')).toHaveAttribute('aria-busy', 'false');
+      const clearedHistory = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname === '/api/enquiries/inbox' && url.searchParams.get('cursor') === '100';
+      });
+      await openInbox(page); await clearedHistory;
+      await expect(inbox.locator('.inbox-list')).toHaveAttribute('aria-busy', 'false');
+      await expect(inbox.locator('.inbox-empty')).toBeVisible();
+      await expect(inbox.getByRole('button', { name: 'Clear all', exact: true })).toBeDisabled();
+      const emptyHeight = (await inbox.boundingBox()).height;
+      const reads = () => session.calls.filter(method => method === 'GET').length;
+      const beforeRefresh = reads();
+      let finishRead;
+      const holding = new Promise(resolve => { session.hold = () => new Promise(done => { finishRead = done; resolve(); }); });
+      await focus(page); await holding;
+      try {
+        await expect(inbox.locator('.inbox-list')).toHaveAttribute('aria-busy', 'true');
+        await expect(inbox).not.toContainText(/loading enquiries|load more/i);
+        await expect(inbox.locator('.inbox-empty')).toBeVisible();
+        assert.equal((await inbox.boundingBox()).height, emptyHeight);
+      } finally { finishRead(); }
+      await expect(inbox.locator('.inbox-list')).toHaveAttribute('aria-busy', 'false');
+      assert.equal((await inbox.boundingBox()).height, emptyHeight);
+      assert.equal(reads(), beforeRefresh + 1, 'Cleared history is not downloaded again on every refresh');
+      await shot('empty-notifications');
       await page.getByRole('button', { name: 'Notifications', exact: true }).click();
       shared.items.unshift(record(55)); await page.clock.fastForward(5000); await expect(page.locator('.inbox-count')).toHaveText('1'); await page.clock.resume();
       session.latency = sessionLatency;

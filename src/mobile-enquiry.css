@@ -4,12 +4,16 @@
   & .center-incoming-list h3, & .phone-header, & .phone-fold summary {
     display:flex; align-items:center; gap:7px; min-height:44px;
   }
-  & .center-incoming-list h3 { margin:8px 0; color:var(--ui-muted); font-size:var(--ui-text-label) }
-  & .center-queue-confirmed h3 { min-height:24px; margin-top:14px }
+  & .center-incoming-list h3 {
+    margin-top:8px; padding:3px 8px; border-radius:6px; font-size:var(--ui-text-label);
+    color:var(--ui-link); background:color-mix(in srgb,currentColor 11%,transparent)
+  }
+  & .center-queue-confirmed h3 { min-height:34px; margin-top:16px; color:var(--ui-success) }
+  & .center-queue-confirmed + .center-queue-confirmed h3 { color:var(--ui-muted) }
   & .center-incoming-list h3 .primary, & .phone-fold summary svg:last-child { margin-left:auto }
-  & .center-incoming-list .center-incoming-row {
-    display:flex; flex-wrap:wrap; align-items:center; margin:0 0 8px; padding:0; border:1px solid var(--line);
-    border-radius:8px; background:var(--ui-field); box-shadow:none;
+  & .center-incoming-row {
+    display:flex; flex-wrap:wrap; align-items:center; margin-bottom:8px;
+    border:1px solid var(--line); background:var(--ui-field);
     &[data-delivery=failed_before_send] { background:color-mix(in srgb,var(--ui-danger) 4%,var(--ui-field)) }
     & > .button { margin-right:8px; color:var(--ui-danger); border-color:var(--ui-danger-border) }
   }
@@ -25,7 +29,7 @@
   & .center-sidebar .center-incoming {margin:0}
   & .center-incoming-list .button {font-size:13px; padding-inline:10px}
   & .email-batch-group {border-left:3px solid var(--ui-link); padding-left:6px; margin-bottom:16px}
-  & .email-batch-group > .email-batch-bar {margin-bottom:8px; padding:3px 6px; border:1px solid var(--line); background:var(--ui-selection)}
+  & .email-batch-group > .email-batch-bar {padding:3px 6px; border:1px solid var(--line); background:var(--ui-selection)}
   & .email-batch-toggle {flex-basis:110px}
   & .center-incoming-row > .center-lifecycle {
     flex-basis:100%; padding:0; gap:0; border-top:1px solid var(--line);

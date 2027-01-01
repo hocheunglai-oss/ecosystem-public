@@ -139,6 +139,33 @@ test('shared LIVE inbox SQL on isolated native PostgreSQL17',async t=>{
    await query(`update eco_private.inbox_sources set provider='meta-whatsapp-cloud',account_id='123456789012345',destination_id='987654321098765',identity_namespace='meta-whatsapp-signed-v1' where id=${lit(sourceId)};
     update eco_private.inbox_sender_bindings set sender_identity=case when owner_id=${lit(owners[1])} then '85298472818' else '85290000002' end where source_id=${lit(sourceId)};`);
   };
+  await t.test('exact reply survives reordering, delays, owner changes and redelivery without a phantom enquiry',async()=>{
+   await waSeed();
+   const a=waPayload(), b=waPayload();
+   const ctrl=waPayload({replyTo:a.messageId,rawText:'',splitCount:3,receivedAt:'2026-10-21T02:00:00Z'});
+   const request=input=>svc('eco_request_whatsapp_split',input);
+   await assert.rejects(call(1,'eco_request_whatsapp_split',ctrl),/permission denied/);
+   await assert.rejects(request({...ctrl,splitCount:61}),/Invalid/);
+   await assert.rejects(request({...ctrl,destinationId:'wrong'}),/mismatch/);
+   const receipt=await request(ctrl);
+   assert.equal((await list(1)).items.length,0);
+   const {id}=await waIngest(a);await waIngest(b);
+   const original=async()=> (await list(1)).items.find(row=>row.id===id);
+   assert.equal((await original()).splitRequestId,receipt.id);
+   assert.equal((await original()).splitCount,3);
+   await mutate(1,{action:'read',id});
+   assert.equal((await request(ctrl)).duplicate,true);
+   assert.equal((await original()).read,true);
+   const change={...ctrl,messageId:'wamid.'+randomUUID(),splitCount:2,receivedAt:'2026-10-22T02:00:00Z'};
+   await request(change);
+   assert.equal((await original()).read,false);
+   assert.equal((await original()).splitCount,2);
+   assert.equal((await list(1)).items.length,2);
+   assert.equal((await request({...change,messageId:'wamid.'+randomUUID(),senderIdentity:'85290000002'})).status,'quarantined');
+   await query(`update eco_private.inbox_sender_bindings set owner_id=${lit(owners[2])} where source_id=${lit(sourceId)}`);
+   assert.equal((await request({...change,messageId:'wamid.'+randomUUID()})).status,'quarantined');
+   assert.equal((await list(2)).items.length,0);
+  });
   await t.test('Meta adapter RPC checks exact source, protocol and allowed input without browser authority',async()=>{
    await waSeed();const input=waPayload();
    for(const change of [{sourceId:emailSource},{provider:'meta-other'},{accountId:'other'},{destinationId:'other'},{identityNamespace:'other'}])await assert.rejects(waIngest({...input,...change}),/mismatch/);

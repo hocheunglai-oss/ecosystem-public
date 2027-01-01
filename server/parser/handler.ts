@@ -1,16 +1,17 @@
 import type { AuthConfig } from '../auth/config.ts';
 import type { AdministrationGateway } from '../admin/handler.ts';
 import { ApiError } from '../auth/validation.ts';
-import { vesselNames, fixInput, reportInput, reportQuery, reviewIdentity, reviewInput } from './validation.ts';
+import { vesselNames, fixInput, splitInput, reportInput, reportQuery, reviewIdentity, reviewInput } from './validation.ts';
 import { ParserProviderError, produceSuggestions, type ParserProvider } from './provider.ts';
 import { produceReview, type ParserReviewProvider } from './review-provider.ts';
 import { replayParserCase, isParserReplaySnapshot } from '../../shared/parserReplay.ts';
 import { generatedSystemInformation } from '../generated/system-information.ts';
 import { PARSER_VERSION } from '../../shared/parserService.ts';
 import type { ParserFixResult, ParserReportDetail, ParserReviewAnalysis } from '../../shared/parserService.ts';
-export interface ParserReceipt { id: string; state: 'pending' | 'complete' | 'failed'; runProvider?: boolean; result?: ParserFixResult }
+type AiResult = ParserFixResult | { breaks: number[]; requestId: string };
+export interface ParserReceipt { id: string; state: 'pending' | 'complete' | 'failed'; runProvider?: boolean; result?: AiResult }
 export interface ParserReviewReceipt { id: string; state: 'pending' | 'complete' | 'failed'; runProvider?: boolean; evidence?: ParserReportDetail; result?: ParserReviewAnalysis | ParserReportDetail }
-export interface ParserServices { reviewProvider?(): ParserReviewProvider; finishReview?(actorId: string, requestId: string, result: unknown, errorCode: string | null): Promise<ParserReviewReceipt>; stampReport?(actorId: string, reportId: string, fingerprint: string): Promise<void>; provider(): ParserProvider; finish(actorId: string, requestId: string, result: ParserFixResult | null, errorCode: string | null): Promise<ParserReceipt> }
+export interface ParserServices { reviewProvider?(): ParserReviewProvider; finishReview?(actorId: string, requestId: string, result: unknown, errorCode: string | null): Promise<ParserReviewReceipt>; stampReport?(actorId: string, reportId: string, fingerprint: string): Promise<void>; provider(): ParserProvider; finish(actorId: string, requestId: string, result: AiResult | null, errorCode: string | null): Promise<ParserReceipt> }
 export async function handleParser(request: Request, config: AuthConfig, gateway: AdministrationGateway, services: ParserServices): Promise<Response> {
   const respond = (body: unknown, status = 200) => { const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store, max-age=0', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); for (const cookie of gateway.cookies) headers.append('Set-Cookie', cookie); if (status === 429) headers.set('Retry-After', '60'); return new Response(JSON.stringify(body), { status, headers }); };
   try {
@@ -78,14 +79,20 @@ export async function handleParser(request: Request, config: AuthConfig, gateway
       return respond(await gateway.authenticatedRpc('eco_lookup_vessels', { p_names: vesselNames(body) }));
     }
     if (url.pathname !== '/api/parser/fix' || request.method !== 'POST') return respond({ message: 'Not found.' }, 404);
-    const input = fixInput(body);
+    const input = body && typeof body === 'object' && 'action' in body && body.action === 'split' ? splitInput(body) : fixInput(body);
     const receipt = await gateway.authenticatedRpc<ParserReceipt>('eco_begin_parser_ai', { p_input: input });
     if (!receipt.runProvider) {
       if (receipt.state === 'complete' && receipt.result) return respond(receipt.result);
       return respond({ message: receipt.state === 'pending' ? 'AI FIX is still pending. Retry the same request.' : 'AI FIX failed. Your enquiry is unchanged.', operationState: receipt.state }, receipt.state === 'pending' ? 409 : 503);
     }
-    let result: ParserFixResult;
-    try { result = await produceSuggestions(services.provider(), input); }
+    let result: AiResult;
+    try {
+      const provider = services.provider();
+      if ('action' in input.current) {
+        if (!provider.split) throw new ParserProviderError('unavailable');
+        result = { requestId: input.requestId, breaks: await provider.split(input.rawText) };
+      } else result = await produceSuggestions(provider, { ...input, current: input.current });
+    }
     catch (error) {
       const code = error instanceof ParserProviderError ? error.code.toUpperCase() : error instanceof ApiError ? 'CONFIGURATION_UNAVAILABLE' : 'PROVIDER_FAILED';
       try { await services.finish(actor.id, input.requestId, null, code); } catch { return respond({ message: 'AI FIX outcome is unconfirmed. Retry the same request.', operationState: 'pending' }, 503); }

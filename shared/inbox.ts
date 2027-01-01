@@ -2,7 +2,9 @@
 export interface IncomingEnquiry {
   id: string;
   providerMessageId: string;
-  channel: 'whatsapp' | 'email';
+  channel: 'whatsapp' | 'email' | 'manual';
+  splitRequestId?: string;
+  splitCount?: number;
   sender: string;
   owner: string;
   rawText: string;

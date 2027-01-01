@@ -89,6 +89,7 @@ export function receiveInboxMessage(
   message: IncomingMessage,
   contacts = demoContacts,
 ) {
+  if (message.channel === 'manual') return { items, received: null, reason: 'unmatched' as const };
   const route = routeInboxSender(message.channel, message.sender, contacts);
   if (!route.owner) return { items, received: null, reason: route.reason };
   if (

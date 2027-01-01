@@ -14,12 +14,13 @@ import "./demo-scenarios.css";
 import './inbox-notifications.css';
 
 function preview(item: IncomingEnquiry) {
+  if (item.splitRequestId) return 'MULTIPLE' + (item.splitCount ? ' · ' + item.splitCount : '');
   if (item.batchId && item.batchSize) return item.batchSize + ' ENQUIRIES';
   return enquiryVesselName(item.rawText)
     || item.subject?.trim() || item.rawText.split(/\r?\n/).find(line => line.trim())?.trim() || "Enquiry";
 }
 const source = (item: IncomingEnquiry, test: boolean) =>
-  `${item.channel === 'whatsapp' ? 'WhatsApp' : 'Email'}${test ? ' (demo)' : ''}`;
+  `${item.channel === 'whatsapp' ? 'WhatsApp' : item.channel === 'manual' ? 'Manual' : 'Email'}${test ? ' (demo)' : ''}`;
 
 function BannerRow({ open, dismiss, label, children, warning }: {
   open: () => void; dismiss: () => void; label: string; children: React.ReactNode; warning?: boolean;

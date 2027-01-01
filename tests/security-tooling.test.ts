@@ -34,6 +34,12 @@ test('build check blocks leaked files, source maps, symlinks and excessive paylo
     const lazy = await inspectBuild(root, limits);
     assert.equal(lazy.metrics.startupJavaScriptGzipBytes, startup);
     assert.ok(lazy.metrics.coreJavaScriptGzipBytes > startup);
+    const multiple = join(root, 'assets', 'MultipleDialog-abc.js');
+    await writeFile(multiple, 'export const multiple=true;');
+    const splitReport = await inspectBuild(root, {...limits,maxOptionalMultipleGzipBytes:1});
+    assert.ok(splitReport.findings.some(f => f.rule === 'budget:optionalMultipleGzipBytes'));
+    assert.equal(splitReport.metrics.coreJavaScriptGzipBytes, lazy.metrics.coreJavaScriptGzipBytes);
+    await rm(multiple);
     const remote = join(root, 'assets', 'Remote-abc.js'), css = join(root, 'assets', 'Remote-def.css');
     await writeFile(remote, 'export const remote=true;');
     await writeFile(css, '.remote{display:flex}');

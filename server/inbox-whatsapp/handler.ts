@@ -11,6 +11,7 @@ export interface WhatsAppInput {
   sourceId: string; provider: typeof WHATSAPP_PROVIDER; accountId: string; destinationId: string;
   messageId: string; senderIdentity: string; identityNamespace: typeof WHATSAPP_IDENTITY_NAMESPACE;
   rawText: string; receivedAt: string;
+  replyTo?: string; splitCount?: number;
   quarantineReason?: 'unsupported_attachment' | 'unsupported_body' | 'oversized' | 'malformed_message';
 }
 export interface WhatsAppReceipt { id: string; status: 'accepted' | 'quarantined'; duplicate: boolean; reason?: string }
@@ -61,8 +62,9 @@ export function isWhatsAppControl(text: string): boolean {
   return /^ok$/i.test(value) || /^(?:MOBILE_)?RECEIVE_/i.test(value) || /^[0-9]{4,8}$/.test(value) ||
     /^(?:otp|verification|security|authentication|login)(?:\s+code)?\s*[:=-]?\s*[0-9]{4,8}$/i.test(value);
 }
+const messageId = /^wamid\.[A-Za-z0-9+/_=-]{1,1018}$/;
 function messageInput(message: Record<string, unknown>, contacts: unknown[] | undefined, config: WhatsAppConfig, now: number): WhatsAppInput | null {
-  if (typeof message.id !== 'string' || !/^wamid\.[A-Za-z0-9+/_=-]{1,1018}$/.test(message.id) ||
+  if (typeof message.id !== 'string' || !messageId.test(message.id) ||
       typeof message.timestamp !== 'string' || !/^[1-9][0-9]{0,11}$/.test(message.timestamp)) invalid();
   const milliseconds = Number(message.timestamp) * 1000;
   if (!Number.isSafeInteger(milliseconds) || milliseconds > now + 5 * 60_000 || milliseconds < Date.UTC(2000, 0, 1)) invalid();
@@ -82,6 +84,16 @@ function messageInput(message: Record<string, unknown>, contacts: unknown[] | un
   else if (message.type !== 'text') input.quarantineReason = 'unsupported_body';
   else if (typeof text !== 'string' || !text.trim() || /[\p{Cc}\uD800-\uDFFF]/u.test(text.replace(/[\r\n\t]/g, ''))) input.quarantineReason = 'malformed_message';
   else if (Buffer.byteLength(text, 'utf8') > 20_000) input.quarantineReason = 'oversized';
+  else if (/^(?:\d{1,3}|multi(?:ple)?)$/i.test(text.trim())) {
+    // A count is never an enquiry or a hint about the most recent message.
+    const context = record(message.context);
+    const count = /^multi/i.test(text.trim()) ? 0 : Number(text);
+    if (!context || typeof context.id !== 'string' || !messageId.test(context.id) || context.id === message.id ||
+        context.forwarded || context.frequently_forwarded || context.from !== undefined && context.from !== sender ||
+        count !== 0 && (count < 2 || count > 60) || /^0/.test(text.trim())) return null;
+    input.replyTo = context.id;
+    input.splitCount = count;
+  }
   else input.rawText = text;
   return input;
 }

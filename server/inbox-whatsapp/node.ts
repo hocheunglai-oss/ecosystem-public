@@ -7,7 +7,7 @@ export function whatsappStore(config: WhatsAppConfig, fetcher: typeof fetch = fe
   const client = createClient(config.supabaseUrl, config.supabaseKey, {auth: {persistSession: false, autoRefreshToken: false, detectSessionInUrl: false},
     global: {fetch: (url, init) => fetcher(url, {...init, redirect: 'error', signal: AbortSignal.any([...(init?.signal ? [init.signal] : []), AbortSignal.timeout(8000)])})}});
   return {async ingest(input, signal) {
-    const {data, error} = await client.rpc('eco_ingest_whatsapp_enquiry', {p_input: input}).abortSignal(signal);
+    const {data, error} = await client.rpc(input.replyTo ? 'eco_request_whatsapp_split' : 'eco_ingest_whatsapp_enquiry', {p_input: input}).abortSignal(signal);
     // Do not expose SQL/provider diagnostics or message content in responses/logs.
     if (error) throw new WhatsAppError('unavailable', 503);
     return data as WhatsAppReceipt;

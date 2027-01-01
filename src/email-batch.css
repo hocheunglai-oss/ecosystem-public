@@ -1,4 +1,7 @@
 .email-batch-group { margin-bottom: 6px; }
+.multiple-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; padding: 0 2px 10px; }
+.multiple-text button { color: var(--ui-ink); background: var(--ui-selection); font: inherit; padding: 6px 3px; border: 0; cursor: pointer; max-width: 100%; }
+.multiple-text button:hover { text-decoration: underline; }
 .email-batch-bar, .email-batch-summary, .email-batch-imo, .email-batch-status, .email-batch-foot, .email-batch-toggle {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
 }

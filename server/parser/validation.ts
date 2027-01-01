@@ -29,6 +29,12 @@ export function fixInput(value: unknown): ParserFixInput & { sourceHash: string 
   const result = { ...common(input), current: input.current };
   return { ...result, sourceHash: createHash('sha256').update(result.rawText, 'utf8').digest('hex') };
 }
+export function splitInput(value: unknown) {
+  const input = object(value, [...commonKeys, 'action']);
+  if (input.action !== 'split' || input.dataMode !== 'live') return fail();
+  const result = common(input);
+  return { ...result, current: { action: 'split' }, sourceHash: createHash('sha256').update(result.rawText, 'utf8').digest('hex') };
+}
 export function reportInput(value: unknown): ParserReportInput {
   const input = object(value, [...commonKeys, 'parsed', 'corrected', 'notes', 'aiRequestId', 'capture']);
   if (!isParserFields(input.parsed) || !isParserFields(input.corrected)) return fail();

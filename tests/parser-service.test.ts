@@ -36,6 +36,22 @@ test('CSRF, JSON, methods, version, input size and unknown fields fail before re
   for (const body of [null, [], {...input,actorId:user.id}, {...input,rawText:'界'.repeat(7000)}, {...input,parserVersion:'old'}, {...input,current:{...input.current,price:123}}]) { const f = fixture(); assert.ok([400,409].includes((await handleParser(request('fix', body),config,f.gateway,f.services)).status)); assert.equal(f.providerCalls(),0); }
   const f=fixture(); assert.equal((await handleParser(new Request(config.origin+'/api/parser/fix',{method:'DELETE'}),config,f.gateway,f.services)).status,405);
 });
+test('explicit splits share AI limits, persist offsets only and reject malformed actions',async()=>{
+  const {current,...base}=input;
+  const action={...base,action:'split'};
+  const f=fixture();
+  f.services.provider=()=>createParserProvider({OPENAI_API_KEY:'fixture',OPENAI_PARSER_MODEL:'fixture-model'},async(_,init)=>{
+    const body=JSON.parse(String(init?.body));
+    assert.equal(body.store,false);
+    assert.equal(body.tools,undefined);
+    return new Response(JSON.stringify({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'{"starts":[3]}'}]}]}));
+  });
+  const res=await handleParser(request('fix',action),config,f.gateway,f.services);
+  assert.deepEqual(await res.json(),{requestId:input.requestId,breaks:[input.rawText.indexOf('VLSFO')]});
+  assert.equal(f.calls[0].name,'eco_begin_parser_ai');
+  assert.equal(f.finishes.length,1);
+  for(const extra of [{current},{dataMode:'test'},{starts:[2]}]) assert.equal((await handleParser(request('fix',{...action,...extra}),config,f.gateway,f.services)).status,400);
+});
 test('missing dedicated key or selected model fails closed without provider request', async () => {
   for (const environment of [{}, {OPENAI_API_KEY:'fixture'}, {OPENAI_PARSER_MODEL:'fixture-model'}]) assert.throws(()=>createParserProvider(environment), /not configured/);
   const f=fixture();f.services.provider=()=>createParserProvider({});assert.equal((await handleParser(request(),config,f.gateway,f.services)).status,503);assert.equal(f.calls.length,1);assert.equal((f.finishes[0] as any).errorCode,'CONFIGURATION_UNAVAILABLE');

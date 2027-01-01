@@ -102,7 +102,8 @@ export const commercialEnquiryApi = {
         || !Number.isFinite(Date.parse(row.receivedAt))) throw unavailable();
       const item = row.record === null ? null : commercialDetail(row.record, owner);
       if (item && (item.batchId !== batch || item.source.inboxId !== row.inboxId || item.status !== 'draft' || item.outcome)) throw unavailable();
-      return { inboxId: row.inboxId, rawText: row.rawText, receivedAt: row.receivedAt, record: item };
+      return { inboxId: row.inboxId, rawText: row.rawText, receivedAt: row.receivedAt, record: item,
+        ...(row.multiple === true ? { multiple: true } : {}) };
     });
   },
   sentBatch: async (owner: string, sentBatch: string, signal: AbortSignal): Promise<SentBatchRow[]> => {

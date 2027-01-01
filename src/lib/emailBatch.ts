@@ -8,6 +8,7 @@ import { captureParserSnapshot, reviewSavedEnquiryEta } from './parserCapture';
 import { compareEnquiryPreview, formatEnquiry, parseEnquiry, reviewEnquiryEta, type ParserPort } from './parser';
 import { parserApi } from './parserApi';
 import { reportingDate } from './reportingDate';
+import { parseSplitOrder } from './parseSplitOrder';
 
 export type BatchDraft = Omit<CommercialEnquiryMutation, 'action' | 'dataMode'> & {
   referenceDay: string;
@@ -28,7 +29,7 @@ export function batchDraft(row: EmailBatchRow, ports: (ParserPort & { country: s
   const saved = row.record;
   const workingText = saved?.workingText ?? row.rawText;
   const day = reportingDate.format(new Date(saved?.createdAt ?? row.receivedAt));
-  const parsed = parseEnquiry(workingText, [], ports, day);
+  const parsed = (row.multiple ? parseSplitOrder : parseEnquiry)(workingText, [], ports, day);
   const port = ports.find(p => p.id === (saved ? saved.reviewed.portId : parsed.portId));
   const reviewed = saved ? { ...saved.reviewed } : {
     vessel: parsed.vessel, imo: parsed.imo, eta: parsed.eta, products: parsed.products, portId: (port && supplierPortForLocation(port)?.id) || null,

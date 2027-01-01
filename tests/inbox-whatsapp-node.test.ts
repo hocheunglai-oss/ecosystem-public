@@ -50,6 +50,13 @@ test('database gateway calls only the narrow RPC, with deadline signal and no pr
  let calls=0;const controller=new AbortController();let signal:AbortSignal|undefined;
  const store=whatsappStore(config,async(url,init)=>{calls++;assert.equal(String(url),'https://database.example.test/rest/v1/rpc/eco_ingest_whatsapp_enquiry');assert.deepEqual(JSON.parse(String(init?.body)),{p_input:input});assert.equal(init?.redirect,'error');signal=init?.signal??undefined;return new Response(JSON.stringify({id:'22222222-2222-4222-8222-222222222222',status:'accepted',duplicate:false}),{headers:{'content-type':'application/json'}});});
  assert.equal((await store.ingest(input,controller.signal)).status,'accepted');assert.equal(calls,1);assert.ok(signal);controller.abort();assert.equal(signal.aborted,true);
+ const reply={...input,replyTo:'wamid.first',splitCount:2,rawText:''};
+ const linked=whatsappStore(config,async(url,init)=>{
+  assert.equal(String(url),config.supabaseUrl+'/rest/v1/rpc/eco_request_whatsapp_split');
+  assert.deepEqual(JSON.parse(String(init?.body)),{p_input:reply});
+  return new Response(JSON.stringify({id:config.sourceId,status:'accepted',duplicate:false}));
+ });
+ assert.equal((await linked.ingest(reply,new AbortController().signal)).status,'accepted');
  const unavailable=whatsappStore(config,async()=>new Response(JSON.stringify({code:'42501',message:'PRIVATE SQL diagnostic'}),{status:403,headers:{'content-type':'application/json'}}));
  await assert.rejects(unavailable.ingest(input,new AbortController().signal),error=>error instanceof Error&&error.message==='unavailable');
 });

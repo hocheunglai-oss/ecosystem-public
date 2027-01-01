@@ -8,11 +8,8 @@
   & .center-queue-confirmed h3 { min-height:24px; margin-top:14px }
   & .center-incoming-list h3 .primary, & .phone-fold summary svg:last-child { margin-left:auto }
   & .center-incoming-list .center-incoming-row {
-    display:flex; flex-wrap:wrap; align-items:center; margin:0; padding:0; border:1px solid var(--line);
-    border-radius:0; background:var(--ui-field); box-shadow:none;
-    & + .center-incoming-row { border-top:0 }
-    &:first-of-type, .email-batch-group + & { border-top-left-radius:8px; border-top-right-radius:8px }
-    &:last-of-type, &:has(+ .email-batch-group) { border-bottom-left-radius:8px; border-bottom-right-radius:8px }
+    display:flex; flex-wrap:wrap; align-items:center; margin:0 0 8px; padding:0; border:1px solid var(--line);
+    border-radius:8px; background:var(--ui-field); box-shadow:none;
     &[data-delivery=failed_before_send] { background:color-mix(in srgb,var(--ui-danger) 4%,var(--ui-field)) }
     & > .button { margin-right:8px; color:var(--ui-danger); border-color:var(--ui-danger-border) }
   }
@@ -27,7 +24,7 @@
   & .center-queue-divider {display:none}
   & .center-sidebar .center-incoming {margin:0}
   & .center-incoming-list .button {font-size:13px; padding-inline:10px}
-  & .email-batch-bar {margin-block:6px; padding:3px 6px; border:1px solid var(--line); background:var(--ui-field)}
+  & .email-batch-group > .email-batch-bar {margin-block:8px; padding:3px 6px; border:1px solid var(--line); background:var(--ui-field)}
   & .center-incoming-row > .center-lifecycle {
     flex-basis:100%; padding:0; gap:0; border-top:1px solid var(--line);
     & > button {
@@ -76,6 +73,9 @@
     & .enquiry-imo-row .button {position:absolute;right:0;bottom:0;width:40px;padding:0;border:none;background:transparent;color:var(--ui-link)}
     & .enquiry-fields input {min-width:0;height:44px;padding-left:8px}
     & .enquiry-fields .field {min-width:0}
+    & .enquiry-fuels {gap:6px; padding-bottom:16px; border-bottom:1px solid var(--line)}
+    & .quantity-field input {padding-inline:4px}
+    & .enquiry-fields .enquiry-terms {padding-top:5px; gap:7px}
     & .enquiry-reminders {min-height:0; background:none; border:0; padding:0}
     & .enquiry-reminders:has(.enquiry-review) h3 {color:var(--ui-danger)}
     & .enquiry-vessel-history > div {display:flex; flex-wrap:wrap; gap:4px 8px}

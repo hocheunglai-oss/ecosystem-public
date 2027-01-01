@@ -165,12 +165,14 @@ export function Progress({ value, label }: { value: number; label: string }) {
 export function Modal({
   title,
   kicker,
+  headerActions,
   children,
   onClose,
   wide = false,
 }: {
   title: string;
   kicker?: string;
+  headerActions?: ReactNode;
   children: ReactNode;
   onClose?: () => void;
   wide?: boolean;
@@ -230,6 +232,7 @@ export function Modal({
           <h2 id={id}>{title}</h2>
         </div>
         <div className="modal-window-tools">
+          {headerActions}
           {!mobile && <button type="button" className="icon-button" aria-label={expanded ? "Shrink window" : "Expand window"}
             title={expanded ? "Shrink window" : "Expand window"} onClick={() => setExpanded(value => !value)}>
             {expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}

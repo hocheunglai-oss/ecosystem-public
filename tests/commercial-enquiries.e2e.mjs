@@ -170,16 +170,22 @@ async function checkMobileCopy(dialog) {
   }
 }
 async function checkEnquiryTabs(dialog) {
-  await backToList(dialog);
+  const mobile = dialog.page().viewportSize().width <= 760;
   const tabs = dialog.getByRole('tablist', { name: 'Enquiries', exact: true });
+  const ports = tabs.getByRole('tab', { name: 'Ports & Suppliers', exact: true });
+  if (mobile) {
+    await expect(dialog.locator('.enquiry-fuels')).toHaveCSS('border-bottom-style', 'solid');
+    await (await menuFor(dialog)).getByRole('button', { name: 'Ports & Suppliers', exact: true }).click();
+  }
   const positions = () => tabs.getByRole('tab').evaluateAll(buttons =>
     buttons.map(button => [button.offsetLeft, button.offsetTop, button.offsetWidth, button.offsetHeight]));
   const expected = await positions();
   for (const name of ['Ports & Suppliers', 'Buyers and Credit', 'Enquiries']) {
-    await tabs.getByRole('tab', { name, exact: true }).click();
+    if (!mobile || name !== 'Ports & Suppliers') await tabs.getByRole('tab', { name, exact: true }).click();
+    if (mobile && name === 'Enquiries') await backToList(dialog);
     const panel = dialog.getByRole('tabpanel', { name, exact: true });
     await expect(panel).toBeVisible();
-    if (dialog.page().viewportSize().width <= 760) {
+    if (mobile) {
       await expect(dialog.getByRole('button', {name: /^(Shrink|Expand) window$/})).toHaveCount(0);
       await expect(dialog.locator('.center-sidebar')).toBeVisible({visible: name === 'Enquiries'});
       if (name === 'Enquiries') {
@@ -218,6 +224,12 @@ async function checkEnquiryTabs(dialog) {
       }
     }
     assert.deepEqual(await positions(), expected, `The enquiry tabs moved on ${name}`);
+  }
+  if (mobile) {
+    await expect(dialog.locator('.center-incoming-row.is-selected')).toHaveCount(0);
+    await ports.click();
+    await expect(dialog.locator('#center-panel-Intelligence')).toHaveText('Select a port in Enquiries.');
+    await tabs.getByRole('tab', { name: 'Enquiries', exact: true }).click();
   }
 }
 async function exercisePagedReports(page, shot) {
@@ -525,13 +537,23 @@ async function exerciseBatch(page, shot, dual) {
   await expect(group.locator('.center-incoming-row')).toHaveCount(3);
   if (viewport.width <= 760) await expect(group.locator('.phone-summary')).toHaveText(['SAMPLE RIVER','SAMPLE LAKE','SAMPLE RIVER']);
   await group.getByText('BULK REVIEW').click();
-  const modal=page.getByRole('dialog',{name:'REVIEW EMAIL BATCH',exact:true});
+  const modal=page.getByRole('dialog',{name:/^(BULK REVIEW|REVIEW EMAIL BATCH)$/});
+  await expect(modal).toHaveAccessibleName(viewport.width<=760?'BULK REVIEW':'REVIEW EMAIL BATCH');
   const inputs=modal.locator('.email-batch-imo input');
   await expect(inputs).toHaveCount(3);
   await expect(modal.locator('details')).toHaveCount(0);
   const send=modal.locator('.email-batch-foot .button.primary');
   await expect(send).toHaveText('SEND TO SPC (3)');
-  await expect(modal.getByText('COMPLETE EVERY ENQUIRY FOR BULK SENDING.')).toBeVisible();
+  if (viewport.width<=760) {
+    await page.setViewportSize({width:viewport.width,height:568});
+    await expect(modal.getByText('0 / 3 READY')).toBeInViewport({ratio:1});
+    await expect(modal.getByText('BULK IMO LOOKUP')).toBeInViewport({ratio:1});
+    await expect(modal.locator('.email-batch-line').nth(1)).toBeInViewport({ratio:1});
+    await expect(send).toBeInViewport({ratio:1});
+    assert.ok((await modal.locator('.email-batch-rows').boundingBox()).height>=300);
+    await shot('batch-compact');
+    await page.setViewportSize(viewport);
+  } else await expect(modal.getByText('COMPLETE EVERY ENQUIRY FOR BULK SENDING.')).toBeVisible();
   await expect(send).toBeDisabled();
   await modal.getByText('BULK IMO LOOKUP').click();
   const confirm=modal.getByRole('button',{name:'CONFIRM 9310226'});
@@ -803,7 +825,7 @@ async function exerciseMultiple(context,theme,engine) {
     await modal.getByRole('button',{name:/close/i}).click();
     await work.getByRole('button',{name:/^MULTIPLE/}).click();
     await modal.getByText('CONFIRM SPLIT').click();
-    const batch=page.getByRole('dialog',{name:'REVIEW MULTIPLE ENQUIRIES',exact:true});
+    const batch=page.getByRole('dialog',{name:width<=760?'BULK REVIEW':'REVIEW MULTIPLE ENQUIRIES',exact:true});
     await expect(batch).toBeVisible();
     await expect(batch.getByLabel('Vessel 1',{exact:true})).toHaveValue('SAMPLE SUN');
     await expect(batch.getByLabel('Vessel 2',{exact:true})).toHaveValue('SAMPLE SEA');
@@ -1113,6 +1135,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await shot('owner-queue');
       assert.equal(await dialog.locator('.center-incoming-list').evaluate(el=>getComputedStyle(el).overflowY), 'visible');
       const ownCard = dialog.locator(`[data-commercial-id="${id}"]`);
+      if (width < 760) await expect(ownCard).toHaveCSS('margin-bottom','8px');
       state.records.get(id).queue.delivery = 'manual_review';
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
       await expect(ownCard).toContainText('Delivery unconfirmed');

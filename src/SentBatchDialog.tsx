@@ -4,6 +4,7 @@ import { deliveryLabel, type SentBatchRow, type SentBatchWrite } from '../shared
 import { useFixtureData, useFixtureWrite } from './FixtureDialogs';
 import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
 import { Modal } from './ui';
+import { useMobileInterface } from './mobile';
 
 const canCancel = (row: SentBatchRow) => ['sent', 'failed_before_send', 'manual_review'].includes(row.queue?.delivery ?? '');
 const pending = (row: SentBatchRow) => ['queued', 'claimed', 'sending'].includes(row.queue?.delivery ?? '');
@@ -14,6 +15,7 @@ export default function SentBatchDialog({ owner, batchId, initialAction, onClose
   const { data: rows = [], error: readError, retry: reload } = useFixtureData(useCallback(
     signal => commercialEnquiryApi.sentBatch(owner, batchId, signal), [owner, batchId]));
   const { busy, save, error: writeError, clearError } = useFixtureWrite();
+  const mobile = useMobileInterface();
   const error = readError || writeError;
   const [action, setAction] = useState(initialAction);
   const [excluded, setExcluded] = useState<string[]>([]);
@@ -44,7 +46,7 @@ export default function SentBatchDialog({ owner, batchId, initialAction, onClose
         ...(resending && queue?.delivery === 'manual_review' && { unconfirmed: true as const }) })) };
     return save(input, write => commercialEnquiryApi.writeBatch(write), () => onComplete(input));
   }
-  return <Modal title={!action ? 'SENT ENQUIRIES' : resending ? 'BULK RESEND' : 'BULK CANCEL'}
+  return <Modal wide={mobile} title={!action ? 'SENT ENQUIRIES' : resending ? 'BULK RESEND' : 'BULK CANCEL'}
     onClose={() => { if (!busy) onClose(); }}>
     <div className="email-batch sent-batch">
       {!rows.length && !error && <p role="status">Loading enquiries...</p>}

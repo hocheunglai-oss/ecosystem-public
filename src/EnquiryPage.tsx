@@ -26,7 +26,7 @@ import type { SpcGroups, EmailBatchWrite, SentBatchWrite } from '../shared/comme
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
 import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, Plus } from "lucide-react";
+import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, MapPin, Plus } from "lucide-react";
 import { useDemo } from "./store";
 import { useInbox, type IncomingEnquiry } from "./inbox";
 import { parseSplitOrder } from './lib/parseSplitOrder';
@@ -524,7 +524,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       </div>;
     if (actionsOnly) return actions;
     const failed = unconfirmed || item.queue?.delivery === 'failed_before_send';
-    return <article key={item.id} className={'center-incoming-row' + (item.id === selectedId ? ' is-selected' : '')}
+    return <article key={item.id} className={'center-incoming-row' + (!mobile && item.id === selectedId ? ' is-selected' : '')}
       data-commercial-id={item.id} data-delivery={item.queue?.delivery}>
       <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{mobile ?
         <MobileSummary vessel={name} failed={failed} retry={canRetry}
@@ -609,7 +609,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     return (
       <article
         key={enquiry.id}
-        className={`center-incoming-row${enquiry.id === selectedId ? " is-selected" : ""}`}
+        className={`center-incoming-row${!mobile && enquiry.id === selectedId ? " is-selected" : ""}`}
         data-enquiry-id={enquiry.id}
       >
         <button
@@ -628,7 +628,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   }
   function newRow(row: { kind: 'new' | 'incoming'; id: string }, vessel: string, context?: string, stamp?: string, unread?: boolean) {
     const draftKey = row.kind === 'new' ? `new:${row.id}` : undefined;
-    return <article key={row.id} className={'center-incoming-row' + (selection.id === row.id ? ' is-selected' : '')}
+    return <article key={row.id} className={'center-incoming-row' + (!mobile && selection.id === row.id ? ' is-selected' : '')}
       data-draft-id={draftKey} data-incoming-id={draftKey ? undefined : row.id}>
       <button className="center-incoming-open" aria-label={'Open ' + vessel} onClick={() => void navigate(row)}>
         {mobile ? <MobileSummary vessel={vessel} unread={unread} /> : <QueueSummary queueDate={queueDate} vessel={vessel} context={buyerCreditAvailable ? context : undefined} stamp={stamp} unread={unread} />}
@@ -693,11 +693,20 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   const localDrafts = unreadOnly ? [] : [...drafts.current.entries()].filter(([id, d]) => id.startsWith('new:') && d.raw.trim() && !d.savedId);
   const testDrafts = active.filter(item => item.status === 'draft');
   const selectedRow = commercial.rows.find(item => item.id === selectedId);
-  const header = (draftActions?: React.ReactNode) => reviewing && <MobileHeader title={currentDraft?.fields.vessel || selectedRow?.vessel || incomingVessels.get(selection.id) || ''}
-          back={back} close={onClose} key={key}>
-          {selectedRow && selectedRow.status !== 'draft' && draftActions !== false ? sharedRow(selectedRow, true)
-            : saved && saved.status !== 'draft' ? queueRecord(saved, true) : draftActions}
-        </MobileHeader>;
+  function header(draftActions?: React.ReactNode, hasPort = false) {
+    if (!reviewing) return null;
+    const actions = selectedRow && selectedRow.status !== 'draft' && draftActions !== false ? sharedRow(selectedRow, true)
+      : saved && saved.status !== 'draft' ? queueRecord(saved, true) : draftActions;
+    return <MobileHeader title={currentDraft?.fields.vessel || selectedRow?.vessel || incomingVessels.get(selection.id) || ''}
+      back={back} close={onClose} key={key}>
+      {hasPort ? <>
+        <div className="center-draft-actions">
+          <button type="button" onClick={() => setTab('Intelligence')}><MapPin size={17}/>{tabLabels.Intelligence}</button>
+        </div>
+        {actions}
+      </> : actions}
+    </MobileHeader>;
+  }
   const sidebar = (
       <aside className="center-sidebar" hidden={tab === "Intelligence" || (mobile && (reviewing || tab !== "Enquiry"))}
         {...mobile && { role: 'tabpanel', 'aria-labelledby': 'center-tab-Enquiry', id: 'center-panel-list' }}>
@@ -822,7 +831,7 @@ function Composer({
   onSaved,
   onReload,
 }: {
-  header: (actions?: React.ReactNode) => React.ReactNode;
+  header: (actions?: React.ReactNode, hasPort?: boolean) => React.ReactNode;
   mobile: boolean; showEditor: boolean;
   spcGroups?: SpcGroups;
   liveRows: CommercialEnquirySummary[];
@@ -1399,7 +1408,7 @@ function Composer({
             save={async () => await saveDraft(!currentDraft.current.savedId) ? currentDraft.current.shared : undefined}
             close={() => setMultiple(request)} complete={id => { setMultiple(request); onSplit(id); }} />
         </Suspense>}
-        {header(operation ? false : acceptsDraft ? draftActions : undefined)}
+        {header(operation ? false : acceptsDraft ? draftActions : undefined, !!port && !pending)}
         <div className="center-editor-grid">
           <div className="center-parser-column">
             {!mobile && <div className="center-parser-actions">
@@ -1621,7 +1630,7 @@ function Composer({
               </div>
               <div className="enquiry-fuels">
                 {fuelKeys.map((grade) => (
-                  <Field key={grade} label={grade.toUpperCase()}>
+                  <Field key={grade} label={grade.toUpperCase() + (mobile ? ' (MT)' : '')}>
                     <div className="quantity-field">
                       <input
                         aria-label={grade.toUpperCase()}
@@ -1629,7 +1638,7 @@ function Composer({
                         placeholder="—"
                         onChange={(event) => update(grade, event.target.value)}
                       />
-                      <span aria-hidden="true">MT</span>
+                      {!mobile && <span aria-hidden="true">MT</span>}
                     </div>
                   </Field>
                 ))}
@@ -1649,7 +1658,7 @@ function Composer({
         hidden={tab !== "Intelligence"}
         className="center-intelligence-panel"
       >
-        {port ? (
+        {showEditor && port ? (
           <KnowledgePanel key={port.id} target={{ kind: "port", id: port.id }} open={open}
             onOpenSupplier={(portId, supplierId) => onOpen("suppliers", { portId, supplierId })} fixedLayout />
         ) : <p>Select a port in Enquiries.</p>}

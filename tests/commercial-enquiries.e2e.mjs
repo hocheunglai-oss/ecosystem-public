@@ -703,6 +703,18 @@ async function exerciseBatch(page, shot, dual) {
   await review.getByRole('button',{name:'CONFIRM CANCEL (1)'}).click();
   await expect(review).toHaveCount(0);
   await expect(list.locator('[data-commercial-id="'+sent.items[1].id+'"]')).toHaveCount(0);
+  if (viewport.width <= 760) {
+    // Revisit a linked notification with enough unrelated enquiries to push the sent group off screen.
+    const linked=rows.map((row,i)=>({...row,read:true,dismissed:false,enquiryId:sent.items[i].id}));
+    const others=Array.from({length:20},(_,i)=>({...receipt,read:true,providerMessageId:'other-'+i,
+      id:'80000000-0000-4000-8000-'+String(i).padStart(12,'0')}));
+    await page.route('**/api/enquiries/inbox*',r=>r.fulfill({json:{items:[...linked,...others],unreadCount:0,nextCursor:null}}));
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.getByRole('button',{name:'Notifications',exact:true}).click();
+    await notifications.filter({hasText:'3 ENQUIRIES'}).locator('.inbox-item').click();
+    await expect(list.locator('.email-batch-toggle')).toHaveAttribute('aria-expanded','false');
+    await expect(bulk).toBeInViewport({ratio:1});
+  }
   await page.unrouteAll({behavior:'wait'});
 }
 async function assertCardText(card, vessel){

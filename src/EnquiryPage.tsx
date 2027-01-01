@@ -228,7 +228,9 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const container = useRef<HTMLDivElement>(null);
   const listScroll = useRef(0);
-  const batchTarget = useRef<HTMLDivElement>(null);
+  const newBatchTarget = useRef<HTMLDivElement>(null);
+  const sentBatchTarget = useRef<HTMLDivElement>(null);
+  const pendingBatchScroll = useRef(false);
   const [tab, setTab] = useState<Tab>("Enquiry");
   const reviewing = mobile && tab === 'Enquiry' && review;
   useLayoutEffect(() => {
@@ -299,15 +301,22 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   useEffect(() => {
     // Each notification is a new navigation, including when a previous review is still mounted.
     const id = context?.emailBatchId;
+    pendingBatchScroll.current = Boolean(mobile && id);
     if (!mobile || !id) return;
     setTab('Enquiry');
     setReview(false);
     setBatchOpen(current => ({ ...current, [id]: false, ['sent:' + id]: false }));
     setCollapsed(current => ({ ...current, 'Sent enquiries': false }));
     listScroll.current = 0;
-    const frame = requestAnimationFrame(() => batchTarget.current?.scrollIntoView({ block: 'nearest' }));
-    return () => cancelAnimationFrame(frame);
   }, [context]);
+  useLayoutEffect(() => {
+    // Sent rows may arrive after the list opens. Prefer unsent members of a split batch.
+    if (!pendingBatchScroll.current || !mobile || reviewing || tab !== 'Enquiry') return;
+    const target = newBatchTarget.current ?? sentBatchTarget.current;
+    if (!target) return;
+    target.scrollIntoView({ block: 'nearest' });
+    pendingBatchScroll.current = false;
+  }, [mobile, reviewing, tab, collapsed, commercial.rows]);
   useEffect(() => {
     setUnreadOnly(Boolean(context?.unreadOnly));
     if (context?.enquiryId && (liveEnabled || state.enquiries.some(item => item.id === context.enquiryId && item.owner === actor.id))) {
@@ -657,7 +666,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
         ? prefix : 'EMAIL';
       const canResend = sent && members.some(({item}) => 'batchCanResend' in item && item.batchCanResend);
       return <div key={id} className="email-batch-group"
-        ref={mobile && context?.emailBatchId === id && !sent ? batchTarget : undefined}>
+        ref={mobile && context?.emailBatchId === id ? (sent ? sentBatchTarget : newBatchTarget) : undefined}>
         <div className="email-batch-bar">
           <button type="button" className="email-batch-toggle" aria-expanded={expanded}
             onClick={() => setBatchOpen(current => ({ ...current, [groupKey]: !expanded }))}>

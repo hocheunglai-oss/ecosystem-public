@@ -1,4 +1,4 @@
-import { MobileHeader, MobileSummary, EnquiryEtaField, batchSummary, MobileRemarks } from './MobileEnquiry';
+import { MobileHeader, MobileSummary, EnquiryEtaField, MobileRemarks } from './MobileEnquiry';
 import { useMobileInterface } from './mobile';
 import { EnquiryEtaInput } from './EnquiryEtaInput';
 import { useImoHandoff } from './useImoHandoff';
@@ -213,7 +213,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   const buyerCreditAvailable = useBuyerCreditAvailable();
   const { items, selected, select, clearSelection, retry: refreshInbox } = useInbox();
   const [batch, setBatch] = useState<{ id: string; sent: boolean; initialAction?: SentBatchWrite['action'] } | null>(
-    liveEnabled && canTrade(actor) && context?.emailBatchId && selected?.batchId === context.emailBatchId
+    liveEnabled && canTrade(actor) && context?.emailBatchId && !selected?.enquiryId && selected?.batchId === context.emailBatchId
       ? { id: context.emailBatchId, sent: false } : null);
   const batchLookups = useMemo<BatchLookups>(() => ({ results: new Map(), starts: [] }), [actor.id, liveEnabled]);
   const [batchOpen, setBatchOpen] = useState<Record<string, boolean>>({});
@@ -228,6 +228,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const container = useRef<HTMLDivElement>(null);
   const listScroll = useRef(0);
+  const batchTarget = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<Tab>("Enquiry");
   const reviewing = mobile && tab === 'Enquiry' && review;
   useLayoutEffect(() => {
@@ -295,6 +296,18 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       void navigate({ kind: 'incoming', id: selected.id });
     }
   }, [selected?.id]);
+  useEffect(() => {
+    // Each notification is a new navigation, including when a previous review is still mounted.
+    const id = context?.emailBatchId;
+    if (!mobile || !id) return;
+    setTab('Enquiry');
+    setReview(false);
+    setBatchOpen(current => ({ ...current, [id]: false, ['sent:' + id]: false }));
+    setCollapsed(current => ({ ...current, 'Sent enquiries': false }));
+    listScroll.current = 0;
+    const frame = requestAnimationFrame(() => batchTarget.current?.scrollIntoView({ block: 'nearest' }));
+    return () => cancelAnimationFrame(frame);
+  }, [context]);
   useEffect(() => {
     setUnreadOnly(Boolean(context?.unreadOnly));
     if (context?.enquiryId && (liveEnabled || state.enquiries.some(item => item.id === context.enquiryId && item.owner === actor.id))) {
@@ -500,8 +513,8 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     return <article key={item.id} className={'center-incoming-row' + (item.id === selectedId ? ' is-selected' : '')}
       data-commercial-id={item.id} data-delivery={item.queue?.delivery}>
       <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{mobile ?
-        <MobileSummary vessel={name} eta={item.eta} products={item.products} port={item.port?.portName} failed={failed} retry={canRetry}
-          status={isDraft || item.outcome === 'postponed' || item.queue?.delivery === 'sent' && !item.outcome && !item.queue.spcDestination ? '' : label} /> : summary}</button>
+        <MobileSummary vessel={name} failed={failed} retry={canRetry}
+          status={!isDraft && item.queue && item.queue.delivery !== 'sent' ? label : ''} /> : summary}</button>
       {mobile ? <>{retry}{alertControl && <div className="center-lifecycle">{alertControl}</div>}</> : actions}
     </article>;
   }
@@ -589,7 +602,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
           aria-label={`Open ${enquiry.vessel}`}
           onClick={() => chooseRecord(enquiry.id)}
         >
-          {mobile ? <MobileSummary vessel={enquiry.vessel} eta={enquiry.eta} port={state.ports.find(p => p.id === enquiry.portId)?.name} products={enquiry.products} /> :
+          {mobile ? <MobileSummary vessel={enquiry.vessel} /> :
           <QueueSummary queueDate={queueDate} vessel={text} stamp={enquiry.createdAt}
             context={isDraft ? state.companies.find(company => company.id === enquiry.buyerId)?.name : undefined}
             status={enquiry.status === 'postponed' ? 'Postponed' : enquiry.status === 'sent' ? 'Confirmed' : ''} />}
@@ -598,19 +611,12 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       </article>
     );
   }
-  const parsedIncoming = useMemo(() => mobile ? new Map(items.map(item => {
-    const stamp = Date.parse(item.receivedAt);
-    const day = Number.isFinite(stamp) ? reportingDate.format(stamp) : undefined;
-    return [item.id, parseEnquiry(item.rawText, [], state.ports, day)] as const;
-  })) : null, [items, mobile, state.ports]);
   function newRow(row: { kind: 'new' | 'incoming'; id: string }, vessel: string, context?: string, stamp?: string, unread?: boolean) {
     const draftKey = row.kind === 'new' ? `new:${row.id}` : undefined;
-    const fields = draftKey ? drafts.current.get(draftKey)?.fields : parsedIncoming?.get(row.id);
     return <article key={row.id} className={'center-incoming-row' + (selection.id === row.id ? ' is-selected' : '')}
       data-draft-id={draftKey} data-incoming-id={draftKey ? undefined : row.id}>
       <button className="center-incoming-open" aria-label={'Open ' + vessel} onClick={() => void navigate(row)}>
-        {mobile ? <MobileSummary vessel={vessel} eta={fields?.eta} port={state.ports.find(p => p.id === fields?.portId)?.name}
-          products={fields && productsFromFields(fields)} unread={unread} /> : <QueueSummary queueDate={queueDate} vessel={vessel} context={buyerCreditAvailable ? context : undefined} stamp={stamp} unread={unread} />}
+        {mobile ? <MobileSummary vessel={vessel} unread={unread} /> : <QueueSummary queueDate={queueDate} vessel={vessel} context={buyerCreditAvailable ? context : undefined} stamp={stamp} unread={unread} />}
       </button>
     </article>;
   }
@@ -650,18 +656,12 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       const label = prefix && members.every(m => m.name.trim().split(/\s+/)[0]?.toUpperCase() === prefix)
         ? prefix : 'EMAIL';
       const canResend = sent && members.some(({item}) => 'batchCanResend' in item && item.batchCanResend);
-      const subtitle = mobile && size === members.length && batchSummary(members.map(({item}) => {
-        if ('rawText' in item) {
-          const fields = parsedIncoming?.get(item.id);
-          return { port: state.ports.find(p => p.id === fields?.portId)?.name, eta: fields?.eta || '', createdAt: item.receivedAt };
-        }
-        return { port: item.port?.portName, eta: item.eta, createdAt: item.createdAt };
-      }));
-      return <div key={id} className="email-batch-group">
+      return <div key={id} className="email-batch-group"
+        ref={mobile && context?.emailBatchId === id && !sent ? batchTarget : undefined}>
         <div className="email-batch-bar">
           <button type="button" className="email-batch-toggle" aria-expanded={expanded}
             onClick={() => setBatchOpen(current => ({ ...current, [groupKey]: !expanded }))}>
-            <ChevronRight size={16} /><strong>{label}{mobile ? ' · ' : ' - '}{count}{subtitle && <small>{subtitle}</small>}</strong>
+            <ChevronRight size={16} /><strong>{label}{mobile ? ' · ' : ' - '}{count}</strong>
           </button>
           {canTrade(actor) && <div className="email-batch-actions">
             {canResend && <button type="button" className="button primary" disabled={retrying}
@@ -1328,16 +1328,16 @@ function Composer({
       </button>
     </div>
   );
-  const remarkFields = (
-    <>
-    <Field label="Remarks">
-      <textarea
-        rows={3}
-        className={fields.remarks.trim() ? 'enquiry-remarks-present' : undefined}
-        value={fields.remarks}
-        onChange={(event) => update("remarks", event.target.value)}
-      />
-    </Field>
+  const remarkInput = (
+    <textarea
+      aria-label={mobile ? "Remarks" : undefined}
+      rows={3}
+      className={fields.remarks.trim() ? 'enquiry-remarks-present' : undefined}
+      value={fields.remarks}
+      onChange={(event) => update("remarks", event.target.value)}
+    />
+  );
+  const remarkButtons = (
     <div className="enquiry-terms">
       {[...enquiryViscosities, ...specialEnquiryRemarks].map(term => {
         const spec = (enquiryViscosities as readonly string[]).includes(term);
@@ -1349,7 +1349,6 @@ function Composer({
         }}>{term === "BIMCO TERMS" ? "BIMCO" : term}</button>;
       })}
     </div>
-    </>
   );
   return (
     <>
@@ -1593,7 +1592,9 @@ function Composer({
                   </Field>
                 ))}
               </div>
-              {mobile ? <MobileRemarks expanded={Boolean(start.fields.remarks || start.viscosity.length || start.rmk)}>{remarkFields}</MobileRemarks> : remarkFields}
+              {!mobile && <Field label="Remarks">{remarkInput}</Field>}
+              {remarkButtons}
+              {mobile && <MobileRemarks expanded={Boolean(start.fields.remarks)}>{remarkInput}</MobileRemarks>}
             </fieldset>
           </div>
         </div>

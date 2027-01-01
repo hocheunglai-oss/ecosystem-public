@@ -333,7 +333,7 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         actor = member;
         await page.reload();
         const enquiries = await openTrading('Enquiries');
-        if (width < 760) await expect(enquiries.locator('.phone-summary')).toContainText('12 - 14 OCT');
+        if (width < 760) await expect(enquiries.locator('.phone-summary')).toHaveText(enquiry.vessel);
         else await expect(enquiries.locator('[data-commercial-id] time')).toHaveText('10 Oct 2026');
         await (await menuFor(enquiries, enquiries.locator('[data-commercial-id]'))).getByRole('button', { name: 'STEM', exact: true }).click();
         const stem = page.getByRole('dialog', { name: 'STEM', exact: true });

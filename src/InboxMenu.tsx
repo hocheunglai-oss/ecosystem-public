@@ -120,7 +120,7 @@ export function InboxMenu({ onOpen, expanded, setExpanded, target }: {
                 onClick={() => {
                   select(item.id, true);
                   setExpanded(false);
-                  onOpen(item.enquiryId ? undefined : item.batchId);
+                  onOpen(item.batchId);
                 }}
               >
                 <span className="inbox-source">
@@ -189,7 +189,7 @@ export function InboxBanner({ onOpen }: { onOpen: (batchId?: string) => void }) 
       {unread.map(item => <BannerRow key={item.batchId ?? item.id} dismiss={() => dismiss(item.id)}
         label={`Dismiss enquiry notification for ${preview(item)}`} open={() => {
           select(item.id, true);
-          onOpen(item.enquiryId ? undefined : item.batchId);
+          onOpen(item.batchId);
         }}>
         {item.channel === "whatsapp" ? <MessageCircle size={18} /> : <Mail size={18} />}
         <span><small>{source(item, testAvailable)}</small><strong>{preview(item)}</strong></span>

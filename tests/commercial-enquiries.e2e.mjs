@@ -728,6 +728,94 @@ async function assertCardText(card, vessel){
     return boxes.every((a,index)=>a.left>=bounds.left-1&&a.right<=bounds.right+1&&a.top>=bounds.top-1&&a.bottom<=bounds.bottom+1&&boxes.slice(index+1).every(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)<=1||Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)<=1));
   }),'Full vessel, reference and status text must fit inside the card without overlap');
 }
+async function exerciseMultiple(context,theme,engine) {
+  const state=await fixture(context), page=await context.newPage();
+  const width=page.viewportSize().width;
+  const shot=async name=>{
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.screenshot({path:resolve(out,[engine,width,theme,'multiple',name].join('-')+'.png'),animations:'disabled'});
+  };
+  const errors=[], requests=[];
+  page.setDefaultTimeout(10000);
+  page.on('request', r=>requests.push(new URL(r.url()).pathname));
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.addInitScript(theme=>localStorage.setItem('ecosystem.theme.v1',theme),theme);
+  const parts=['1, SAMPLE SUN / ETA 12 JAN SGP / LSMGO 90 MT\n','2, SAMPLE SEA / ETA 13 JAN SGP / VLSFO 110 MT'];
+  const batchId='71000000-0000-4000-8000-000000000003';
+  const command='71000000-0000-4000-8000-000000000004';
+  const original=parts.join('');
+  const incoming={...receipt,rawText:original,splitCount:2,splitRequestId:command};
+  let split, ai=0;
+  await page.route('**/api/enquiries/inbox*',r=>{
+    if (r.request().method()==='POST') {
+      const {requestId,action}=r.request().postDataJSON();
+      return r.fulfill({json:{requestId,action,item:incoming,changedCount:1,unreadCount:0}});
+    }
+    return r.fulfill({json:{items:split?[]:[incoming],nextCursor:null,unreadCount:0}});
+  });
+  await page.route('**/api/enquiries/records',async r=>{
+    const body=r.request().postDataJSON();
+    if(body?.action!=='split')return r.fallback();
+    split=body;
+    return r.fulfill({json:{batchId,size:2}});
+  });
+  await page.route('**/api/enquiries/records?batch=*',r=>r.fulfill({json:{ownerId:owner.id,batchId,items:parts.map((rawText,i)=>({
+    rawText,multiple:true,record:null,receivedAt:receipt.receivedAt,inboxId:'72000000-0000-4000-8000-00000000000'+i,
+  }))}}));
+  await page.route('**/api/parser/fix',r=>{
+    ai++;
+    const {requestId,action}=r.request().postDataJSON();
+    assert.equal(action,'split');
+    return r.fulfill({status:503,json:{requestId}});
+  });
+  try {
+    await page.goto(base,{waitUntil:'domcontentloaded'});
+    const work=await openEnquiry(page);
+    await mobileNew(work);
+    const raw=work.getByLabel('Raw enquiry',{exact:true});
+    const button=work.getByRole('button',{name:'MULTIPLE',exact:true});
+    await raw.fill('SAMPLE OAK / ETA 12 JAN SGP / LSMGO 90 MT');
+    await expect(button).toBeEnabled();
+    await expect(work.getByLabel('Vessel',{exact:true})).toHaveValue('SAMPLE OAK');
+    assert.equal(requests.some(p=>p.includes('MultipleDialog-')),false);
+    assert.equal(ai,0);
+    await shot('parser');
+    await raw.fill('SAMPLE SUN\nDELIVERY 13 JAN\nSAMPLE SEA');
+    await expect(button).toBeEnabled();
+    await button.click();
+    const modal=page.getByRole('dialog',{name:'MULTIPLE',exact:true});
+    await expect(modal.getByText(/AI UNAVAILABLE/)).toBeVisible();
+    await expect(modal.getByText('CONFIRM SPLIT')).toBeDisabled();
+    await modal.getByRole('button',{name:'SPLIT',exact:true}).click();
+    await modal.getByRole('button',{name:'Start at SAMPLE',exact:true}).click();
+    await expect(modal.getByText('CONFIRM SPLIT')).toBeEnabled();
+    await modal.getByRole('button',{name:/close/i}).click();
+    await backToList(work);
+    await work.locator('[data-incoming-id="'+receipt.id+'"]').getByRole('button').first().click();
+    await expect(modal).toBeVisible();
+    await expect(modal.getByText('CONFIRM SPLIT')).toBeEnabled();
+    await expect(modal.getByLabel('Enquiry 2',{exact:true})).toHaveText(parts[1]);
+    await shot('review');
+    await modal.getByText('JOIN PREVIOUS').click();
+    await expect(modal.getByText('COUNT MISMATCH')).toBeVisible();
+    await expect(modal.getByText('CONFIRM SPLIT')).toBeDisabled();
+    await modal.getByRole('button',{name:/close/i}).click();
+    await work.getByRole('button',{name:/^MULTIPLE/}).click();
+    await modal.getByText('CONFIRM SPLIT').click();
+    const batch=page.getByRole('dialog',{name:'REVIEW MULTIPLE ENQUIRIES',exact:true});
+    await expect(batch).toBeVisible();
+    await expect(batch.getByLabel('Vessel 1',{exact:true})).toHaveValue('SAMPLE SUN');
+    await expect(batch.getByLabel('Vessel 2',{exact:true})).toHaveValue('SAMPLE SEA');
+    await expect(batch.getByRole('button',{name:/SEND TO/})).toBeDisabled();
+    assert.deepEqual(split.parts,parts);
+    assert.equal(split.splitRequestId,command);
+    assert.equal(ai,1);
+    assert.ok(state.writes.every(v=>v.action==='save'));
+    assert.deepEqual(errors,[]);
+    await shot('batch');
+  } catch(error) { await shot('failure').catch(()=>{}); throw error; }
+}
+
 for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
   if(process.env.ECO_TEST_ENGINE&&process.env.ECO_TEST_ENGINE!==engine)continue;
   const browser=await kind.launch({headless:true});
@@ -742,6 +830,11 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
     try{
       if (width===1440 && theme==='light') await exercisePagedReports(page,shot);
       if ([320,390,1440].includes(width)) {
+        const splitContext=await browser.newContext(settings);
+        try {
+          await installStagingCookies(splitContext,base);
+          await exerciseMultiple(splitContext,theme,engine);
+        } finally {await splitContext.close();}
         await exerciseBatch(page,shot,theme==='dark');
         const emptyContext=await browser.newContext(settings);
         try {

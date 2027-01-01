@@ -12,6 +12,19 @@ const now=Date.UTC(2026,9,20,8);
 const message=(id='one',extra:Record<string,unknown>={})=>({id:`wamid.${id}`,from:'85290000002',timestamp:String(now/1000),type:'text',text:{body:'MV SYNTHETIC HORIZON / SINGAPORE / 500 MT VLSFO'},...extra});
 const change=(messages:unknown[],extra:Record<string,unknown>={})=>({field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:pins.phoneNumberId,display_phone_number:'+852 9000 0001'},contacts:[{wa_id:'85290000002'}],messages,...extra}});
 const envelope=(messages:unknown[])=>({object:'whatsapp_business_account',entry:[{id:pins.accountId,changes:[change(messages)]}]});
+test('signed count replies use only the quoted sender message; ordinary replies still ingest unchanged',async()=>{
+ const f=fixture(), context={id:'wamid.Source',from:message().from};
+ const reply=(id:string,body:string,quote:unknown=context)=>message(id,{text:{body},context:quote});
+ const r=await f.run(request(envelope([
+  reply('one','3'),reply('two',' MULTI '),reply('three','60'),reply('four','3',{}),
+  reply('five','2',{...context,from:'85290000009'}),reply('six','2',{...context,forwarded:true}),
+  reply('seven','1'),reply('eight','61'),reply('nine','0'),reply('ten','3',{id:'wamid.ten'}),
+  reply('normal','VLSFO 3 MT'),reply('missing','3',null),reply('malformed','3',{id:'untrusted'}),
+ ])));
+ assert.equal(r.status,200);
+ assert.deepEqual(f.calls.map(i=>[i.replyTo,i.splitCount,i.rawText]),[
+  [context.id,3,''],[context.id,0,''],[context.id,60,''],[undefined,undefined,'VLSFO 3 MT']]);
+});
 function request(payload:unknown):WhatsAppRequest {
  const body=Buffer.from(typeof payload==='string'?payload:JSON.stringify(payload));
  return {method:'POST',url:'/api/enquiries/whatsapp',body,headers:new Headers({'content-type':'application/json','x-hub-signature-256':`sha256=${createHmac('sha256',env.ECO_WHATSAPP_APP_SECRET).update(body).digest('hex')}`})};

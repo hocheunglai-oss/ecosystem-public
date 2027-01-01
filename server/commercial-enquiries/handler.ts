@@ -2,7 +2,7 @@ import type { BuyerLostReason, VesselHistoryRow } from '../../shared/commercialE
 import type { AdministrationGateway } from '../admin/handler.ts';
 import type { AuthConfig } from '../auth/config.ts';
 import { ApiError } from '../auth/validation.ts';
-import { batchQuery, commercialWrite, commercialQuery, emailBatchWrite, sentBatchWrite, vesselQuery } from './validation.ts';
+import { batchQuery, commercialWrite, commercialQuery, emailBatchWrite, sentBatchWrite, splitWrite, vesselQuery } from './validation.ts';
 import { emailBatchBytes, isLostRecordSummary } from '../../shared/commercialEnquiries.ts';
 import { fixtureQuery, fixtureWrite } from './fixtures.ts';
 import { formatSingaporeMessage, type SingaporeEnquiryMessage } from '../../shared/singaporeMessage.ts';
@@ -60,12 +60,16 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
       if (Buffer.byteLength(raw,'utf8') > (batchId ? emailBatchBytes : 131072)) throw new ApiError(413,'Request too large.');
       try { input = JSON.parse(raw); } catch { throw new ApiError(400,'Invalid enquiry request.'); }
       // Keep the vessel name and offered quantities out of request URLs.
-      input = fixtures ? fixtureWrite(input) : batchId ? (sentBatch ? sentBatchWrite : emailBatchWrite)(input, batchId) : input?.action === 'vessel-history' ? vesselQuery(input) : commercialWrite(input);
+      input = fixtures ? fixtureWrite(input) : batchId ? (sentBatch ? sentBatchWrite : emailBatchWrite)(input, batchId) :
+        input?.action === 'split' ? splitWrite(input) : input?.action === 'vessel-history' ? vesselQuery(input) : commercialWrite(input);
     }
     const board = request.method === 'GET' && !fixtures && (url.search === '?board=1' || url.searchParams.get('board') === '2');
     const query = request.method === 'GET' && !board && !batchId ? fixtures ? fixtureQuery(url) : commercialQuery(url) : null;
     const actor = await gateway.currentUser();
     if (!actor?.isActive || !actor.activated) throw new ApiError(401,'Sign in required.');
+    if (input?.action === 'split') {
+      return respond(await gateway.authenticatedRpc('eco_split_enquiry', { p_input: input }));
+    }
     if (input?.action === 'alert-dispatch') {
       return respond(await gateway.authenticatedRpc('eco_report_dispatch', { p_id: input.id, p_revision: input.expectedRevision }));
     }

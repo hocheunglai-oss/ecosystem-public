@@ -94,7 +94,7 @@ export type CommercialEnquiryDecision = Pick<CommercialEnquiryMutation, 'id' | '
 export type DispatchAlert = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> & { action: 'alert-dispatch' };
 export type CommercialDeliveryRetry = Pick<CommercialEnquiryMutation, 'id' | 'requestId' | 'dataMode' | 'expectedRevision'> & { action: 'retry-delivery' | 'resend-unconfirmed' | 'confirm-not-sent' };
 export interface CommercialEnquiryMutationResult { requestId: string; item: CommercialEnquiry }
-export interface EmailBatchRow { inboxId: string; rawText: string; receivedAt: string; record: CommercialEnquiry | null }
+export interface EmailBatchRow { inboxId: string; rawText: string; receivedAt: string; record: CommercialEnquiry | null; multiple?: boolean }
 export interface EmailBatchWrite {
   dataMode: 'live'; requestId: string; batchId: string; action: 'save-batch' | 'confirm-batch';
   items: CommercialEnquiryMutation[];

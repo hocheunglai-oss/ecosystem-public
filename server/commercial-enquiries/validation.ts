@@ -20,6 +20,17 @@ export function batchQuery(url: URL) {
   if (url.searchParams.size !== 1) return fail();
   return uuid(url.searchParams.get('batch') ?? url.searchParams.get('sentBatch'));
 }
+export function splitWrite(input: unknown) {
+  const v = object(input, ['action','dataMode','id','requestId','expectedRevision','splitRequestId','parts']);
+  const expectedRevision = v.expectedRevision;
+  if (v.dataMode !== 'live' || v.action !== 'split' || typeof expectedRevision !== 'number' ||
+      !Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || !Array.isArray(v.parts) ||
+      v.parts.length > 60 || (v.parts.length < 2 && !(v.parts.length === 0 && v.splitRequestId))) return fail();
+  const parts = v.parts.map(part => text(part,20000,1));
+  if (Buffer.byteLength(parts.join(''),'utf8') > 20000) return fail();
+  return { action:'split' as const, dataMode:'live' as const, id:uuid(v.id), requestId:uuid(v.requestId), expectedRevision,
+    splitRequestId:v.splitRequestId === null ? null : uuid(v.splitRequestId), parts };
+}
 export function sentBatchWrite(value: unknown, batchId: string): SentBatchWrite {
   const v = object(value, ['dataMode', 'requestId', 'batchId', 'action', 'items']);
   if (v.batchId !== batchId || v.dataMode !== 'live' || (v.action !== 'retry-batch' && v.action !== 'cancel-batch')

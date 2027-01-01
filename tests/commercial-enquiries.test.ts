@@ -22,6 +22,15 @@ function fixture(actor:AccessUser|null=user){const calls:unknown[]=[];const gate
  return {items:[],nextCursor:null} as T;}};return {calls,gateway};}
 const get=(suffix='',headers:Record<string,string>={})=>new Request(url+suffix,{headers:{'X-Eco-Data-Mode':'live',...headers}});
 const post=(body:unknown,headers:Record<string,string>={})=>new Request(url,{method:'POST',headers:{origin,'Content-Type':'application/json','X-Eco-Request':'1','X-Eco-Data-Mode':'live',...headers},body:JSON.stringify(body)});
+test('split is a scoped, validated LIVE draft operation and never a send',async()=>{
+  const f=fixture();
+  const input={id:randomUUID(),requestId:randomUUID(),action:'split',expectedRevision:1,splitRequestId:null,dataMode:'live',parts:['First','Second']};
+  for(const change of [{dataMode:'test'},{ownerId:user.id},{parts:[' ']},{parts:['a','']},{parts:[]},{parts:Array(61).fill('b')},{expectedRevision:0}])
+    assert.equal((await handleCommercialEnquiries(post({...input,...change}),config,f.gateway)).status,400);
+  assert.equal(f.calls.length,0);
+  assert.equal((await handleCommercialEnquiries(post(input),config,f.gateway)).status,200);
+  assert.match(JSON.stringify(f.calls),/eco_split_enquiry/);
+});
 test('only new Singapore confirmations accept a single known destination per send',async()=>{
   const f=fixture();
   const input={...payload(),spcDestination:'msc'};

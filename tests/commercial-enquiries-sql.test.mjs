@@ -49,8 +49,43 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal(await query(`select count(*) from eco_private.${table}`),'0');assert.equal(await query(`select relrowsecurity from pg_class where oid='eco_private.${table}'::regclass`),'t');
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
-   for(const name of ['eco_get_commercial_enquiries','eco_mutate_commercial_enquiry','eco_enquiry_vessel_history','eco_write_email_batch','eco_sent_email_batch'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20261229072726');
+   for(const name of ['eco_split_enquiry','eco_get_commercial_enquiries','eco_mutate_commercial_enquiry','eco_enquiry_vessel_history','eco_write_email_batch','eco_sent_email_batch'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20270101095000');
+  });
+  await t.test('a late count blocks stale single sends and requires the matching count or explicit keep single',async()=>{
+   await seed();
+   const msg=inboxIds[1],request= randomUUID();
+   const input=payload();input.source.inboxId=msg;
+   const item=(await mutate(1,input)).item;
+   await query(`insert into eco_private.whatsapp_split_requests(id,source_id,reply_id,original_id,sender_identity,owner_id,requested,received_at)
+    values(${lit(request)},${lit(sourceId)},'fixture-reply','fixture-1','fixture-sender',${lit(users[1])},2,clock_timestamp())`);
+   const confirm=payload({...input,action:'confirm',requestId:randomUUID(),expectedRevision:item.revision});
+   await assert.rejects(mutate(1,confirm),/Review multiple/);
+   const cmd={action:'split',dataMode:'live',id:item.id,expectedRevision:item.revision,requestId:randomUUID(),splitRequestId:request,parts:[]};
+   await assert.rejects(call(1,'eco_split_enquiry',{...cmd,parts:input.source.rawText.split(' ')}),/count/);
+   await assert.rejects(call(1,'eco_split_enquiry',{...cmd,splitRequestId:null}),/Reply changed/);
+   assert.equal((await call(1,'eco_split_enquiry',cmd)).kept,true);
+   assert.equal((await mutate(1,confirm)).item.status,'confirmed');
+  });
+  await t.test('only an unsent owned draft can be partitioned once, without changing source or creating delivery',async()=>{
+   await seed();
+   const parts=['TEST NORTH / SG 11 MAR / VLSFO 100MT\n','TEST SOUTH / SG 11 MAR / LSMGO 80MT'];
+   const draft=payload({workingText:parts.join('')});
+   const item=(await mutate(1,draft)).item;
+   const split={dataMode:'live',id:item.id,action:'split',requestId:randomUUID(),expectedRevision:item.revision,splitRequestId:null,parts};
+   const apply=(v=split,i=1)=>call(i,'eco_split_enquiry',v);
+   await assert.rejects(apply(split,0),/Draft changed/);
+   for(const changes of [{parts:[]},{parts:parts.slice().reverse()},{parts:[...parts,' ']},{expectedRevision:0},{splitRequestId:randomUUID()}])
+    await assert.rejects(apply({...split,...changes}));
+   const result=await apply();
+   assert.deepEqual(await apply(),result);
+   await assert.rejects(apply({...split,requestId:randomUUID()}),/Draft changed/);
+   const read=i=>as(i,`select public.eco_get_email_batch(${lit(result.batchId)})`).then(JSON.parse);
+   await assert.rejects(read(0),/No outstanding/);
+   assert.deepEqual((await read(1)).items.map(r=>r.rawText),parts);
+   assert.equal(await query('select count(*) from eco_private.commercial_enquiry_queue'),'0');
+   const sent=(await mutate(1,payload({action:'confirm'}))).item;
+   await assert.rejects(apply({...split,id:sent.id,expectedRevision:sent.revision,requestId:randomUUID()}),/Draft changed/);
   });
   await t.test('only the assigned owner can select an SPC group and replies and retries keep that choice',async()=>{
     await seed();

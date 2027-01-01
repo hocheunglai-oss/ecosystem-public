@@ -37,7 +37,7 @@ export function credentialFindings(content, environment = {}) {
 }
 
 export async function inspectBuild(directory, budgets, environment = {}) {
-  const metrics = { fileCount: 0, totalBuildBytes: 0, javaScriptGzipBytes: 0, coreJavaScriptGzipBytes: 0, startupJavaScriptGzipBytes: 0, optionalSpeedBoardGzipBytes: 0, optionalUserAdminGzipBytes: 0, optionalParserReportsGzipBytes: 0, optionalTableEditorGzipBytes: 0, optionalRemoteGzipBytes: 0, optionalPdfJavaScriptGzipBytes: 0, optionalPdfAssetBytes: 0, cssGzipBytes: 0 };
+  const metrics = { fileCount: 0, totalBuildBytes: 0, javaScriptGzipBytes: 0, coreJavaScriptGzipBytes: 0, startupJavaScriptGzipBytes: 0, optionalSpeedBoardGzipBytes: 0, optionalUserAdminGzipBytes: 0, optionalParserReportsGzipBytes: 0, optionalMultipleGzipBytes: 0, optionalTableEditorGzipBytes: 0, optionalRemoteGzipBytes: 0, optionalPdfJavaScriptGzipBytes: 0, optionalPdfAssetBytes: 0, cssGzipBytes: 0 };
   const entryHtml = await readFile(join(directory, 'index.html'), 'utf8');
   const findings = [];
   async function walk(current) {
@@ -75,6 +75,8 @@ export async function inspectBuild(directory, budgets, environment = {}) {
           metrics.optionalUserAdminGzipBytes += size;
         else if (/^assets\/ParserReports-[\w-]+\.js$/.test(name) && !entryHtml.includes(entry.name))
           metrics.optionalParserReportsGzipBytes += size;
+        else if (/^assets\/MultipleDialog-[\w-]+\.js$/.test(name) && !entryHtml.includes(entry.name))
+          metrics.optionalMultipleGzipBytes += size;
         else if (/^assets\/(AccountSetupPrompt|PasswordSettings)-[\w-]+\.js$/.test(name))
           findings.push({ file: name, rule: 'setup:mustBeBundled' });
         else if (/^assets\/KnowledgeTableEditor-[\w-]+\.js$/.test(name) && !entryHtml.includes(entry.name))
@@ -112,6 +114,9 @@ export async function inspectBuild(directory, budgets, environment = {}) {
   const adminLimit = budgets.maxOptionalUserAdminGzipBytes ?? 0;
   if (!Number.isSafeInteger(adminLimit) || adminLimit < 0) throw new Error('Invalid user management budget');
   if (metrics.optionalUserAdminGzipBytes > adminLimit) findings.push({ file: 'dist', rule: 'budget:optionalUserAdminGzipBytes' });
+  const multipleLimit = budgets.maxOptionalMultipleGzipBytes ?? 0;
+  if (!Number.isSafeInteger(multipleLimit) || multipleLimit < 0) throw new Error('Invalid multiple enquiries budget');
+  if (metrics.optionalMultipleGzipBytes > multipleLimit) findings.push({ file: 'dist', rule: 'budget:optionalMultipleGzipBytes' });
   const reportsLimit = budgets.maxOptionalParserReportsGzipBytes ?? 0;
   if (!Number.isSafeInteger(reportsLimit) || reportsLimit < 0) throw new Error('Invalid parser reports budget');
   if (metrics.optionalParserReportsGzipBytes > reportsLimit) findings.push({ file: 'dist', rule: 'budget:optionalParserReportsGzipBytes' });

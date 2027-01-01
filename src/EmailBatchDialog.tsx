@@ -30,6 +30,7 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
   const { actor, state } = useDemo();
   const spc = useSpcDestination(spcGroups);
   const [rows, setRows] = useState<BatchDraft[]>([]);
+  const [multiple, setMultiple] = useState(false);
   const { save, busy, error, setError } = useFixtureWrite();
   const [progress, setProgress] = useState('');
   const mobile = useMobileInterface();
@@ -44,6 +45,7 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
     void commercialEnquiryApi.batch(actor.id, batchId, run.signal).then(items => {
       if (run.signal.aborted) return;
       const cached = lookups.results.get(batchId);
+      setMultiple(Boolean(items[0]?.multiple));
       setRows(items.map(item => {
         const row = batchDraft(item, ports.current);
         return row.reviewed.imo.trim() ? row : { ...row, ...cached?.get(vesselKey(row.reviewed.vessel)) };
@@ -138,7 +140,7 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
       if (!signal.aborted) onComplete(body, editId);
     });
   }
-  return <Modal title="REVIEW EMAIL BATCH"
+  return <Modal title={multiple ? 'REVIEW MULTIPLE ENQUIRIES' : 'REVIEW EMAIL BATCH'}
     onClose={() => { if (!busy) dirty ? setDiscard(true) : onClose(); }}>
     <div className="email-batch">
       {!rows.length && !error && <p role="status">Loading enquiries...</p>}

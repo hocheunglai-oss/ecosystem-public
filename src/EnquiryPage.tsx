@@ -29,6 +29,8 @@ import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useMemo, useRe
 import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, ChevronDown, Plus } from "lucide-react";
 import { useDemo } from "./store";
 import { useInbox, type IncomingEnquiry } from "./inbox";
+import { parseSplitOrder } from './lib/parseSplitOrder';
+import { splitOrderText } from '../shared/enquirySplit';
 import { productSupplierName } from "./lib/fixtureSuppliers";
 import { uppercaseText } from "./lib/uppercase";
 import { reportingDate } from './lib/reportingDate';
@@ -71,6 +73,7 @@ import { KnowledgePanel } from "./KnowledgeWorkspace";
 import type { OpenWorkspace, WorkspaceNavigationContext } from "./workspaceNavigation";
 import type { OpenModal } from "./types";
 
+const MultipleDialog = lazy(() => import('./MultipleDialog'));
 const EmailBatchDialog = lazy(() => import('./EmailBatchDialog'));
 type Tab = "Enquiry" | "Intelligence" | "Credit";
 const tabLabels: Record<Tab, string> = {
@@ -217,7 +220,10 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       ? { id: context.emailBatchId, sent: false } : null);
   const batchLookups = useMemo<BatchLookups>(() => ({ results: new Map(), starts: [] }), [actor.id, liveEnabled]);
   const [batchOpen, setBatchOpen] = useState<Record<string, boolean>>({});
-  const incomingVessels = useMemo(() => new Map(items.map(item => [item.id, enquiryVesselName(item.rawText)])), [items]);
+  const incomingVessels = useMemo(() => new Map(items.map(item => [item.id, enquiryVesselName(
+    item.providerMessageId.startsWith('eco:split:') ? splitOrderText(item.rawText) : item.rawText)])), [items]);
+  const requested = useMemo(() => new Map(items.filter(item => item.splitRequestId).map(item =>
+    [item.enquiryId || item.id, 'MULTIPLE' + (item.splitCount ? ' · ' + item.splitCount : '') + ' · '])), [items]);
   const [selection, setSelection] = useState<Selection>(
     selected
       ? { kind: "incoming", id: selected.id }
@@ -369,7 +375,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     const raw = saved?.rawText || incoming?.rawText || "";
     const receivedAt = Date.parse(incoming?.receivedAt ?? '');
     const referenceDay = Number.isFinite(receivedAt) ? reportingDate.format(receivedAt) : undefined;
-    const fields = parseEnquiry(raw, state.companies, state.ports, referenceDay);
+    const fields = (incoming?.providerMessageId.startsWith('eco:split:') ? parseSplitOrder : parseEnquiry)(raw, state.companies, state.ports, referenceDay);
     const original = captureParserSnapshot(raw, fields, state.companies, state.ports);
     if (saved) {
       Object.assign(fields, {
@@ -497,7 +503,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       && item.products.every(product => Boolean(parseProductQuantity(product.quantityText)));
     const label = item.queue ? deliveryLabel(item.queue, item.outcome || (singapore && item.queue.delivery === 'sent' ? '(SENT TO SPC)' : undefined))
       : item.outcome || item.status;
-    const name = (isDraft && currentDraft?.savedId === item.id ? currentDraft.fields.vessel : '') || item.vessel || 'Enquiry';
+    const name = (requested.get(item.id) || '') + ((isDraft && currentDraft?.savedId === item.id ? currentDraft.fields.vessel : '') || item.vessel || 'Enquiry');
     const text = isDraft ? name : sentEnquiryText({ vessel: name, imo: item.imo, portName: item.port?.portName ?? '', eta: item.eta, products: item.products });
     const summary = <QueueSummary queueDate={queueDate} vessel={text} context={isDraft ? item.port?.portName : undefined}
       status={!isDraft || item.outcome ? label : ''} stamp={isDraft ? item.updatedAt : item.createdAt} />;
@@ -631,7 +637,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   }
   function newQueue() {
     const entries = [
-      ...unlinked.map(item => ({ item, name: incomingVessels.get(item.id) || 'Enquiry' })),
+      ...unlinked.map(item => ({ item, name: (requested.get(item.id) || '') + (incomingVessels.get(item.id) || 'Enquiry') })),
       ...(live && !unreadOnly ? commercial.rows.filter(item => item.status === 'draft').map(item => ({ item, name: item.vessel })) : []),
     ];
     return groupEmail(entries, false, ({item, name}) => 'rawText' in item ? newRow({ kind: 'incoming', id: item.id }, name,
@@ -658,7 +664,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       const sentCount = sent ? 0 : commercial.rows.filter(row => row.batchId === id && row.status === 'confirmed').length;
       const size = Math.max(members.length, first.batchSize - sentCount);
       if (size === 1) return render(members[0]);
-      const count = size === members.length ? size + ' ENQUIRIES' : first.batchSize + ' IN EMAIL';
+      const count = size === members.length ? size + ' ENQUIRIES' : first.batchSize + ' IN BATCH';
       const groupKey = sent ? 'sent:' + id : id;
       const expanded = batchOpen[groupKey] ?? (!mobile && (sent || size < 3 || members.some(({item}) => item.id === selection.id)));
       const prefix = members[0].name.trim().split(/\s+/)[0]?.toUpperCase();
@@ -774,6 +780,16 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
           spcGroups={commercial.spcGroups}
           liveRows={commercial.rows}
           incoming={incoming}
+          onSplit={id => {
+            refreshInbox();
+            if (!id) return;
+            drafts.current.delete(key);
+            if (selectedId) discardDrafts(selectedId);
+            clearCancelledSelection();
+            setUnreadOnly(false);
+            setBatch({ id, sent:false });
+            void commercial.reload();
+          }}
           tab={tab}
           open={open}
           onOpen={onOpen}
@@ -796,7 +812,7 @@ function Composer({
   spcGroups,
   liveRows,
   initial,
-  incoming,
+  incoming, onSplit,
   tab,
   open,
   onOpen,
@@ -814,6 +830,7 @@ function Composer({
   liveRows: CommercialEnquirySummary[];
   initial: Draft;
   incoming: IncomingEnquiry | null;
+  onSplit: (id?: string) => void;
   tab: Tab;
   open: OpenModal;
   onOpen: OpenWorkspace;
@@ -829,7 +846,8 @@ function Composer({
   const { dataMode, generation } = useTestWorkspace();
   const revision = useRef({ value: "", id: crypto.randomUUID() });
   const buyerCreditAvailable = useBuyerCreditAvailable();
-  const { markLinked } = useInbox();
+  const { markLinked, items } = useInbox();
+  const [multiple, setMultiple] = useState<string>();
   const start = useRef(initial).current;
   const [draft, renderDraft] = useState(initial);
   const currentDraft = useRef(initial);
@@ -918,6 +936,11 @@ function Composer({
   const acceptsAmendment = trader && shared && (
     operation === 'amend' && !shared.outcome || operation === 'reoffer' && shared.outcome === 'postponed');
   const editable = !sending && !finalWrite && Boolean(acceptsDraft || acceptsAmendment);
+  const receipt = incoming ?? (shared?.source.inboxId ? items.find(item => item.id === shared.source.inboxId) : undefined);
+  const canSplit = dataMode === 'live' && acceptsDraft && !shared?.batchId && !receipt?.batchId && !queue;
+  const request = canSplit ? receipt?.splitRequestId : undefined;
+  const showMultiple = canSplit && showEditor && tab === 'Enquiry' && !sending && !aiBusy && !reportBusy &&
+    (multiple === 'open' || request && request !== multiple);
   const availablePorts = buyerCreditAvailable ? state.ports : state.ports.filter(place => supplierPortForLocation(place)?.countryCode === 'SG');
   const canonicalPort = port ? supplierPortForLocation(port) : undefined;
   const singapore = dataMode === 'live' && canonicalPort?.countryCode === 'SG';
@@ -1000,7 +1023,7 @@ function Composer({
   const reportEvidence = JSON.stringify([fingerprint, draft.originalRevision, draft.aiRequest?.id]);
   const reported = draft.reportedEvidence === reportEvidence;
   const complete = Boolean(
-    editable && !spc.required && !proposed &&
+    editable && !request && !spc.required && !proposed &&
       !pending &&
       !saveBusy &&
       !saveError &&
@@ -1315,6 +1338,10 @@ function Composer({
       }}
     />
   );
+  const multipleButton = canSplit && <button type="button" className="ui-button ui-button--secondary"
+    disabled={!editable || pending || !raw.trim() || aiBusy || reportBusy} onClick={() => setMultiple('open')}>
+    MULTIPLE{request && receipt?.splitCount ? ' (' + receipt.splitCount + ')' : ''}
+  </button>;
   const commands = (
     <div className="center-command-bar">
       <ParserFixPanel rawText={raw} current={currentSnapshot} sourceRevision={sourceRevision}
@@ -1367,14 +1394,22 @@ function Composer({
         aria-labelledby="center-tab-Enquiry"
         hidden={tab !== "Enquiry" || !showEditor}
       >
+        {showMultiple && <Suspense fallback={<p role="status">Loading...</p>}>
+          <MultipleDialog key={request || 'manual'} raw={raw} expected={receipt?.splitCount} request={request}
+            edited={!!(draft.manualFields?.length || draft.aiRequest || draft.rmk || draft.viscosity.length ||
+              receipt && receipt.rawText !== raw)}
+            save={async () => await saveDraft(!currentDraft.current.savedId) ? currentDraft.current.shared : undefined}
+            close={() => setMultiple(request)} complete={id => { setMultiple(request); onSplit(id); }} />
+        </Suspense>}
         {header(operation ? false : acceptsDraft ? draftActions : undefined)}
         <div className="center-editor-grid">
           <div className="center-parser-column">
             {!mobile && <div className="center-parser-actions">
               <button type="button" className="ui-button ui-button--secondary" disabled={sending} onClick={onNew}>NEW ENQUIRY</button>
+              {multipleButton}
               {draftActions}
             </div>}
-            {mobile && <div className="center-format-heading"><label htmlFor="center-raw">Original enquiry</label></div>}
+            {mobile && <div className="center-format-heading"><label htmlFor="center-raw">Original enquiry</label>{multipleButton}</div>}
             {original}
             <div className="center-format-heading">
               <label htmlFor="center-standard">Standard format</label>

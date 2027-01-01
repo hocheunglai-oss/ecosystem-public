@@ -9,14 +9,17 @@ const text = (value: unknown, max: number): value is string => typeof value === 
 
 function item(value: unknown, owner: string): IncomingEnquiry {
   if (!object(value) || !text(value.id, 36) || !uuid.test(value.id) || value.owner !== owner ||
-    !text(value.providerMessageId, 1024) || !['whatsapp', 'email'].includes(value.channel as string) ||
+    !text(value.providerMessageId, 1024) || !['whatsapp', 'email', 'manual'].includes(value.channel as string) ||
     !text(value.sender, 320) || !text(value.rawText, 20000) || !text(value.receivedAt, 40) || !Number.isFinite(Date.parse(value.receivedAt)) ||
     (value.enquiryId !== undefined && (typeof value.enquiryId !== 'string' || !uuid.test(value.enquiryId))) ||
     typeof value.read !== 'boolean' || typeof value.dismissed !== 'boolean' ||
     (value.subject !== undefined && (typeof value.subject !== 'string' || value.subject.length > 1000))) throw unavailable();
   // Preserve the server-verified link and ignore unexpected fields.
   return { id: value.id, providerMessageId: value.providerMessageId, owner, channel: value.channel as IncomingEnquiry['channel'], sender: value.sender,
-    ...(value.channel === 'email' && typeof value.batchId === 'string' && uuid.test(value.batchId)
+    ...(value.channel === 'whatsapp' && typeof value.splitRequestId === 'string' && uuid.test(value.splitRequestId)
+      && count(value.splitCount) && value.splitCount !== 1 && value.splitCount <= 60
+      ? { splitRequestId: value.splitRequestId, splitCount: value.splitCount } : {}),
+    ...(typeof value.batchId === 'string' && uuid.test(value.batchId)
       && count(value.batchSize) && value.batchSize >= 2 && value.batchSize <= 60 && count(value.batchPosition)
       && value.batchPosition > 0 && value.batchPosition <= value.batchSize
       ? { batchId: value.batchId, batchSize: value.batchSize, batchPosition: value.batchPosition } : {}),

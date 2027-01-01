@@ -3,6 +3,7 @@ import { PARSER_VERSION, emptyParserFields, publicImoSource, lookupName, mrvUrl 
 import { isValidImo } from '../vendor/fcuno/lib/enquiryWorksheetParser';
 import { fixtureGrades as grades } from '../../shared/fixtureWorkflow';
 import { parseProductQuantity } from '../../shared/productQuantity';
+import { batchWarnings } from '../../shared/singaporeMessage';
 import { supplierPortById, supplierPortForLocation } from '../../shared/supplierPorts';
 import { captureParserSnapshot, reviewSavedEnquiryEta } from './parserCapture';
 import { compareEnquiryPreview, formatEnquiry, parseEnquiry, reviewEnquiryEta, type ParserPort } from './parser';
@@ -73,13 +74,20 @@ export function batchFields(row: BatchDraft, changes: Partial<BatchDraft['review
   return { ...row, reviewed, pasted: undefined, suggestion: undefined, lookupError: undefined };
 }
 
-export function batchProblem(row: BatchDraft, message: string): string {
+export function batchReview(row: BatchDraft, message: string) {
+  const validEta = !!reviewEnquiryEta(row.reviewed.eta).eta;
+  const warnings = batchWarnings(row.reviewed, validEta);
+  const problem = batchProblem(row, message, validEta) || (warnings.length ? 'Review' : '');
+  return { problem, warnings };
+}
+
+function batchProblem(row: BatchDraft, message: string, validEta: boolean): string {
   const r = row.reviewed;
   if (row.pasted) return 'Check IMO';
   if (row.previewConflict) return 'Check preview';
   if (supplierPortById(r.portId ?? '')?.countryCode !== 'SG') return 'Check port';
   if (!r.vessel.trim()) return 'Check vessel';
-  if (!reviewEnquiryEta(r.eta).eta) return 'Check ETA';
+  if (!validEta) return 'Check ETA';
   if (!r.products.length || r.products.some(p => (parseProductQuantity(p.quantityText)?.max ?? Infinity) > 1000000)) return 'Check quantities';
   if (r.warnings.some(warning => {
     const grade = warning.match(/^(?:Confirm the |Conflicting )?(HSFO|VLSFO|LSMGO) quantit/i)?.[1];

@@ -97,6 +97,7 @@ async function fixture(context, records=new Map(), operations=new Map()) {
             vessel:body.reviewed.vessel,imo:body.reviewed.imo,eta:body.reviewed.eta,products:body.reviewed.products,port:body.reviewed.portId===sg.id?sg:null,
             queue:confirmed&&body.reviewed.portId===sg.id?{status:'awaiting_connection',queuedAt:stamp,
               spcDestination:body.spcDestination??prior?.queue?.spcDestination}:null,
+            batchId:prior?.batchId,batchPosition:prior?.batchPosition,batchSize:prior?.batchSize,
             createdAt:prior?.createdAt??stamp,updatedAt:stamp,confirmedAt:confirmed?stamp:null};
           records.set(item.id,structuredClone(item));response={requestId:body.requestId,item:structuredClone(item)};operations.set(body.requestId,response);
         }
@@ -536,6 +537,11 @@ async function exerciseBatch(page, shot, dual) {
   await group.locator('.email-batch-toggle').click();
   await expect(group.locator('.center-incoming-row')).toHaveCount(3);
   if (viewport.width <= 760) await expect(group.locator('.phone-summary')).toHaveText(['SAMPLE RIVER','SAMPLE LAKE','SAMPLE RIVER']);
+  if (viewport.width <= 760) {
+    const bounds=await group.boundingBox(), last=await group.locator('.center-incoming-row').last().boundingBox();
+    assert.ok(await group.evaluate(el=>parseFloat(getComputedStyle(el).borderLeftWidth)>=3));
+    assert.ok(last.x>bounds.x && last.y+last.height<=bounds.y+bounds.height+1);
+  }
   await group.getByText('BULK REVIEW').click();
   const modal=page.getByRole('dialog',{name:/^(BULK REVIEW|REVIEW EMAIL BATCH)$/});
   await expect(modal).toHaveAccessibleName(viewport.width<=760?'BULK REVIEW':'REVIEW EMAIL BATCH');
@@ -763,7 +769,7 @@ async function exerciseMultiple(context,theme,engine) {
   page.on('request', r=>requests.push(new URL(r.url()).pathname));
   page.on('pageerror',error=>errors.push(error.message));
   await page.addInitScript(theme=>localStorage.setItem('ecosystem.theme.v1',theme),theme);
-  const parts=['1, SAMPLE SUN / ETA 12 JAN SGP / LSMGO 90 MT\n','2, SAMPLE SEA / ETA 13 JAN SGP / VLSFO 110 MT'];
+  const parts=['1, SAMPLE SUN / ETA 12 JAN SGP / VLSFO (180CST) 90 MT\n','2, SAMPLE SEA / ETA 13 JAN 202 SGP / LSMGO 110 MT'];
   const batchId='71000000-0000-4000-8000-000000000003';
   const command='71000000-0000-4000-8000-000000000004';
   const original=parts.join('');
@@ -782,9 +788,22 @@ async function exerciseMultiple(context,theme,engine) {
     split=body;
     return r.fulfill({json:{batchId,size:2}});
   });
-  await page.route('**/api/enquiries/records?batch=*',r=>r.fulfill({json:{ownerId:owner.id,batchId,items:parts.map((rawText,i)=>({
-    rawText,multiple:true,record:null,receivedAt:receipt.receivedAt,inboxId:'72000000-0000-4000-8000-00000000000'+i,
-  }))}}));
+  const members=parts.map((rawText,i)=>({rawText,multiple:true,receivedAt:receipt.receivedAt,inboxId:'72000000-0000-4000-8000-00000000000'+i}));
+  await page.route('**/api/enquiries/records?batch=*',r=>{
+    if (r.request().method()==='GET') return r.fulfill({json:{ownerId:owner.id,batchId,items:members.map(row=>({
+      ...row,record:[...state.records.values()].find(item=>item.source.inboxId===row.inboxId)??null,
+    }))}});
+    const {action,items,requestId}=r.request().postDataJSON();
+    assert.equal(action,'save-batch');
+    for (const [i,item] of items.entries()) {
+      const {id,expectedRevision,reviewed}=item;
+      assert.equal(expectedRevision,state.records.get(id)?.revision??0);
+      state.records.set(id,{...item,...reviewed,ownerId:owner.id,ownerName:owner.displayName,revision:expectedRevision+1,
+        batchId,batchPosition:i+1,batchSize:items.length,status:'draft',port:sg,reference:'SAMPLE-'+i,queue:null,
+        createdAt:receipt.receivedAt,updatedAt:receipt.receivedAt,confirmedAt:null});
+    }
+    return r.fulfill({json:{requestId,ids:items.map(item=>item.id)}});
+  });
   await page.route('**/api/parser/fix',r=>{
     ai++;
     const {requestId,action}=r.request().postDataJSON();
@@ -836,6 +855,63 @@ async function exerciseMultiple(context,theme,engine) {
     assert.ok(state.writes.every(v=>v.action==='save'));
     assert.deepEqual(errors,[]);
     await shot('batch');
+    const send=batch.getByRole('button',{name:/SEND TO/});
+    const first=batch.locator('.email-batch-line').first(), last=batch.locator('.email-batch-line').last();
+    await first.locator('.email-batch-imo input').fill('9319466');
+    await last.locator('.email-batch-imo input').fill('9876543');
+    await expect(batch.getByText('0 / 2 READY')).toBeVisible();
+    await expect(first.locator('.email-batch-status')).toHaveText(/review/i);
+    await expect(first).toContainText(/180 spotted/i);
+    await expect(last).toContainText(/Incomplete year/i);
+    await expect(send).toBeDisabled();
+    if (width<=760) {
+      const back=work.getByRole('button',{name:'Back to bulk review'});
+      const edit=first.getByRole('button',{name:'Save drafts and edit SAMPLE SUN'});
+      await expect(edit.locator('svg.lucide-square-pen')).toBeVisible();
+      await edit.click();
+      const spec=work.getByRole('button',{name:'180cst max',exact:true});
+      await expect(work.locator('.enquiry-review')).toContainText(/180 spotted/i);
+      state.failNext=width===320;
+      await spec.click();
+      await back.click();
+      if (width===320) {
+        await expect(work.getByRole('alert')).toBeVisible();
+        await expect(spec).toHaveAttribute('aria-pressed','true');
+        await expect(batch).toHaveCount(0);
+        await back.click();
+      }
+      await expect(batch.getByText('1 / 2 READY')).toBeVisible();
+      await expect(first).toContainText('180CST MAX');
+      await expect(first).not.toContainText(/180 spotted/i);
+      await expect(send).toBeDisabled();
+      await last.getByRole('button',{name:'Save drafts and edit SAMPLE SEA'}).click();
+      const eta=work.getByLabel('ETA',{exact:true});
+      await eta.fill('13 JAN 202');
+      await expect(eta).toHaveAttribute('aria-invalid','true');
+      await expect(work.locator('.enquiry-review')).toContainText(/Incomplete year/i);
+      await eta.fill('13 JAN 2027');
+      await expect(eta).toHaveAttribute('aria-invalid','false');
+      await expect(work.locator('.enquiry-review').filter({hasText:/Incomplete year/i})).toHaveCount(0);
+      await back.click();
+      await expect(batch.getByText('2 / 2 READY')).toBeVisible();
+      await expect(batch.locator('.batch-warning')).toHaveCount(0);
+      await expect(send).toBeEnabled();
+      await shot('corrected');
+      await edit.click();
+      await expect(spec).toHaveAttribute('aria-pressed','true');
+      await spec.click();
+      await back.click();
+      await expect(batch.getByText('1 / 2 READY')).toBeVisible();
+      await expect(first).toContainText(/180 spotted/i);
+      await expect(send).toBeDisabled();
+    } else {
+      await last.getByRole('button',{name:'Edit date and quantities for SAMPLE SEA'}).click();
+      await last.getByLabel('ETA',{exact:true}).fill('13 JAN 2027');
+      await expect(last).not.toContainText(/Incomplete year/i);
+      await expect(batch.getByText('1 / 2 READY')).toBeVisible();
+      await expect(send).toBeDisabled();
+    }
+    assert.deepEqual(errors,[]);
   } catch(error) { await shot('failure').catch(()=>{}); throw error; }
 }
 

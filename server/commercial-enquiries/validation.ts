@@ -5,7 +5,7 @@ import { supplierPortById } from '../../shared/supplierPorts.ts';
 import { snapshot } from '../parser/validation.ts';
 import { ApiError } from '../auth/validation.ts';
 import type { EmailBatchWrite, SentBatchWrite } from '../../shared/commercialEnquiries.ts';
-import { combinedSingaporeMessage } from '../../shared/singaporeMessage.ts';
+import { batchWarnings, combinedSingaporeMessage } from '../../shared/singaporeMessage.ts';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function fail(): never { throw new ApiError(400, 'Invalid enquiry request.'); }
 function object(value: unknown, keys: string[]): Record<string, unknown> {
@@ -56,7 +56,8 @@ export function emailBatchWrite(value: unknown, batchId: string): EmailBatchWrit
     new Set(items.map(row => row.id)).size !== items.length) return fail();
   if (sending) {
     if (items.some(item => item.spcDestination !== items[0].spcDestination)) return fail();
-    if (items.some(({reviewed}) => !reviewed.portId || supplierPortById(reviewed.portId)?.countryCode !== 'SG') ||
+    // commercialMutation has already validated each confirmed ETA.
+    if (items.some(({reviewed}) => !reviewed.portId || supplierPortById(reviewed.portId)?.countryCode !== 'SG' || batchWarnings(reviewed, true).length) ||
       !combinedSingaporeMessage(items.map(item => item.reviewed)))
       throw new ApiError(400, 'Check all Singapore enquiries before sending.');
   }

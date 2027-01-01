@@ -24,7 +24,9 @@
   & .center-queue-divider {display:none}
   & .center-sidebar .center-incoming {margin:0}
   & .center-incoming-list .button {font-size:13px; padding-inline:10px}
-  & .email-batch-group > .email-batch-bar {margin-block:8px; padding:3px 6px; border:1px solid var(--line); background:var(--ui-field)}
+  & .email-batch-group {border-left:3px solid var(--ui-link); padding-left:6px; margin-bottom:16px}
+  & .email-batch-group > .email-batch-bar {margin-bottom:8px; padding:3px 6px; border:1px solid var(--line); background:var(--ui-selection)}
+  & .email-batch-toggle {flex-basis:110px}
   & .center-incoming-row > .center-lifecycle {
     flex-basis:100%; padding:0; gap:0; border-top:1px solid var(--line);
     & > button {

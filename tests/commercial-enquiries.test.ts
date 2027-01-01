@@ -10,6 +10,7 @@ import {handleCommercialEnquiries} from '../server/commercial-enquiries/handler.
 import {commercialMutation,commercialQuery,emailBatchWrite} from '../server/commercial-enquiries/validation.ts';
 import {commercialNodeRequest} from '../server/commercial-enquiries/node.ts';
 import {ApiError} from '../server/auth/validation.ts';
+import {enquirySourceWarnings, incompleteYearWarning} from '../src/lib/parser.ts';
 const origin='https://eco.example.test',url=origin+'/api/enquiries/records',config={origin,deploymentOrigin:'https://staged.example.test'} as AuthConfig;
 const user:AccessUser={id:randomUUID(),email:'synthetic@example.test',displayName:'Synthetic',officeId:'CREDIT',officeName:'Credit',isActive:true,activated:true,isAdmin:false,isSpcTrader:false,isManager:false,passwordChangeSuggested:false,revision:1};
 const payload=()=>({dataMode:'live',requestId:randomUUID(),id:randomUUID(),expectedRevision:0,action:'confirm',source:{rawText:'SYNTHETIC PORT SINGAPORE',parsed:null,parserVersion:null,inboxId:null},reviewed:{vessel:'SYNTHETIC',imo:'9876543',eta:'20 OCT',portId:'port-singapore',buyerText:null,buyerId:null,products:[{grade:'VLSFO',quantityText:'100-200'}],remarks:'',rmk:false,viscosity:[],formattedText:'SYNTHETIC',warnings:[]}});
@@ -118,6 +119,20 @@ test('complete owned email batches use one RPC and reject skipped checks before 
  const f=fixture();
  f.gateway.authenticatedRpc=async<T>()=>({batchId,ownerId:randomUUID(),items:[]} as T);
  assert.equal((await handleCommercialEnquiries(get('?batch='+batchId),config,f.gateway)).status,404);
+});
+test('bulk send checks outstanding cautions, not the saved source warning list',()=>{
+  const batchId=randomUUID(), items=[1,2].map(()=>({...payload(),source:{...payload().source,inboxId:randomUUID()}}));
+  const batch={action:'confirm-batch',dataMode:'live',batchId,requestId:randomUUID(),items};
+  const submit=(change:object)=>emailBatchWrite({...batch,items:[items[0],{...items[1],reviewed:{...items[1].reviewed,...change}}]},batchId);
+  const warnings=[...enquirySourceWarnings('180CST'),incompleteYearWarning];
+  const corrected={warnings,viscosity:['180cst max'],eta:'20 OCT 2027'};
+  assert.throws(()=>submit({warnings}),ApiError);
+  assert.throws(()=>submit({...corrected,viscosity:['120cst max']}),ApiError);
+  assert.throws(()=>submit({...corrected,eta:'20 OCT 202'}),ApiError);
+  assert.throws(()=>submit({...corrected,warnings:[...warnings,...enquirySourceWarnings('CBM')]}),ApiError);
+  assert.deepEqual(submit(corrected).items[1].reviewed.warnings,warnings);
+  const drafts=items.map(item=>({...item,action:'save',reviewed:{...item.reviewed,warnings}}));
+  assert.deepEqual(emailBatchWrite({...batch,action:'save-batch',items:drafts},batchId).items,drafts);
 });
 test('commercial reads and writes require active authentication and LIVE',async()=>{
  for(const actor of [null,{...user,isActive:false},{...user,activated:false}]){const f=fixture(actor);for(const r of [get(),post(payload())])assert.equal((await handleCommercialEnquiries(r,config,f.gateway)).status,401);assert.deepEqual(f.calls,[]);}

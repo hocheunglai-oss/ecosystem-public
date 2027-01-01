@@ -1,10 +1,10 @@
 import { useMobileInterface } from './mobile';
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Maximize2, Pencil, Send, Sparkles, X } from 'lucide-react';
+import { ExternalLink, Pencil, Send, Sparkles, SquarePen, X } from 'lucide-react';
 import { useSpcDestination } from './SpcDestinationPicker';
 import { type CommercialEnquiryMutation, type EmailBatchWrite, type SpcGroups } from '../shared/commercialEnquiries';
 import { combineMessageParts, formatReviewedMessage } from '../shared/singaporeMessage';
-import { directoryImos, batchDraft, batchFields, batchProblem, batchQuantity, suggestImo, vesselKey, type BatchDraft, type BatchLookups } from './lib/emailBatch';
+import { directoryImos, batchDraft, batchFields, batchReview, batchQuantity, suggestImo, vesselKey, type BatchDraft, type BatchLookups } from './lib/emailBatch';
 import { enquiryRemarkParts } from './lib/parser';
 import { EnquiryEtaInput } from './EnquiryEtaInput';
 import { vesselAndImo } from './lib/vesselSnippet';
@@ -20,9 +20,10 @@ export default function EmailBatchDialog(props: React.ComponentProps<typeof Sent
   return 'owner' in props ? <SentBatchDialog {...props} /> : <DraftBatchDialog {...props} />;
 }
 
-function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: {
+function DraftBatchDialog({ batchId, lookups, spcGroups, editedId, onClose, onComplete }: {
   spcGroups?: SpcGroups;
   batchId: string;
+  editedId?: string;
   lookups: BatchLookups;
   onClose: () => void;
   onComplete: (write: Omit<EmailBatchWrite, 'requestId'>, editId?: string) => void;
@@ -39,6 +40,10 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
   const [discard, setDiscard] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const ports = useRef(state.ports);
+  const editedRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    editedRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [editedId, rows.length]);
   useEffect(() => {
     const run = new AbortController();
     controller.current = run;
@@ -57,8 +62,8 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
   const messages = rows.map(({reviewed}) => formatReviewedMessage({
     ...reviewed, specialTerms: enquiryRemarkParts(reviewed.remarks.toUpperCase()),
   }));
-  const issues = rows.map((row, i) => batchProblem(row, messages[i]));
-  const incomplete = issues.filter(Boolean).length;
+  const reviews = rows.map((row, i) => batchReview(row, messages[i]));
+  const incomplete = reviews.filter(review => review.problem).length;
   const locked = busy || rows.length < 2;
   const { openImo, pasteImo } = useImoHandoff(id => {
     const row = rows.find(item => item.id === id);
@@ -156,11 +161,12 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
         <div className="email-batch-rows">
           {rows.map((row, index) => {
             const r = row.reviewed;
+            const { problem, warnings } = reviews[index];
             const details = (messages[index] || r.formattedText).split(' / ').slice(1).join(' / ');
             const sourceLink = !row.suggestion?.edition && row.suggestion?.url;
             const url = sourceLink || 'https://www.google.com/search?q=' + encodeURIComponent(r.vessel + ' vessel IMO ' + (row.suggestion?.value || r.imo));
             const noMatch = row.lookupError === 'No verified match';
-            return <div key={row.id} className="email-batch-line">
+            return <div key={row.id} className="email-batch-line" ref={row.id === editedId ? editedRow : undefined}>
               <div className="email-batch-summary">
                 <input id={row.id} aria-label={'Vessel ' + (index + 1)}
                   aria-invalid={noMatch}
@@ -173,8 +179,8 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
                     aria-label={'Edit date and quantities for ' + r.vessel} aria-expanded={editing === row.id}
                     onClick={() => setEditing(editing === row.id ? undefined : row.id)}><Pencil size={16} /></button>}
                   <button type="button" className="icon-button" disabled={cannotSave}
-                    aria-label={'Save drafts and edit ' + r.vessel} title="OPEN FULL ENQUIRY"
-                    onClick={() => void submit(false, row.id)}><Maximize2 size={16} /></button>
+                    aria-label={'Save drafts and edit ' + r.vessel} title="EDIT FULL ENQUIRY"
+                    onClick={() => void submit(false, row.id)}><SquarePen size={16} /></button>
                 </div>}
               </div>
               <div className="email-batch-imo">
@@ -195,12 +201,12 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
                     <X size={16} /></button>
                 </> : row.suggestion ? <button className="button secondary" type="button" disabled={busy}
                   onClick={() => edit(row.id, { imo: row.suggestion!.value })}>CONFIRM {row.suggestion.value}</button>
-                : !noMatch && issues[index] === 'Check IMO' && !r.imo.trim()
+                : !noMatch && problem === 'Check IMO' && !r.imo.trim()
                   ? <button type="button" className="button secondary" disabled={busy || !!progress}
                     aria-label={'Look up IMO for ' + r.vessel}
                     onClick={() => void lookup([vesselKey(r.vessel)])}>{row.lookupError ? 'RETRY' : 'LOOK UP IMO'}</button>
-                : <label htmlFor={noMatch ? row.id : undefined} className={issues[index] ? 'batch-warning' : ''}>
-                  {row.lookupError || issues[index] || 'Ready'}</label>}
+                : <label htmlFor={noMatch ? row.id : undefined} className={problem ? 'batch-warning' : ''}>
+                  {row.lookupError || problem || 'Ready'}</label>}
               </div>
               {editing === row.id && <div className="batch-row-fields">
                 <Field label="ETA">
@@ -218,7 +224,7 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, onClose, onComplete }: 
               </div>}
               {!row.pasted && row.suggestion?.edition && <a className="batch-citation" href={row.suggestion.url}
                 target="_blank" rel="noopener noreferrer">European Commission · EMSA · EU MRV {row.suggestion.edition}</a>}
-              {r.warnings.filter(w => /^WARNING:|non-MT quantity unit/i.test(w)).map(w => <div className="batch-warning" key={w}>{w}</div>)}
+              {warnings.map(w => <div className="batch-warning" key={w}>{w}</div>)}
             </div>;
           })}
         </div>

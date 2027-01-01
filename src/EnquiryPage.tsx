@@ -82,7 +82,7 @@ const tabLabels: Record<Tab, string> = {
   Credit: "Buyers and Credit",
 };
 type EnquiryEdit = 'amend' | 'reoffer';
-type Selection = { kind: "new" | "incoming" | "record"; id: string; edit?: EnquiryEdit };
+type Selection = { kind: "new" | "incoming" | "record"; id: string; edit?: EnquiryEdit; returnBatchId?: string };
 type PendingEnquiryWrite = { input: CommercialEnquiryMutation; version: number };
 type Draft = {
   raw: string;
@@ -215,7 +215,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   const [linked, setLinked] = useState<Record<string, string>>({});
   const buyerCreditAvailable = useBuyerCreditAvailable();
   const { items, selected, select, clearSelection, retry: refreshInbox } = useInbox();
-  const [batch, setBatch] = useState<{ id: string; sent: boolean; initialAction?: SentBatchWrite['action'] } | null>(
+  const [batch, setBatch] = useState<{ id: string; sent: boolean; initialAction?: SentBatchWrite['action']; editedId?: string } | null>(
     liveEnabled && canTrade(actor) && context?.emailBatchId && !selected?.enquiryId && selected?.batchId === context.emailBatchId
       ? { id: context.emailBatchId, sent: false } : null);
   const batchLookups = useMemo<BatchLookups>(() => ({ results: new Map(), starts: [] }), [actor.id, liveEnabled]);
@@ -249,6 +249,10 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       if (flushDraft.current && !await flushDraft.current()) return;
       setReview(false);
       clearSelection();
+      if (selection.returnBatchId && drafts.current.get(key)?.shared?.status !== 'confirmed') {
+        setSelection(blankSelection());
+        setBatch({ id: selection.returnBatchId, sent: false, editedId: selection.id });
+      }
     } finally { selectionPending.current = false; }
   }
   const [unreadOnly, setUnreadOnly] = useState(Boolean(context?.unreadOnly));
@@ -297,7 +301,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       if (item?.source.inboxId) setLinked(current => ({ ...current, [item.source.inboxId!]: item.id }));
     }).catch(error => { if (!controller.signal.aborted) setDetailError(error instanceof Error ? error.message : 'Enquiry is unavailable.'); });
     return () => controller.abort();
-  }, [actor.id, key, selection.edit, needsDetail, detailReload]);
+  }, [actor.id, key, selection.edit, selection.returnBatchId, needsDetail, detailReload]);
   useEffect(() => {
     if (selected && (mobile && !batch && !review || selection.kind !== 'incoming' || selection.id !== selected.id)) {
       void navigate({ kind: 'incoming', id: selected.id });
@@ -422,7 +426,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       if (mobile && !reviewing) listScroll.current = container.current?.closest('dialog')?.scrollTop ?? 0;
       setReview(true);
       // Changing mode reloads the record. Do not briefly mount an editor with stale details.
-      if (next.edit !== selection.edit) setRemote(null);
+      if (next.edit !== selection.edit || next.returnBatchId !== selection.returnBatchId) setRemote(null);
       setSelection(next);
       setTab('Enquiry');
     } finally {
@@ -470,7 +474,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     setBatchOpen(current => ({ ...current, [write.batchId]: true }));
     const sending = write.action === 'confirm-batch';
     if (sending) batchLookups.results.delete(write.batchId);
-    if (editId) chooseRecord(editId);
+    if (editId) void navigate({ kind: 'record', id: editId, returnBatchId: write.batchId });
     else if (selection.id in links || write.items.some(item => item.id === selection.id)) clearCancelledSelection();
     notify(sending ? 'Queued one WhatsApp message for SPC.' : 'Enquiry drafts saved.');
     refreshInbox();
@@ -698,7 +702,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     const actions = selectedRow && selectedRow.status !== 'draft' && draftActions !== false ? sharedRow(selectedRow, true)
       : saved && saved.status !== 'draft' ? queueRecord(saved, true) : draftActions;
     return <MobileHeader title={currentDraft?.fields.vessel || selectedRow?.vessel || incomingVessels.get(selection.id) || ''}
-      back={back} close={onClose} key={key}>
+      back={back} toBatch={!!selection.returnBatchId && currentDraft?.shared?.status !== 'confirmed'} close={onClose} key={key}>
       {hasPort ? <>
         <div className="center-draft-actions">
           <button type="button" onClick={() => setTab('Intelligence')}><MapPin size={17}/>{tabLabels.Intelligence}</button>
@@ -750,7 +754,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     <div ref={container} className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
       {batch && liveEnabled && <Suspense fallback={<p role="status">Loading batch...</p>}>
         <EmailBatchDialog key={batch.id} batchId={batch.id} onClose={() => setBatch(null)}
-          {...batch.sent ? {owner: actor.id, initialAction: batch.initialAction, onComplete: sentBatchComplete} : {lookups: batchLookups, spcGroups: commercial.spcGroups, onComplete: batchComplete}} />
+          {...batch.sent ? {owner: actor.id, initialAction: batch.initialAction, onComplete: sentBatchComplete} : {lookups: batchLookups, spcGroups: commercial.spcGroups, editedId: batch.editedId, onComplete: batchComplete}} />
       </Suspense>}
       {decision && <EnquiryDecisionDialog enquiry={decision.enquiry} action={decision.action}
         onClose={() => setDecision(undefined)} onSaved={finishDecision} />}
@@ -959,8 +963,8 @@ function Composer({
   const remarks = enquiryRemarkParts(fields.remarks);
   const terms = remarks.map(part => part.toUpperCase());
   const rmk500 = terms.includes(fuelSpecifications.hsfo);
-  const warnings = new Set(acknowledgeEnquiryCautions(fields.warnings, rmk || rmk500, viscosity)
-    .filter(warning => (!etaReview.eta || !isDeliveryDateWarning(warning)) && (!port || !isPortSelectionWarning(warning))));
+  const warnings = new Set(acknowledgeEnquiryCautions(fields.warnings, rmk || rmk500, viscosity, !!etaReview.eta)
+    .filter(warning => !port || !isPortSelectionWarning(warning)));
   if (dataMode === 'live') warnings.delete('Buyer is not matched. Select an entity or request a new customer.');
   for (const warning of etaReview.warnings) warnings.add(warning);
   if (reviewing) {

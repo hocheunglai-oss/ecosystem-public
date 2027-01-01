@@ -111,9 +111,10 @@ function explicitViscosities(text: string) {
   return enquiryViscosities.filter(term => found.includes(term))
 }
 
-export function acknowledgeEnquiryCautions(warnings: string[], rmk: boolean, viscosity: readonly string[]) {
+export function acknowledgeEnquiryCautions(warnings: string[], rmk: boolean, viscosity: readonly string[], validEta = false) {
   const selected = viscosity.length === 1 ? viscosity[0].split('cst')[0] : undefined
   return warnings.flatMap(warning => {
+    if (validEta && isDeliveryDateWarning(warning)) return []
     const terms = /^WARNING: ((?:80|120|180|RMK)(?: \/ (?:80|120|180|RMK))*) spotted\./.exec(warning)?.[1].split(' / ')
     if (!terms || warning !== formatSpcCautionWarning(terms)) return [warning]
     const remaining = terms.filter(term => term !== selected && !(term === 'RMK' && rmk))
@@ -158,7 +159,9 @@ function namedEndpoint(day: string, month: string, year?: string) {
   return { day: Number(day), month: monthNames.indexOf(month.slice(0, 3).toLowerCase()) + 1, year: year ? Number(year) : undefined }
 }
 
-export const isDeliveryDateWarning = (message: string) => /\bdelivery (?:date|window|month|range)\b/i.test(message)
+export const incompleteYearWarning = 'WARNING: Incomplete year. Check ETA.'
+export const incompleteYear = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(?:19|20)\d\b(?!\s*(?:m(?:t|etric)|tons?))/i
+export const isDeliveryDateWarning = (message: string) => message === incompleteYearWarning || /\bdelivery (?:date|window|month|range)\b/i.test(message)
 
 /** Keep date assumptions out of the reusable upstream modules. */
 function reviewedEta(source: string, fallbackEta: string, knownYear?: number, referenceDay?: string): { eta: string; warnings: string[] } {
@@ -288,6 +291,7 @@ function reviewedEta(source: string, fallbackEta: string, knownYear?: number, re
 }
 
 export function reviewEnquiryEta(value: string, referenceDay?: string) {
+  if (incompleteYear.test(value)) return { eta: '', display: '', warnings: [incompleteYearWarning] }
   const source = 'ETA: ' + value.trim().replace(/[–—−]/g, '-')
   const result = reviewedEta(source, '', undefined, referenceDay)
   return !result.eta && !result.warnings.length && value.trim()
@@ -308,7 +312,7 @@ export function formatEnquiryEta(value: string) {
 /** Keep the explicit years when a trader edits the existing delivery months. */
 export function retainEnquiryEtaYears(value: string, original: string) {
   const years = original.match(yearPattern) ?? []
-  if (!years.length || value.match(yearPattern) || !datedText.test(value)) return value
+  if (!years.length || value.match(yearPattern) || incompleteYear.test(value) || !datedText.test(value)) return value
   const months = (text: string) => [...new Set((text.replace(compactNamedDate, '$1 ').match(monthPattern) ?? []).map(term => term.slice(0, 3).toLowerCase()))].join(',')
   if (months(value) !== months(original)) return value
   if (years.length === 1) return `${value.trim()} ${years[0]}`

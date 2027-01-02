@@ -26,7 +26,7 @@ import type { SpcGroups, EmailBatchWrite, SentBatchWrite } from '../shared/comme
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
 import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, Plus, Inbox, Send } from "lucide-react";
+import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, Plus, Inbox, Layers, Send, TriangleAlert } from "lucide-react";
 import { useDemo } from "./store";
 import { useInbox, type IncomingEnquiry } from "./inbox";
 import { parseSplitOrder } from './lib/parseSplitOrder';
@@ -303,7 +303,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       if (item?.source.inboxId) setLinked(current => ({ ...current, [item.source.inboxId!]: item.id }));
     }).catch(error => { if (!controller.signal.aborted) setDetailError(error instanceof Error ? error.message : 'Enquiry is unavailable.'); });
     return () => controller.abort();
-  }, [actor.id, key, selection.edit, selection.returnBatchId, needsDetail, detailReload]);
+  }, [actor.id, key, needsDetail, detailReload]);
   useEffect(() => {
     if (selected && (mobile && !batch && !review || selection.kind !== 'incoming' || selection.id !== selected.id)) {
       void navigate({ kind: 'incoming', id: selected.id });
@@ -427,8 +427,12 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       else clearSelection();
       if (mobile && !reviewing) listScroll.current = container.current?.closest('dialog')?.scrollTop ?? 0;
       setReview(true);
-      // Changing mode reloads the record. Do not briefly mount an editor with stale details.
-      if (next.edit !== selection.edit || next.returnBatchId !== selection.returnBatchId) setRemote(null);
+      // Reload when entering or leaving an edit by navigation. A successful write
+      // already returns the new revision, so returning to view after saving needs no GET.
+      if (next.edit !== selection.edit || next.returnBatchId !== selection.returnBatchId) {
+        setRemote(null);
+        setDetailReload(value => value + 1);
+      }
       setSelection(next);
       setTab('Enquiry');
     } finally {
@@ -517,8 +521,8 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
           (item.queue?.alert || (item.queue?.attempts ?? 0) >= 2 || (item.queue?.userRetries ?? 0) > 0) &&
           <DispatchAlertButton key={item.revision} item={item} refresh={() => void commercial.reload()} />;
     const mobileRow = mobile && !actionsOnly;
-    const actions = canDecide && !(mobileRow && isDraft) && <div className="center-lifecycle" aria-label={name + ' actions'}>
-        {!mobileRow && retry}
+    const actions = canDecide && !mobileRow && <div className="center-lifecycle" aria-label={name + ' actions'}>
+        {retry}
         {alertControl}
         {canAmend && open && <button type="button" onClick={() => chooseRecord(item.id, 'amend')}>{actionsOnly && <Pencil size={17}/>}AMEND</button>}
         {singapore && open && <>
@@ -537,6 +541,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
         <MobileSummary vessel={name} failed={failed} retry={canRetry}
           status={!isDraft && item.queue && item.queue.delivery !== 'sent' ? label : ''} /> : summary}</button>
       {mobile && retry}
+      {mobile && alertControl && <div className="center-lifecycle">{alertControl}</div>}
       {actions}
     </article>;
   }
@@ -629,7 +634,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
             context={isDraft ? state.companies.find(company => company.id === enquiry.buyerId)?.name : undefined}
             status={enquiry.status === 'postponed' ? 'Postponed' : enquiry.status === 'sent' ? 'Confirmed' : ''} />}
         </button>
-        {actions}
+        {!mobile && actions}
       </article>
     );
   }
@@ -671,27 +676,42 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       const sentCount = sent ? 0 : commercial.rows.filter(row => row.batchId === id && row.status === 'confirmed').length;
       const size = Math.max(members.length, first.batchSize - sentCount);
       if (size === 1) return render(members[0]);
-      const count = size === members.length ? size + ' ENQUIRIES' : first.batchSize + ' IN BATCH';
+      const total = size === members.length ? size : first.batchSize;
+      const count = total + (size === members.length ? ' ENQUIRIES' : ' IN BATCH');
       const groupKey = sent ? 'sent:' + id : id;
       const expanded = batchOpen[groupKey] ?? (!mobile && (sent || size < 3 || members.some(({item}) => item.id === selection.id)));
       const prefix = members[0].name.trim().split(/\s+/)[0]?.toUpperCase();
       const label = prefix && members.every(m => m.name.trim().split(/\s+/)[0]?.toUpperCase() === prefix)
         ? prefix : 'EMAIL';
       const canResend = sent && members.some(({item}) => 'batchCanResend' in item && item.batchCanResend);
+      const compact = mobile && !expanded;
+      const trader = canTrade(actor);
+      const issue = compact && sent && members.find(({item}) => 'queue' in item &&
+        (item.queue?.delivery === 'failed_before_send' || item.queue?.delivery === 'manual_review'))?.item;
+      const warning = issue && 'queue' in issue && issue.queue ? deliveryLabel(issue.queue) : undefined;
+      const badge = compact && <span className="phone-batch-count"><Layers size={16} aria-hidden="true"/>{total}</span>;
       return <div key={id} className="email-batch-group"
         ref={mobile && context?.emailBatchId === id ? (sent ? sentBatchTarget : newBatchTarget) : undefined}>
         <div className="email-batch-bar">
           <button type="button" className="email-batch-toggle" aria-expanded={expanded}
+            aria-label={mobile ? label + ' · ' + count : undefined} aria-description={warning}
             onClick={() => setBatchOpen(current => ({ ...current, [groupKey]: !expanded }))}>
-            <ChevronRight size={16} /><strong>{label}{mobile ? ' · ' : ' - '}{count}</strong>
+            {!mobile && <ChevronRight size={16} />}
+            <strong>{label}{!compact && (mobile ? ' · ' : ' - ') + count}</strong>
+            {warning && <TriangleAlert className="phone-batch-alert" size={17} />}
+            {!trader && badge}
+            {mobile && <ChevronRight size={18} />}
           </button>
-          {canTrade(actor) && <div className="email-batch-actions">
+          {trader && (compact ?
+            <button className="phone-batch-review" type="button" aria-label="BULK REVIEW" aria-description={label + ' · ' + count} title="Bulk review"
+              onClick={() => void reviewBatch(id, sent)}>{badge}</button>
+            : <div className="email-batch-actions">
             {canResend && <button type="button" className="button primary" disabled={retrying}
               onClick={() => void reviewBatch(id, true, 'retry-batch')}>RESEND</button>}
             <button type="button" className="button secondary" onClick={() => void reviewBatch(id, sent)}>BULK REVIEW</button>
             {sent && <button type="button" className="button secondary" disabled={retrying}
               onClick={() => void reviewBatch(id, true, 'cancel-batch')}>CANCEL</button>}
-          </div>}
+          </div>)}
         </div>
         {expanded && members.sort((a,b) => (a.item.batchPosition ?? 0) - (b.item.batchPosition ?? 0)).map(render)}
       </div>;
@@ -702,6 +722,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   const selectedRow = commercial.rows.find(item => item.id === selectedId);
   const recordActions = reviewing && (selectedRow && selectedRow.status !== 'draft' ? sharedRow(selectedRow, true)
     : saved && saved.status !== 'draft' && queueRecord(saved, true));
+  const queueRows = (rows: React.ReactNode) => mobile ? <div className="phone-rows">{rows}</div> : rows;
   const sidebar = (
       <aside className="center-sidebar" hidden={tab === "Intelligence" || reviewing}>
         {buyerCreditAvailable && buyer && <section className="center-credit-indicator" aria-label="Client credit">
@@ -719,11 +740,14 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
             <section className="center-queue-new" aria-label="New enquiries">
               {mobile ? <div className="phone-queue-heading">
                 <h3><Inbox size={19} aria-hidden="true"/>New</h3>
-                <button type="button" className="button primary" onClick={newEnquiry}><Plus size={16}/> New enquiry</button>
+                <button type="button" className="icon-button phone-new" aria-label="New enquiry" title="New enquiry"
+                  onClick={newEnquiry}><Plus size={21}/></button>
               </div> : <h3>New enquiries</h3>}
-              {localDrafts.map(([id, draft]) => newRow({ kind: 'new', id: id.slice(4) }, draft.fields.vessel || 'New enquiry', draft.fields.buyerText))}
-              {newQueue()}
-              {testDrafts.map(item => queueRecord(item))}
+              {queueRows(<>
+                {localDrafts.map(([id, draft]) => newRow({ kind: 'new', id: id.slice(4) }, draft.fields.vessel || 'New enquiry', draft.fields.buyerText))}
+                {newQueue()}
+                {testDrafts.map(item => queueRecord(item))}
+              </>)}
             </section>
             {!unreadOnly && [false, true].map(postponed => {
               const label = postponed ? 'Postponed enquiries' : 'Sent enquiries';
@@ -734,7 +758,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
               return <section className="center-queue-confirmed" key={label} aria-label={label}>
                 <div className="center-queue-divider" role="separator" aria-label={postponed ? label : 'Incoming and confirmed enquiries'} />
                 <h3>{mobile && !postponed ? <><Send size={19} aria-hidden="true"/>Sent</> : label}</h3>
-                {rows}
+                {queueRows(rows)}
               </section>;
             })}
           </div>
@@ -799,10 +823,13 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
           onOpen={onOpen}
           onChange={remember}
           onNew={newEnquiry}
-          editMode={selection.edit}
+          operation={selection.edit}
           flushDraft={flushDraft}
           onDecision={openDecision}
-          onSaved={sharedSaved}
+          onSaved={item => {
+            sharedSaved(item);
+            if (selection.edit && item.status === 'confirmed') setSelection({ kind: 'record', id: item.id });
+          }}
           onReload={reloadRecord}
         />}
       </div>
@@ -822,7 +849,7 @@ function Composer({
   onOpen,
   onChange,
   onNew,
-  editMode,
+  operation,
   flushDraft,
   onDecision,
   onSaved,
@@ -840,7 +867,7 @@ function Composer({
   onOpen: OpenWorkspace;
   onChange: (draft: Draft) => void;
   onNew: () => void;
-  editMode?: EnquiryEdit;
+  operation?: EnquiryEdit;
   flushDraft: { current: (() => Promise<boolean>) | null };
   onDecision: (enquiry: CommercialEnquirySummary, action: CommercialEnquiryDecision['action']) => Promise<void>;
   onSaved: (item: CommercialEnquiry) => void;
@@ -860,7 +887,6 @@ function Composer({
     currentDraft.current = updated;
     renderDraft(updated);
   }, []);
-  const [operation, setOperation] = useState(editMode);
   const [sending, setSending] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -1085,7 +1111,6 @@ function Composer({
         onChange(currentDraft.current);
         onSaved(item);
         if (final) {
-          setOperation(undefined);
           notify(item.queue ? deliveryLabel(item.queue) + '.' : 'Enquiry confirmed.');
         }
         return true;

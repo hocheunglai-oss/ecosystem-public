@@ -1,45 +1,83 @@
 /* The list scrolls with its workspace. Review owns one scroll area between two fixed rows. */
 :root[data-interface=mobile] #root [data-workspace=enquiry] {
-  & .center-main > [hidden] { display:none }
   & .phone-queue-heading, & .center-incoming-list h3, & .phone-header, & .phone-fold summary {
     display:flex; align-items:center; gap:7px; min-height:44px;
   }
-  & .phone-queue-heading {justify-content:space-between; margin:8px 0}
-  & .center-incoming-list h3 {margin:0; padding:0 1px; font-size:var(--ui-text-body)}
+  & .center-incoming-list {
+    --queue-tint:color-mix(in srgb,var(--ui-link) 11%,var(--ui-field));
+    padding:0 6px;
+  }
+  & .phone-queue-heading {justify-content:space-between; margin:6px 0 12px}
+  & .phone-queue-heading .phone-new {
+    --ui-control-surface:var(--ui-canvas);
+    width:44px;height:44px;border:0;color:var(--ui-link);
+    & svg {width:34px;height:34px;padding:6px;border-radius:50%;background:var(--queue-tint)}
+    &:active svg {background:var(--ui-selection)}
+  }
+  & .center-incoming-list h3 {margin:0}
   & .center-queue-new h3 svg {color:var(--ui-link)}
   & .center-queue-confirmed h3 {min-height:30px; margin:18px 0 8px}
   & .center-queue-confirmed h3 svg {color:var(--ui-success)}
   & .center-queue-confirmed + .center-queue-confirmed h3 { color:var(--ui-muted) }
   & .phone-fold summary svg:last-child { margin-left:auto }
-  & .center-incoming-row {
-    display:flex; flex-wrap:wrap; align-items:center; margin-bottom:8px;
-    border:1px solid var(--line); background:var(--ui-field);
+  & .phone-rows:not(:empty) {
+    display:grid;gap:1px;background:var(--ui-line);border:1px solid var(--ui-line);
+    border-radius:var(--ui-radius-control);overflow:hidden;
+  }
+  & .phone-rows :is(.center-incoming-row,.email-batch-group) {
+    border:0; border-radius:0; margin:0; background:var(--ui-field);
+  }
+  & .center-incoming-list .center-incoming-row {
+    display:flex; flex-wrap:wrap; align-items:center;
     &[data-delivery=failed_before_send] { background:color-mix(in srgb,var(--ui-danger) 4%,var(--ui-field)) }
     & > .button { margin-right:8px; color:var(--ui-danger); border-color:var(--ui-danger-border) }
   }
-  & .center-incoming-list .center-incoming-open { flex:1 0 60%; min-height:44px; padding:6px 10px }
+  & .center-incoming-list :is(.center-incoming-open,.email-batch-toggle) {
+    flex:1 0 60%; min-height:61px; padding:8px 14px 8px 16px;
+    &:focus-visible {outline-offset:-3px}
+    &:hover {background:transparent}
+    &:active {background:var(--ui-selection)}
+    & strong {font:680 var(--ui-text-section)/1.4 var(--ui-font);letter-spacing:0;color:var(--ui-ink)}
+  }
   & .phone-summary {
     display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 8px;
     overflow-wrap:anywhere; color:var(--muted); font:530 12px/1.4 var(--ui-font);
-    & strong {font-size:var(--ui-text-section); color:var(--ink)}
     & > svg {grid-area:1/2; align-self:center}
     & .center-queue-status {grid-column:1/-1;display:flex; align-items:center; gap:4px}
   }
   & .center-queue-divider {display:none}
   & .center-sidebar, & .center-sidebar .center-incoming {margin:0;padding:0;border:0}
   & .center-incoming-list .button {font-size:13px; padding-inline:10px}
-  & .email-batch-group {border-left:3px solid var(--ui-link); padding-left:6px; margin-bottom:16px}
-  & .email-batch-group > .email-batch-bar {padding:3px 6px; border:1px solid var(--line); background:var(--ui-selection)}
-  & .email-batch-toggle {flex-basis:110px}
-  & .center-incoming-row > .center-lifecycle {
-    flex-basis:100%; padding:0; gap:0; border-top:1px solid var(--line);
-    & > button {
-      flex:1 0 auto; min-width:44px; min-height:44px; padding:4px 2px;
-      border:0; background:none; font-size:13px;
-      &:active {background:var(--ui-selection)}
-      &.phone-cancel {color:var(--ui-danger)}
-    }
+  & .email-batch-group > .email-batch-bar {
+    display:grid;grid-template-columns:minmax(0,1fr) auto 44px;gap:0;
+    padding:0;margin:0;border:0;border-radius:0;background:transparent;
   }
+  & .email-batch-toggle {
+    grid-area:1/1/2/-1;gap:10px;
+    & > svg:last-child {margin-left:auto;color:var(--ui-muted)}
+    & .phone-batch-alert {color:var(--ui-danger)}
+    /* Reserve the count shortcut before the chevron, even for long batch names. */
+    &:has(+ .phone-batch-review) > svg:last-child {box-sizing:content-box;padding-left:60px}
+    & .phone-batch-count {margin-left:auto}
+    & .phone-batch-count + svg {margin-left:0}
+  }
+  & .phone-batch-review {
+    grid-area:1/2;position:relative;min-height:44px;padding:0;border:0;background:none;cursor:pointer;
+    &:active .phone-batch-count {background:var(--ui-selection)}
+  }
+  & .phone-batch-count {
+    display:flex;justify-content:center;align-items:center;gap:6px;
+    min-width:47px;min-height:26px;padding-inline:6px;border-radius:6px;
+    background:var(--queue-tint);color:var(--ui-link);font:700 var(--ui-text-body) var(--ui-font);
+  }
+  & .center-incoming-list .email-batch-group:has(.email-batch-toggle[aria-expanded=true]) {
+    border-left:3px solid var(--ui-link);
+    & .email-batch-bar {background:var(--queue-tint)}
+    & .email-batch-actions {grid-column:1/-1; margin:0; padding:0 8px 8px}
+    & .email-batch-actions button {flex:1 0 auto}
+    & .center-incoming-row {margin-left:14px;border-top:1px solid var(--ui-line)}
+  }
+  & .center-incoming-row > .center-lifecycle {flex-basis:100%;padding-inline:8px}
   &:has(.phone-header) {
     overflow:hidden;
     & > .window-toolbar, & > .window-foot {display:none}

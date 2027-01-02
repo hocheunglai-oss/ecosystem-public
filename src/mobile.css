@@ -78,13 +78,3 @@
 :root[data-interface="mobile"] .workspace-window .enquiry-center {
   grid-template-columns: minmax(0, 1fr);
 }
-:root[data-interface="mobile"] .center-main > .center-sidebar {
-  padding-top: 0;
-  border-top: 0;
-  border-bottom: 1px solid var(--ui-line);
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-}
-:root[data-interface="mobile"] .center-sidebar .center-incoming {
-  margin: 0;
-}

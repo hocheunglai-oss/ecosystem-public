@@ -240,21 +240,6 @@
   background: linear-gradient(90deg, #36a9b6, #aad855);
   box-shadow: 0 0 8px #62bfa12b;
 }
-.workspace-window .center-incoming-row {
-  border: 1px solid #b8ccdf;
-  border-radius: 8px;
-  margin-bottom: 8px;
-  padding-bottom: 6px;
-  overflow: hidden;
-}
-.workspace-window .center-lifecycle {
-  padding: 5px 8px 1px;
-  gap: 5px;
-}
-.workspace-window .center-lifecycle button {
-  border-radius: 5px;
-  padding: 4px 6px;
-}
 .workspace-window .center-queue-divider {
   height: 1px;
   background: var(--line);

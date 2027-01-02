@@ -1,16 +1,16 @@
 /* The list scrolls with its workspace. Review owns one scroll area between two fixed rows. */
 :root[data-interface=mobile] #root [data-workspace=enquiry] {
   & .center-main > [hidden] { display:none }
-  & .center-incoming-list h3, & .phone-header, & .phone-fold summary {
+  & .phone-queue-heading, & .center-incoming-list h3, & .phone-header, & .phone-fold summary {
     display:flex; align-items:center; gap:7px; min-height:44px;
   }
-  & .center-incoming-list h3 {
-    margin-top:8px; padding:3px 8px; border-radius:6px; font-size:var(--ui-text-label);
-    color:var(--ui-link); background:color-mix(in srgb,currentColor 11%,transparent)
-  }
-  & .center-queue-confirmed h3 { min-height:34px; margin-top:16px; color:var(--ui-success) }
+  & .phone-queue-heading {justify-content:space-between; margin:8px 0}
+  & .center-incoming-list h3 {margin:0; padding:0 1px; font-size:var(--ui-text-body)}
+  & .center-queue-new h3 svg {color:var(--ui-link)}
+  & .center-queue-confirmed h3 {min-height:30px; margin:18px 0 8px}
+  & .center-queue-confirmed h3 svg {color:var(--ui-success)}
   & .center-queue-confirmed + .center-queue-confirmed h3 { color:var(--ui-muted) }
-  & .center-incoming-list h3 .primary, & .phone-fold summary svg:last-child { margin-left:auto }
+  & .phone-fold summary svg:last-child { margin-left:auto }
   & .center-incoming-row {
     display:flex; flex-wrap:wrap; align-items:center; margin-bottom:8px;
     border:1px solid var(--line); background:var(--ui-field);
@@ -64,7 +64,11 @@
     }
     & .center-standard {font-size:var(--ui-text-body)!important}
     & .center-parser + .center-format-heading {margin-top:4px}
-    & .center-format-heading {margin:0 0 3px}
+    & .center-format-heading {
+      margin:0 0 3px;
+      & label[for=center-raw] {margin-right:auto}
+      & .ui-button {flex:none; padding-inline:8px; font-size:13px}
+    }
     & .center-detail-grid {grid-template-columns:minmax(0,1.05fr) minmax(0,1fr); gap:10px 8px}
     & .enquiry-imo-review {grid-column:1/-1}
     & .center-eta {position:relative;min-width:0}

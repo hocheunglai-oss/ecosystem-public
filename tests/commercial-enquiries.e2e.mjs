@@ -531,9 +531,17 @@ async function exerciseBatch(page, shot, dual) {
   await expect(group.locator('.center-incoming-row')).toHaveCount(0);
   await expect(group.locator('.email-batch-bar')).toHaveCSS('border-top-style','solid');
   const headings=dialog.locator('.center-incoming-list h3');
-  await expect(headings).toHaveText([/new enquiries/i,/sent enquiries/i]);
-  const shades=await headings.evaluateAll(nodes=>nodes.map(heading=>getComputedStyle(heading).backgroundColor));
-  assert.equal(shades[0]!==shades[1],viewport.width<=760,'Only mobile distinguishes New and Sent with shaded headings');
+  if (viewport.width<=760) {
+    await expect(headings).toHaveText([/^new$/i,/^sent$/i]);
+    await expect(headings.first().locator('.lucide-inbox')).toBeVisible();
+    await expect(headings.last().locator('.lucide-send')).toBeVisible();
+    const colors=await headings.evaluateAll(nodes=>nodes.map(h=>getComputedStyle(h.querySelector('svg')).color));
+    assert.notEqual(colors[0],colors[1]);
+    for (const heading of await headings.all()) await expect(heading).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+  } else {
+    await expect(headings).toHaveText([/^new enquiries$/i,/^sent enquiries$/i]);
+    await expect(headings.locator('svg')).toHaveCount(0);
+  }
   await expect(group.locator('.email-batch-toggle')).toHaveText(/SAMPLE [-·] 3 ENQUIRIES/);
   if (viewport.width <= 760) await expect(group.locator('.email-batch-toggle')).toHaveText('SAMPLE · 3 ENQUIRIES');
   await group.scrollIntoViewIfNeeded();
@@ -1089,13 +1097,20 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       if (width >= 760) await expect(dialog.getByRole('button',{name:'Feedback for ecosystem',exact:true})).toHaveCSS('background-color','rgb(0, 111, 238)');
       const clear=dialog.getByRole('button',{name:'CLEAR',exact:true});
       const cancelDraft=dialog.getByRole('button',{name:'CANCEL ENQUIRY',exact:true});
-      assert.ok(await clear.evaluate(node => node.nextElementSibling?.textContent === 'CANCEL ENQUIRY'));
-      const [clearBox,cancelBox]=await Promise.all([clear.boundingBox(),cancelDraft.boundingBox()]);
-      assert.ok(clearBox && cancelBox && Math.abs(clearBox.y-cancelBox.y)<1 && clearBox.x<cancelBox.x, 'CANCEL ENQUIRY sits next to CLEAR');
       if (width < 760) {
+        const multiple = dialog.getByRole('button',{name:'MULTIPLE',exact:true});
+        const [left,right] = await Promise.all([multiple.boundingBox(),clear.boundingBox()]);
+        assert.ok(left && right && Math.abs(left.y-right.y)<1 && left.x+left.width<=right.x && right.height>=44);
+        assert.ok(await clear.evaluate(node => node.previousElementSibling?.textContent.trim()==='MULTIPLE' &&
+          node.parentElement.scrollWidth<=node.parentElement.clientWidth+1));
+        await expect(dialog.locator('.center-draft-actions button')).toHaveText(['CANCEL ENQUIRY']);
         await expect(cancelDraft.locator('svg')).toHaveCount(1);
         await cancelDraft.scrollIntoViewIfNeeded();
         await expect(cancelDraft).toBeInViewport({ratio:1});
+      } else {
+        assert.ok(await clear.evaluate(node => node.nextElementSibling?.textContent === 'CANCEL ENQUIRY'));
+        const [clearBox,cancelBox]=await Promise.all([clear.boundingBox(),cancelDraft.boundingBox()]);
+        assert.ok(clearBox && cancelBox && Math.abs(clearBox.y-cancelBox.y)<1 && clearBox.x<cancelBox.x, 'CANCEL ENQUIRY sits next to CLEAR');
       }
       await expect(dialog.locator('.enquiry-review')).toContainText('CBM');
       await expect(dialog.locator('.enquiry-review')).not.toContainText('Select an entity');

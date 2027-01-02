@@ -26,7 +26,7 @@ import type { SpcGroups, EmailBatchWrite, SentBatchWrite } from '../shared/comme
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
 import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, Plus } from "lucide-react";
+import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, Plus, Inbox, Send } from "lucide-react";
 import { useDemo } from "./store";
 import { useInbox, type IncomingEnquiry } from "./inbox";
 import { parseSplitOrder } from './lib/parseSplitOrder';
@@ -717,8 +717,10 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
           <div className="center-incoming-list">
             {unreadOnly && !unlinked.length && <p className="enquiry-unread-filter">No unread enquiries</p>}
             <section className="center-queue-new" aria-label="New enquiries">
-              <h3>New enquiries{mobile &&
-                <button type="button" className="button primary" onClick={newEnquiry}><Plus size={16}/> New enquiry</button>}</h3>
+              {mobile ? <div className="phone-queue-heading">
+                <h3><Inbox size={19} aria-hidden="true"/>New</h3>
+                <button type="button" className="button primary" onClick={newEnquiry}><Plus size={16}/> New enquiry</button>
+              </div> : <h3>New enquiries</h3>}
               {localDrafts.map(([id, draft]) => newRow({ kind: 'new', id: id.slice(4) }, draft.fields.vessel || 'New enquiry', draft.fields.buyerText))}
               {newQueue()}
               {testDrafts.map(item => queueRecord(item))}
@@ -731,7 +733,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
               if (postponed && !rows.length) return null;
               return <section className="center-queue-confirmed" key={label} aria-label={label}>
                 <div className="center-queue-divider" role="separator" aria-label={postponed ? label : 'Incoming and confirmed enquiries'} />
-                <h3>{label}</h3>
+                <h3>{mobile && !postponed ? <><Send size={19} aria-hidden="true"/>Sent</> : label}</h3>
                 {rows}
               </section>;
             })}
@@ -1296,10 +1298,14 @@ function Composer({
     finally { request.pending = false; if (run === reportEpoch.current) setReportBusy(false); }
   }
 
-  const draftActions = (
+  const clearButton = <button type="button" className="ui-button ui-button--secondary" disabled={!editable || !hasContent(draft)} onClick={clear}>
+    {mobile && <Eraser size={17}/>}CLEAR
+  </button>;
+  const canCancel = acceptsDraft && !finalWrite && (incoming || shared || saved || hasContent(draft));
+  const draftActions = (!mobile || canCancel) && (
     <div className="center-draft-actions">
-      <button type="button" className="ui-button ui-button--secondary" disabled={!editable || !hasContent(draft)} onClick={clear}>{mobile && <Eraser size={17}/>}CLEAR</button>
-      {acceptsDraft && !finalWrite && (incoming || shared || saved || hasContent(draft)) &&
+      {!mobile && clearButton}
+      {canCancel &&
         <button className="ui-button ui-button--secondary phone-cancel" type="button" disabled={sending} onClick={() => void cancelDraft()}>{mobile && <Ban size={17}/>}CANCEL ENQUIRY</button>}
     </div>
   );
@@ -1410,7 +1416,11 @@ function Composer({
               {multipleButton}
               {draftActions}
             </div>}
-            {mobile && <div className="center-format-heading"><label htmlFor="center-raw">Original enquiry</label>{multipleButton}</div>}
+            {mobile && <div className="center-format-heading">
+              <label htmlFor="center-raw">Original enquiry</label>
+              {multipleButton}
+              {acceptsDraft && clearButton}
+            </div>}
             {original}
             <div className="center-format-heading">
               <label htmlFor="center-standard">Standard format</label>

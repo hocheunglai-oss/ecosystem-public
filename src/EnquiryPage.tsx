@@ -22,7 +22,7 @@ import { FixtureHandoff } from './FixtureDialogs';
 import { EnquiryDecisionDialog } from './EnquiryDecisionDialog';
 import type { BatchSession } from './lib/emailBatch';
 import './email-batch.css';
-import type { SpcGroups, EmailBatchWrite, SentBatchWrite } from '../shared/commercialEnquiries';
+import type { SpcGroups, DraftBatchCancellation, EmailBatchWrite, SentBatchWrite } from '../shared/commercialEnquiries';
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
 import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -214,9 +214,10 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   const [detailReload, setDetailReload] = useState(0);
   const [linked, setLinked] = useState<Record<string, string>>({});
   const buyerCreditAvailable = useBuyerCreditAvailable();
-  const { items, selected, select, clearSelection, retry: refreshInbox } = useInbox();
+  const { items, selected, select, clearSelection, retry: refreshInbox, hasMore: moreInbox } = useInbox();
+  const trader = canTrade(actor);
   const [batch, setBatch] = useState<{ id: string; sent: boolean; initialAction?: SentBatchWrite['action']; editedId?: string } | null>(
-    liveEnabled && canTrade(actor) && context?.emailBatchId && !selected?.enquiryId && selected?.batchId === context.emailBatchId
+    liveEnabled && trader && context?.emailBatchId && !selected?.enquiryId && selected?.batchId === context.emailBatchId
       ? { id: context.emailBatchId, sent: false } : null);
   const batchSession = useMemo<BatchSession>(() => ({ results: new Map(), starts: [], edits: new Map() }), [actor.id, liveEnabled]);
   const [batchOpen, setBatchOpen] = useState<Record<string, boolean>>({});
@@ -278,7 +279,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   const buyer = state.companies.find(item => item.id === currentDraft?.fields.buyerId);
   const active = !live ? state.enquiries.filter(
     (item) =>
-      !unreadOnly && canTrade(actor) && item.owner === actor.id &&
+      !unreadOnly && trader && item.owner === actor.id &&
       ["draft", "sent", "postponed"].includes(item.status),
   ) : [];
   const unlinked = items.filter(
@@ -446,7 +447,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     void navigate(blankSelection());
   }
   async function reviewBatch(id: string, sent: boolean, initialAction?: SentBatchWrite['action']) {
-    if (selectionPending.current || !liveEnabled || !canTrade(actor)) return;
+    if (selectionPending.current || !liveEnabled || !trader) return;
     if (flushDraft.current && !await flushDraft.current()) return;
     setBatch({ id, sent, initialAction });
   }
@@ -457,34 +458,32 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     setReview(false);
     setSelection(blankSelection());
   }
-  function sentBatchComplete(write: Omit<SentBatchWrite, 'requestId'>) {
-    setBatch(null);
-    for (const {id} of write.items) discardDrafts(id);
-    if (write.items.some(({id}) => id === selectedId)) {
-      if (write.action === 'cancel-batch') clearCancelledSelection();
-      else reloadRecord();
-    }
-    notify(write.action === 'retry-batch' ? 'Queued one WhatsApp message for SPC.' : 'Enquiries cancelled.');
-    void commercial.reload();
-  }
-  function batchComplete(write: Omit<EmailBatchWrite, 'requestId'>, editId?: string) {
+  function batchComplete({action, items, batchId}: Omit<EmailBatchWrite | DraftBatchCancellation | SentBatchWrite, 'requestId'>, editId?: string) {
     const links: Record<string, string> = {};
-    for (const item of write.items) {
-      links[item.source.inboxId!] = item.id;
-      batchSession.edits.delete(item.source.inboxId!);
-      drafts.current.delete('incoming:' + item.source.inboxId);
+    const cancelling = action.startsWith('cancel-');
+    for (const item of items) {
       discardDrafts(item.id);
+      if (cancelling) commercial.remove(item.id);
+      const inboxId = 'inboxId' in item ? item.inboxId : 'source' in item && item.source.inboxId;
+      if (!inboxId) continue;
+      links[inboxId] = item.id;
+      batchSession.edits.delete(inboxId);
+      drafts.current.delete('incoming:' + inboxId);
     }
     setBatch(null);
-    setLinked(current => ({ ...current, ...links }));
-    setUnreadOnly(false);
-    setBatchOpen(current => ({ ...current, [write.batchId]: true }));
-    const sending = write.action === 'confirm-batch';
-    if (sending) batchSession.results.delete(write.batchId);
-    if (editId) void navigate({ kind: 'record', id: editId, returnBatchId: write.batchId });
-    else if (selection.id in links || write.items.some(item => item.id === selection.id)) clearCancelledSelection();
-    notify(sending ? 'Queued one WhatsApp message for SPC.' : 'Enquiry drafts saved.');
-    refreshInbox();
+    if (!batch?.sent) {
+      setLinked(current => ({ ...current, ...links }));
+      setUnreadOnly(false);
+      setBatchOpen(current => ({ ...current, [batchId]: true }));
+      if (action !== 'save-batch') batchSession.results.delete(batchId);
+      refreshInbox();
+    }
+    if (editId) void navigate({ kind: 'record', id: editId, returnBatchId: batchId });
+    else if (selection.id in links || items.some(item => item.id === selectedId)) {
+      if (action === 'retry-batch') reloadRecord();
+      else clearCancelledSelection();
+    }
+    notify(cancelling ? 'Enquiries cancelled.' : action === 'save-batch' ? 'Enquiry drafts saved.' : 'Queued one WhatsApp message for SPC.');
     void commercial.reload();
   }
   function sharedSaved(item: CommercialEnquiry) {
@@ -507,7 +506,8 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     const canDecide = liveEnabled && !sending && (isDraft || singapore);
     const unconfirmed = item.queue?.delivery === 'manual_review';
     const canAmend = canDecide && singapore && !unconfirmed;
-    const canRetry = canDecide && open && (unconfirmed || item.queue?.delivery === 'failed_before_send')
+    const failed = unconfirmed || item.queue?.delivery === 'failed_before_send';
+    const canRetry = canDecide && open && failed
       && hasEnquiryImo(item.imo) && Boolean(item.vessel.trim() && reviewEnquiryEta(item.eta).eta && item.products.length)
       && item.products.every(product => Boolean(parseProductQuantity(product.quantityText)));
     const label = item.queue ? deliveryLabel(item.queue, item.outcome || (singapore && item.queue.delivery === 'sent' ? '(SENT TO SPC)' : undefined))
@@ -517,7 +517,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     const summary = <QueueSummary queueDate={queueDate} vessel={text} context={isDraft ? item.port?.portName : undefined}
       status={!isDraft || item.outcome ? label : ''} stamp={isDraft ? item.updatedAt : item.createdAt} />;
     const retry = canRetry && <button type="button" className={mobile ? "button secondary" : undefined} disabled={retrying} onClick={() => void retryDelivery(item)}>{actionsOnly && <RotateCcw size={17}/>}RESEND</button>;
-    const alertControl = canDecide && open && (unconfirmed || item.queue?.delivery === 'failed_before_send') &&
+    const alertControl = canDecide && open && failed &&
           (item.queue?.alert || (item.queue?.attempts ?? 0) >= 2 || (item.queue?.userRetries ?? 0) > 0) &&
           <DispatchAlertButton key={item.revision} item={item} refresh={() => void commercial.reload()} />;
     const mobileRow = mobile && !actionsOnly;
@@ -534,7 +534,6 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
         <button type="button" className={mobile ? 'phone-cancel' : undefined} onClick={() => void openDecision(item, 'cancel')}>{actionsOnly && <Ban size={17}/>}CANCEL</button>
       </div>;
     if (actionsOnly) return actions;
-    const failed = unconfirmed || item.queue?.delivery === 'failed_before_send';
     return <article key={item.id} className={'center-incoming-row' + (!mobile && item.id === selectedId ? ' is-selected' : '')}
       data-commercial-id={item.id} data-delivery={item.queue?.delivery}>
       <button className="center-incoming-open" aria-label={'Open ' + name} onClick={() => chooseRecord(item.id)}>{mobile ?
@@ -671,25 +670,27 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
       groups.get(group)!.push(entry);
     }
     return [...groups].map(([id, members]) => {
-      const first = members[0].item;
-      if (!first.batchId || id !== first.batchId || !first.batchSize) return render(members[0]);
+      const [first] = members;
+      const {batchSize} = first.item;
+      if (id !== first.item.batchId || !batchSize) return render(first);
+      // The original batch size includes cancelled drafts. Count active rows when both lists are complete.
       const sentCount = sent ? 0 : commercial.rows.filter(row => row.batchId === id && row.status === 'confirmed').length;
-      const size = Math.max(members.length, first.batchSize - sentCount);
-      if (size === 1) return render(members[0]);
-      const total = size === members.length ? size : first.batchSize;
-      const count = total + (size === members.length ? ' ENQUIRIES' : ' IN BATCH');
+      const partial = (sent || moreInbox || commercial.cursor || commercial.error) && members.length + sentCount < batchSize;
+      const size = partial ? batchSize : members.length;
+      if (size === 1) return render(first);
+      const count = size + (partial ? ' IN BATCH' : ' ENQUIRIES');
       const groupKey = sent ? 'sent:' + id : id;
       const expanded = batchOpen[groupKey] ?? (!mobile && (sent || size < 3 || members.some(({item}) => item.id === selection.id)));
-      const prefix = members[0].name.trim().split(/\s+/)[0]?.toUpperCase();
-      const label = prefix && members.every(m => m.name.trim().split(/\s+/)[0]?.toUpperCase() === prefix)
-        ? prefix : 'EMAIL';
+      const prefix = (m: T) => m.name.trim().split(/\s+/)[0].toUpperCase();
+      const word = prefix(first);
+      const label = word && members.every(m => prefix(m) === word) ? word : 'EMAIL';
       const canResend = sent && members.some(({item}) => 'batchCanResend' in item && item.batchCanResend);
       const compact = mobile && !expanded;
-      const trader = canTrade(actor);
       const issue = compact && sent && members.find(({item}) => 'queue' in item &&
         (item.queue?.delivery === 'failed_before_send' || item.queue?.delivery === 'manual_review'))?.item;
       const warning = issue && 'queue' in issue && issue.queue ? deliveryLabel(issue.queue) : undefined;
-      const badge = compact && <span className="phone-batch-count"><Layers size={16} aria-hidden="true"/>{total}</span>;
+      const badge = compact && <span className="phone-batch-count"><Layers size={16} aria-hidden="true"/>{size}</span>;
+      const review = () => void reviewBatch(id, sent);
       return <div key={id} className="email-batch-group"
         ref={mobile && context?.emailBatchId === id ? (sent ? sentBatchTarget : newBatchTarget) : undefined}>
         <div className="email-batch-bar">
@@ -704,13 +705,13 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
           </button>
           {trader && (compact ?
             <button className="phone-batch-review" type="button" aria-label="BULK REVIEW" aria-description={label + ' · ' + count} title="Bulk review"
-              onClick={() => void reviewBatch(id, sent)}>{badge}</button>
+              onClick={review}>{badge}</button>
             : <div className="email-batch-actions">
             {canResend && <button type="button" className="button primary" disabled={retrying}
               onClick={() => void reviewBatch(id, true, 'retry-batch')}>RESEND</button>}
-            <button type="button" className="button secondary" onClick={() => void reviewBatch(id, sent)}>BULK REVIEW</button>
-            {sent && <button type="button" className="button secondary" disabled={retrying}
-              onClick={() => void reviewBatch(id, true, 'cancel-batch')}>CANCEL</button>}
+            <button type="button" className="button secondary" onClick={review}>BULK REVIEW</button>
+            <button type="button" className="button secondary" disabled={retrying}
+              onClick={() => void reviewBatch(id, sent, 'cancel-batch')}>CANCEL</button>
           </div>)}
         </div>
         {expanded && members.sort((a,b) => (a.item.batchPosition ?? 0) - (b.item.batchPosition ?? 0)).map(render)}
@@ -768,9 +769,11 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   );
   return (
     <div ref={container} className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
-      {batch && liveEnabled && <Suspense fallback={<p role="status">Loading batch...</p>}>
-        <EmailBatchDialog key={batch.id} batchId={batch.id} onClose={() => setBatch(null)}
-          {...batch.sent ? {owner: actor.id, initialAction: batch.initialAction, onComplete: sentBatchComplete} : {session: batchSession, spcGroups: commercial.spcGroups, editedId: batch.editedId, onComplete: batchComplete}} />
+      {batch && liveEnabled && <Suspense key={batch.id} fallback={<p role="status">Loading batch...</p>}>
+        {!batch.sent && batch.initialAction === 'cancel-batch'
+          ? <MultipleDialog owner={actor.id} batchId={batch.id} close={() => setBatch(null)} onCancelled={batchComplete} />
+          : <EmailBatchDialog batchId={batch.id} onClose={() => setBatch(null)} onComplete={batchComplete}
+              {...batch.sent ? {owner: actor.id, initialAction: batch.initialAction} : {session: batchSession, spcGroups: commercial.spcGroups, editedId: batch.editedId}} />}
       </Suspense>}
       {decision && <EnquiryDecisionDialog enquiry={decision.enquiry} action={decision.action}
         onClose={() => setDecision(undefined)} onSaved={finishDecision} />}
@@ -1429,8 +1432,6 @@ function Composer({
       >
         {showMultiple && <Suspense fallback={<p role="status">Loading...</p>}>
           <MultipleDialog key={request || 'manual'} raw={raw} expected={receipt?.splitCount} request={request}
-            edited={!!(draft.manualFields?.length || draft.aiRequest || draft.rmk || draft.viscosity.length ||
-              receipt && receipt.rawText !== raw)}
             save={async () => await saveDraft(!currentDraft.current.savedId) ? currentDraft.current.shared : undefined}
             close={() => setMultiple(request)} complete={id => { setMultiple(request); onSplit(id); }} />
         </Suspense>}

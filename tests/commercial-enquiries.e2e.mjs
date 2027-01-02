@@ -404,6 +404,63 @@ async function exerciseSpcChoice(page, state, shot) {
   await dialog.getByLabel('Raw enquiry',{exact:true}).fill(raw);
   await expect(picker.locator('[aria-pressed=false]')).toHaveCount(2);
 }
+async function exerciseDraftCancellation(page, shot) {
+  const batchId='73000000-0000-4000-8000-000000000003';
+  const receipts=['SAMPLE NORTH','SAMPLE SOUTH','SAMPLE WEST'].map((name,i)=>({
+    ...receipt,id:'73000000-0000-4000-8000-00000000001'+i,providerMessageId:'eco:split:sample:'+i,
+    rawText:'Vessel: '+name+'\nPort: Singapore\nETA: 10 NOV\nLSMGO: 200 MT',batchId,batchSize:3,batchPosition:i+1,
+  }));
+  const saved={id:'74000000-0000-4000-8000-000000000001',reference:'SAMPLE',ownerId:owner.id,ownerName:owner.displayName,
+    batchId,batchSize:3,batchPosition:1,status:'draft',revision:4,queue:null,port:sg,vessel:'SAMPLE EDITED',imo:'',eta:'',products:[],
+    createdAt:receipt.receivedAt,updatedAt:receipt.receivedAt,source:{rawText:receipts[0].rawText,inboxId:receipts[0].id},
+    reviewed:{vessel:'SAMPLE EDITED',imo:'',eta:'',remarks:'',products:[],viscosity:[],warnings:[],rmk:false,formattedText:'SAMPLE EDITED'}};
+  receipts[0].enquiryId=saved.id;
+  let first,done=false;
+  await page.route('**/api/enquiries/inbox*',r=>r.fulfill({json:{items:receipts,nextCursor:null,unreadCount:0}}));
+  await page.route('**/api/enquiries/records?scope=workbench*',r=>r.fulfill({json:{items:done?[]:[summary(saved)],nextCursor:null}}));
+  await page.route('**/api/enquiries/records?batch=*',r=>{
+    if(r.request().method()==='GET')return r.fulfill({json:{batchId,ownerId:owner.id,
+      items:receipts.map(({id,rawText,receivedAt},i)=>({inboxId:id,rawText,receivedAt,multiple:true,record:i?null:saved}))}});
+    const body=r.request().postDataJSON();
+    assert.equal(body.action,'cancel-drafts');
+    assert.equal(body.batchId,batchId);
+    assert.deepEqual(body.items.map(item=>[item.inboxId,item.expectedRevision]),[[receipts[0].id,4],[receipts[2].id,0]]);
+    assert.equal(body.items[0].id,saved.id);
+    if(!first){first=body;return r.fulfill({status:503,json:{message:'Service unavailable'}});}
+    assert.deepEqual(body,first);
+    receipts[2].enquiryId=body.items[1].id;
+    done=true;
+    return r.fulfill({json:{requestId:body.requestId,ids:body.items.map(item=>item.id)}});
+  });
+  await page.goto(base,{waitUntil:'domcontentloaded'});
+  const work=await openEnquiry(page),group=work.locator('.center-queue-new .email-batch-group');
+  const toggle=group.locator('.email-batch-toggle');
+  if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click();
+  await shot('draft-group');
+  await group.locator('.email-batch-bar').getByRole('button',{name:'CANCEL',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'BULK CANCEL',exact:true});
+  const choices=dialog.getByRole('checkbox');
+  await expect(choices).toHaveCount(3);
+  await expect(choices.first()).toHaveAccessibleName('SAMPLE EDITED');
+  for(const box of await choices.all())await box.uncheck();
+  await expect(dialog.getByText('CONFIRM CANCEL (0)')).toBeDisabled();
+  await choices.first().check();
+  await choices.last().check();
+  await shot('draft-selection');
+  const confirm=dialog.getByText('CONFIRM CANCEL (2)');
+  await confirm.click();
+  await expect(dialog.getByRole('alert')).toContainText('Service unavailable');
+  await expect(choices.nth(1)).not.toBeChecked();
+  await confirm.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(group).toHaveCount(0);
+  await expect(work.locator('.center-queue-new .center-incoming-row')).toHaveCount(1);
+  await expect(work.locator('[data-incoming-id="'+receipts[1].id+'"]')).toBeVisible();
+  assert.ok(done);
+  await shot('draft-survivor');
+  await page.unrouteAll({behavior:'wait'});
+}
+
 async function exerciseBatch(page, shot, dual) {
   const batchId='70000000-0000-4000-8000-000000000003';
   const rows=['SAMPLE RIVER','SAMPLE LAKE','SAMPLE RIVER'].map((vessel,i)=>({
@@ -555,7 +612,8 @@ async function exerciseBatch(page, shot, dual) {
     await expect(group.locator('.email-batch-toggle')).toHaveText('SAMPLE - 3 ENQUIRIES');
   }
   await group.scrollIntoViewIfNeeded();
-  await expect(group.locator('.email-batch-bar').getByRole('button',{name:'CANCEL',exact:true})).toHaveCount(0);
+  const cancelNew=group.locator('.email-batch-bar').getByRole('button',{name:'CANCEL',exact:true});
+  if(viewport.width<=760)await expect(cancelNew).toHaveCount(0);
   await shot('batch-card');
   await group.locator('.email-batch-toggle').click();
   await expect(group.locator('.center-incoming-row')).toHaveCount(3);
@@ -565,6 +623,18 @@ async function exerciseBatch(page, shot, dual) {
     assert.ok(await group.evaluate(el=>parseFloat(getComputedStyle(el).borderLeftWidth)>=3));
     assert.ok(last.x>bounds.x && last.y+last.height<=bounds.y+bounds.height+1);
   }
+  await expect(cancelNew).toBeVisible();
+  await shot('new-batch-expanded');
+  await cancelNew.click();
+  const cancelDialog=page.getByRole('dialog',{name:'BULK CANCEL',exact:true});
+  await expect(cancelDialog.getByRole('checkbox',{checked:true})).toHaveCount(3);
+  await expect(cancelDialog.getByText('CONFIRM CANCEL (3)')).toBeEnabled();
+  await cancelDialog.getByRole('checkbox').nth(1).uncheck();
+  await expect(cancelDialog.getByText('CONFIRM CANCEL (2)')).toBeEnabled();
+  await shot('new-batch-cancel');
+  await cancelDialog.getByRole('button',{name:'BACK',exact:true}).click();
+  await expect(cancelDialog).toHaveCount(0);
+  assert.equal(sent,undefined);
   await group.getByText('BULK REVIEW').click();
   const modal=page.getByRole('dialog',{name:/^(BULK REVIEW|REVIEW EMAIL BATCH)$/});
   await expect(modal).toHaveAccessibleName(viewport.width<=760?'BULK REVIEW':'REVIEW EMAIL BATCH');
@@ -871,14 +941,18 @@ async function exerciseMultiple(context,theme,engine) {
     await shot('parser');
     await raw.fill('SAMPLE SUN\nDELIVERY 13 JAN\nSAMPLE SEA');
     await expect(button).toBeEnabled();
+    await work.getByLabel('Vessel',{exact:true}).fill('EDITED VESSEL');
     await button.click();
     const modal=page.getByRole('dialog',{name:'MULTIPLE',exact:true});
     await expect(modal.getByText(/AI UNAVAILABLE/)).toBeVisible();
+    await expect(modal.getByRole('checkbox')).toHaveCount(0);
     await expect(modal.getByText('CONFIRM SPLIT')).toBeDisabled();
     await modal.getByRole('button',{name:'SPLIT',exact:true}).click();
     await modal.getByRole('button',{name:'Start at SAMPLE',exact:true}).click();
     await expect(modal.getByText('CONFIRM SPLIT')).toBeEnabled();
+    await shot('edited-fields');
     await modal.getByRole('button',{name:/close/i}).click();
+    await expect(work.getByLabel('Vessel',{exact:true})).toHaveValue('EDITED VESSEL');
     await backToList(work);
     await work.locator('[data-incoming-id="'+receipt.id+'"]').getByRole('button').first().click();
     await expect(modal).toBeVisible();
@@ -982,6 +1056,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
           await installStagingCookies(splitContext,base);
           await exerciseMultiple(splitContext,theme,engine);
         } finally {await splitContext.close();}
+        await exerciseDraftCancellation(page,shot);
         await exerciseBatch(page,shot,theme==='dark');
         const emptyContext=await browser.newContext(settings);
         try {

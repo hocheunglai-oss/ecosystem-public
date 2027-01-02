@@ -99,6 +99,10 @@ export interface EmailBatchWrite {
   dataMode: 'live'; requestId: string; batchId: string; action: 'save-batch' | 'confirm-batch';
   items: CommercialEnquiryMutation[];
 }
+export interface DraftBatchCancellation {
+  dataMode: 'live'; requestId: string; batchId: string; action: 'cancel-drafts';
+  items: { id: string; inboxId: string; expectedRevision: number }[];
+}
 export interface SentBatchRow extends CommercialEnquirySummary { canResend: boolean }
 export interface SentBatchWrite {
   dataMode: 'live'; requestId: string; batchId: string; action: 'retry-batch' | 'cancel-batch';

@@ -49,8 +49,8 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
     assert.equal(await query(`select count(*) from eco_private.${table}`),'0');assert.equal(await query(`select relrowsecurity from pg_class where oid='eco_private.${table}'::regclass`),'t');
     for(const role of ['anon','authenticated','service_role'])await assert.rejects(query(`set role ${role};select * from eco_private.${table}`),/permission denied/);
    }
-   for(const name of ['eco_split_enquiry','eco_get_commercial_enquiries','eco_mutate_commercial_enquiry','eco_enquiry_vessel_history','eco_write_email_batch','eco_sent_email_batch'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
-   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20270101095000');
+   for(const name of ['eco_split_enquiry','eco_get_commercial_enquiries','eco_mutate_commercial_enquiry','eco_enquiry_vessel_history','eco_write_email_batch','eco_sent_email_batch','eco_cancel_draft_batch'])for(const role of ['anon','service_role'])await assert.rejects(query(`set role ${role};select public.${name}('{}')`),/permission denied/);
+   assert.equal(await query("select migration_head from eco_private.platform_versions where component='commercial-enquiries'"),'20270102122708');
   });
   await t.test('a late count blocks stale single sends and requires the matching count or explicit keep single',async()=>{
    await seed();
@@ -86,6 +86,38 @@ test('commercial enquiry isolation, atomic confirmation and durable retry on iso
    assert.equal(await query('select count(*) from eco_private.commercial_enquiry_queue'),'0');
    const sent=(await mutate(1,payload({action:'confirm'}))).item;
    await assert.rejects(apply({...split,id:sent.id,expectedRevision:sent.revision,requestId:randomUUID()}),/Draft changed/);
+  });
+  await t.test('cancel selected NEW batch members atomically, retaining unselected and sent enquiries',async()=>{
+    await seed();
+    const parts=['TEST A\n','TEST B\n','TEST C\n','TEST D'];
+    const original=(await mutate(1,payload({workingText:parts.join('')}))).item;
+    const {batchId}=await call(1,'eco_split_enquiry',{action:'split',dataMode:'live',id:original.id,
+      expectedRevision:original.revision,requestId:randomUUID(),splitRequestId:null,parts});
+    const read=()=>as(1,`select public.eco_get_email_batch(${lit(batchId)})`).then(JSON.parse);
+    const rows=(await read()).items;
+    const store=(i,action)=>mutate(1,payload({action,source:{rawText:rows[i].rawText,inboxId:rows[i].inboxId,parsed:null,parserVersion:null}})).then(r=>r.item);
+    const draft=await store(1,'save'),sent=await store(2,'confirm');
+    const target=(i,record)=>({inboxId:rows[i].inboxId,id:record?.id??randomUUID(),expectedRevision:record?.revision??0});
+    const a=target(0),b=target(1,draft);
+    const body={batchId,requestId:randomUUID(),dataMode:'live',action:'cancel-drafts',items:[a,b]};
+    const cancel=(change={},i=1)=>call(i,'eco_cancel_draft_batch',{...body,...change});
+    await assert.rejects(cancel({},0),/not found/);
+    await assert.rejects(cancel({dataMode:'test'}));
+    await assert.rejects(cancel({items:[a,a]}),/Duplicate/);
+    await assert.rejects(cancel({items:[a,{...b,inboxId:inboxIds[1]}]}),/current batch/);
+    await assert.rejects(cancel({items:[a,{...b,expectedRevision:0}]}),/revision conflict/);
+    await assert.rejects(cancel({items:[a,target(2,sent)]}),/revision conflict/);
+    assert.equal((await read()).items[0].record,null);
+    const result=await cancel();
+    assert.deepEqual(result.ids,[a.id,b.id]);
+    assert.deepEqual(await cancel(),result);
+    await assert.rejects(cancel({items:[a]}),/payload conflict/);
+    assert.deepEqual((await read()).items.map(r=>r.rawText),[parts[3]]);
+    assert.equal((await get(1,{id:a.id})).item.source.rawText,parts[0]);
+    assert.deepEqual((await get(1,{id:b.id})).item.reviewed,draft.reviewed);
+    for(const {id} of [a,b])assert.equal((await get(1,{id})).item.outcome,'cancelled');
+    assert.deepEqual((await get(1,{id:sent.id})).item,sent);
+    assert.equal(await query(`select count(*) from eco_private.commercial_enquiry_queue where enquiry_id in (${lit(a.id)},${lit(b.id)})`),'0');
   });
   await t.test('only the assigned owner can select an SPC group and replies and retries keep that choice',async()=>{
     await seed();

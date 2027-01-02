@@ -4,7 +4,7 @@ import { parseProductQuantity } from '../../shared/productQuantity.ts';
 import { supplierPortById } from '../../shared/supplierPorts.ts';
 import { snapshot } from '../parser/validation.ts';
 import { ApiError } from '../auth/validation.ts';
-import type { EmailBatchWrite, SentBatchWrite } from '../../shared/commercialEnquiries.ts';
+import type { DraftBatchCancellation, EmailBatchWrite, SentBatchWrite } from '../../shared/commercialEnquiries.ts';
 import { batchWarnings, combinedSingaporeMessage } from '../../shared/singaporeMessage.ts';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function fail(): never { throw new ApiError(400, 'Invalid enquiry request.'); }
@@ -45,10 +45,21 @@ export function sentBatchWrite(value: unknown, batchId: string): SentBatchWrite 
   if (new Set(items.map(row => row.id)).size !== items.length) return fail();
   return { dataMode: 'live', requestId: uuid(v.requestId), action: v.action, batchId, items };
 }
-export function emailBatchWrite(value: unknown, batchId: string): EmailBatchWrite {
+export function emailBatchWrite(value: unknown, batchId: string): EmailBatchWrite | DraftBatchCancellation {
   const v = object(value, ['dataMode', 'requestId', 'batchId', 'action', 'items']);
-  if (v.batchId !== batchId || v.dataMode !== 'live' || (v.action !== 'confirm-batch' && v.action !== 'save-batch')
-    || !Array.isArray(v.items) || v.items.length < 2 || v.items.length > 60) return fail();
+  if (v.batchId !== batchId || v.dataMode !== 'live' || !Array.isArray(v.items) || !v.items.length || v.items.length > 60) return fail();
+  if (v.action === 'cancel-drafts') {
+    const items = v.items.map(value => {
+      const row = object(value, ['id', 'inboxId', 'expectedRevision']);
+      const revision = row.expectedRevision;
+      if (typeof revision !== 'number' || !Number.isInteger(revision) || revision < 0 || revision > 2147483646) return fail();
+      return { id: uuid(row.id), inboxId: uuid(row.inboxId), expectedRevision: revision };
+    });
+    if (new Set(items.map(row => row.id)).size !== items.length ||
+      new Set(items.map(row => row.inboxId)).size !== items.length) return fail();
+    return { dataMode: 'live', requestId: uuid(v.requestId), action: v.action, batchId, items };
+  }
+  if ((v.action !== 'confirm-batch' && v.action !== 'save-batch') || v.items.length < 2) return fail();
   const items = v.items.map(commercialMutation);
   const sending = v.action === 'confirm-batch';
   if (items.some(item => !item.source.inboxId || item.action !== (sending ? 'confirm' : 'save')) ||

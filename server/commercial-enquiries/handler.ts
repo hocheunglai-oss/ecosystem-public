@@ -87,7 +87,8 @@ export async function handleCommercialEnquiries(request: Request, config: AuthCo
       return respond(batch);
     }
     if (batchId) {
-      if (input) return respond(await gateway.authenticatedRpc('eco_write_email_batch', { p_input: input }));
+      if (input) return respond(await gateway.authenticatedRpc(
+        input.action === 'cancel-drafts' ? 'eco_cancel_draft_batch' : 'eco_write_email_batch', { p_input: input }));
       const batch = await gateway.authenticatedRpc<{ownerId:string;batchId:string;items:{record:{ownerId:string}|null}[]}>(
         'eco_get_email_batch', { p_batch: batchId });
       if (batch.ownerId !== actor.id || batch.batchId !== batchId || batch.items.some(row => row.record && row.record.ownerId !== actor.id))

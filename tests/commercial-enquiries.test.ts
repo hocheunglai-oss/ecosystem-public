@@ -72,6 +72,22 @@ test('vessel lookup uses a scoped read and rejects extra identity, invalid data 
    assert.deepEqual(blocked.calls,[]);
  }
 });
+test('draft batch cancellation accepts only selected receipt identifiers and revisions, never a send',async()=>{
+ const batchId=randomUUID(),item={id:randomUUID(),inboxId:randomUUID(),expectedRevision:0};
+ const body={action:'cancel-drafts',dataMode:'live',batchId,requestId:randomUUID(),items:[item]};
+ const f=fixture();
+ const submit=(change:object,key='batch')=>handleCommercialEnquiries(
+   new Request(url+'?'+key+'='+batchId,post({...body,...change})),config,f.gateway);
+ assert.equal((await submit({})).status,200);
+ assert.deepEqual(f.calls,[{name:'eco_cancel_draft_batch',args:{p_input:body}}]);
+ for(const change of [{items:[]},{items:[item,item]},{items:[item,{...item,id:randomUUID()}]},
+   {items:[{...item,expectedRevision:-1}]},{items:[{...item,vessel:'EDIT'}]},{batchId:randomUUID()},
+   {dataMode:'test'},{action:'cancel-batch'},{action:'confirm-batch'}]){
+   assert.equal((await submit(change)).status,400);
+ }
+ assert.equal((await submit({},'sentBatch')).status,400);
+ assert.equal(f.calls.length,1);
+});
 test('sent email batches check owner, LIVE mode and exact revision lists before a single RPC',async()=>{
  const batchId=randomUUID(),item={id:randomUUID(),expectedRevision:2};
  const body={action:'retry-batch',dataMode:'live',batchId,requestId:randomUUID(),items:[item]};

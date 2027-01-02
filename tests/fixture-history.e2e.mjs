@@ -1,5 +1,5 @@
 import { installProfileTabMocks } from './fixtures/profile-tabs.mjs';
-import { menuFor } from './fixtures/mobile-enquiry.mjs';
+import { actionsFor } from './fixtures/mobile-enquiry.mjs';
 import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -335,7 +335,7 @@ for (const [engine, driver] of [['chromium', chromium], ['webkit', webkit]]) {
         const enquiries = await openTrading('Enquiries');
         if (width < 760) await expect(enquiries.locator('.phone-summary')).toHaveText(enquiry.vessel);
         else await expect(enquiries.locator('[data-commercial-id] time')).toHaveText('10 Oct 2026');
-        await (await menuFor(enquiries, enquiries.locator('[data-commercial-id]'))).getByRole('button', { name: 'STEM', exact: true }).click();
+        await (await actionsFor(enquiries, enquiries.locator('[data-commercial-id]'))).getByRole('button', { name: 'STEM', exact: true }).click();
         const stem = page.getByRole('dialog', { name: 'STEM', exact: true });
         await stem.getByLabel('SUPPLIER TRADER', { exact: true }).selectOption(seller.id);
         await expect(stem.locator('input')).toHaveCount(0);

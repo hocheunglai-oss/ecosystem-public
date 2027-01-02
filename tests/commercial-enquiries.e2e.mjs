@@ -1,4 +1,4 @@
-import { backToList, mobileNew, menuFor, expandEnquiry } from './fixtures/mobile-enquiry.mjs';
+import { backToList, mobileNew, actionsFor, expandEnquiry } from './fixtures/mobile-enquiry.mjs';
 import { openDesktopControl } from './fixtures/desktop-controls.mjs';
 import { activateTestWorkspace } from './fixtures/test-workspace.mjs';
 import { invalidateFixtureAuthority } from './fixtures/authority-transition.mjs';
@@ -176,25 +176,21 @@ async function checkEnquiryTabs(dialog) {
   const ports = tabs.getByRole('tab', { name: 'Ports & Suppliers', exact: true });
   if (mobile) {
     await expect(dialog.locator('.enquiry-fuels')).toHaveCSS('border-bottom-style', 'solid');
-    await (await menuFor(dialog)).getByRole('button', { name: 'Ports & Suppliers', exact: true }).click();
+    await expect(dialog.locator('.phone-header summary')).toHaveCount(0);
+    await expect(tabs.getByRole('tab')).toHaveCount(3);
+    await expect(tabs).toBeInViewport({ratio:1});
   }
   const positions = () => tabs.getByRole('tab').evaluateAll(buttons =>
     buttons.map(button => [button.offsetLeft, button.offsetTop, button.offsetWidth, button.offsetHeight]));
   const expected = await positions();
   for (const name of ['Ports & Suppliers', 'Buyers and Credit', 'Enquiries']) {
-    if (!mobile || name !== 'Ports & Suppliers') await tabs.getByRole('tab', { name, exact: true }).click();
-    if (mobile && name === 'Enquiries') await backToList(dialog);
+    await tabs.getByRole('tab', { name, exact: true }).click();
     const panel = dialog.getByRole('tabpanel', { name, exact: true });
     await expect(panel).toBeVisible();
     if (mobile) {
       await expect(dialog.getByRole('button', {name: /^(Shrink|Expand) window$/})).toHaveCount(0);
-      await expect(dialog.locator('.center-sidebar')).toBeVisible({visible: name === 'Enquiries'});
-      if (name === 'Enquiries') {
-        const [nav, incoming, sent] = await Promise.all([tabs, dialog.locator('.center-queue-new'),
-          dialog.locator('.center-queue-confirmed').first()].map(node => node.boundingBox()));
-        await expect(dialog.locator('#center-panel-Enquiry')).toBeHidden();
-        assert.ok(nav.y + nav.height <= incoming.y && incoming.y < sent.y);
-      }
+      await expect(dialog.locator('.center-sidebar')).toBeHidden();
+      await expect(dialog.getByRole('button', {name:'Back to enquiries'})).toBeInViewport();
     }
     if (name === 'Ports & Suppliers') {
       await expect(panel).toContainText(/Singapore/i);
@@ -217,8 +213,8 @@ async function checkEnquiryTabs(dialog) {
           'Port details are readable on a short phone before scrolling');
         assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'No sideways workspace scroll');
         await expect(dialog.getByRole('switch', { name: 'Dark mode' })).toHaveCount(0);
-        await dialog.evaluate(node => node.scrollTop = node.scrollHeight);
-        await expect(tabs).not.toBeInViewport();
+        await panel.evaluate(node => node.scrollTop = node.scrollHeight);
+        await expect(tabs).toBeInViewport({ratio:1});
         await expect(dialog.getByRole('button', { name: 'Close workspace' })).toBeInViewport();
         await expect(dialog.getByRole('button', { name: 'Feedback for ecosystem' })).toHaveCount(0);
         await page.setViewportSize(original);
@@ -227,10 +223,15 @@ async function checkEnquiryTabs(dialog) {
     assert.deepEqual(await positions(), expected, `The enquiry tabs moved on ${name}`);
   }
   if (mobile) {
-    await expect(dialog.locator('.center-incoming-row.is-selected')).toHaveCount(0);
+    await expect(dialog.getByLabel('Raw enquiry',{exact:true})).toHaveValue(raw);
     await ports.click();
+    await backToList(dialog);
+    await expect(tabs).toHaveCount(0);
+    await expect(dialog.locator('.center-incoming-row.is-selected')).toHaveCount(0);
     await expect(dialog.locator('#center-panel-Intelligence')).toHaveText('Select a port in Enquiries.');
-    await tabs.getByRole('tab', { name: 'Enquiries', exact: true }).click();
+    const incoming = await dialog.locator('.center-queue-new').boundingBox();
+    const sent = await dialog.locator('.center-queue-confirmed').first().boundingBox();
+    assert.ok(incoming.y < sent.y);
   }
 }
 async function exercisePagedReports(page, shot) {
@@ -556,14 +557,22 @@ async function exerciseBatch(page, shot, dual) {
   await expect(send).toHaveText('SEND TO SPC (3)');
   if (viewport.width<=760) {
     await page.setViewportSize({width:viewport.width,height:568});
-    await expect(modal.getByText('0 / 3 READY')).toBeInViewport({ratio:1});
+    await expect(modal.getByText(/\d+ \/ \d+ READY/i)).toHaveCount(0);
+    for (const icon of ['.email-batch-actions button', '.email-batch-imo a']) {
+      const control = modal.locator(icon).first();
+      const box = await control.boundingBox(), symbol = await control.locator('svg').boundingBox();
+      assert.ok(box.width >= 44 && box.height >= 44 && symbol.width >= 24 && symbol.height >= 24);
+    }
     await expect(modal.getByText('BULK IMO LOOKUP')).toBeInViewport({ratio:1});
     await expect(modal.locator('.email-batch-line').nth(1)).toBeInViewport({ratio:1});
     await expect(send).toBeInViewport({ratio:1});
     assert.ok((await modal.locator('.email-batch-rows').boundingBox()).height>=300);
     await shot('batch-compact');
     await page.setViewportSize(viewport);
-  } else await expect(modal.getByText('COMPLETE EVERY ENQUIRY FOR BULK SENDING.')).toBeVisible();
+  } else {
+    await expect(modal.getByText('0 / 3 READY')).toBeVisible();
+    await expect(modal.getByText('COMPLETE EVERY ENQUIRY FOR BULK SENDING.')).toBeVisible();
+  }
   await expect(send).toBeDisabled();
   await modal.getByText('BULK IMO LOOKUP').click();
   const confirm=modal.getByRole('button',{name:'CONFIRM 9310226'});
@@ -620,6 +629,17 @@ async function exerciseBatch(page, shot, dual) {
   assert.ok(await pasteText(vessel,'SAMPLE BAY (9876543)'));
   await expect(vessel).toHaveValue('SAMPLE BAY');
   await expect(inputs.nth(1)).toHaveValue('9876543');
+  await modal.getByRole('button',{name:'Close dialog',exact:true}).click();
+  if (viewport.width<=760) {
+    await expect(modal).toHaveCount(0);
+    assert.equal(sent,undefined);
+    await group.getByText('BULK REVIEW').click();
+    await expect(vessel).toHaveValue('SAMPLE BAY');
+    await expect(inputs.nth(1)).toHaveValue('9876543');
+  } else {
+    await expect(modal.getByText('Discard unsaved changes?')).toBeVisible();
+    await modal.getByRole('button',{name:'KEEP EDITING'}).click();
+  }
   await expect(send).toBeDisabled();
   await expect(modal.getByText(/Please double-check suggested/)).toBeVisible();
   assert.ok(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && [...el.querySelectorAll('.email-batch-line,.email-batch-rows,.email-batch-foot')].every(n=>n.scrollWidth<=n.clientWidth+1)));
@@ -677,7 +697,7 @@ async function exerciseBatch(page, shot, dual) {
   const bulk=list.getByRole('button',{name:'BULK REVIEW',exact:true});
   const individual=list.locator('[data-commercial-id="'+sent.items[0].id+'"]');
   if(viewport.width<=760) await list.locator('.email-batch-toggle').click();
-  const individualActions = await menuFor(dialog,individual);
+  const individualActions = await actionsFor(dialog,individual);
   for(const action of ['AMEND','STEM','LOST','POSTPONE'])await expect(individualActions.getByRole('button',{name:action,exact:true})).toBeVisible();
   await backToList(dialog);
   const bar=list.locator('.email-batch-bar');
@@ -724,7 +744,7 @@ async function exerciseBatch(page, shot, dual) {
   await expect(review.getByRole('button',{name:'CONFIRM CANCEL (3)'})).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(review).toHaveCount(0);
-  await expect((await menuFor(dialog,individual)).getByRole('button',{name:'CANCEL',exact:true})).toBeVisible();
+  await expect((await actionsFor(dialog,individual)).getByRole('button',{name:'CANCEL',exact:true})).toBeVisible();
   await backToList(dialog);
   await bar.scrollIntoViewIfNeeded();
   await shot('group-cancel');
@@ -863,7 +883,8 @@ async function exerciseMultiple(context,theme,engine) {
     const first=batch.locator('.email-batch-line').first(), last=batch.locator('.email-batch-line').last();
     await first.locator('.email-batch-imo input').fill('9319466');
     await last.locator('.email-batch-imo input').fill('9876543');
-    await expect(batch.getByText('0 / 2 READY')).toBeVisible();
+    if (width<=760) await expect(batch.getByText(/\d+ \/ \d+ READY/i)).toHaveCount(0);
+    else await expect(batch.getByText('0 / 2 READY')).toBeVisible();
     await expect(first.locator('.email-batch-status')).toHaveText(/review/i);
     await expect(first).toContainText(/180 spotted/i);
     await expect(last).toContainText(/Incomplete year/i);
@@ -884,7 +905,7 @@ async function exerciseMultiple(context,theme,engine) {
         await expect(batch).toHaveCount(0);
         await back.click();
       }
-      await expect(batch.getByText('1 / 2 READY')).toBeVisible();
+      await expect(first.locator('.email-batch-status')).toHaveText(/ready/i);
       await expect(first).toContainText('180CST MAX');
       await expect(first).not.toContainText(/180 spotted/i);
       await expect(send).toBeDisabled();
@@ -897,7 +918,7 @@ async function exerciseMultiple(context,theme,engine) {
       await expect(eta).toHaveAttribute('aria-invalid','false');
       await expect(work.locator('.enquiry-review').filter({hasText:/Incomplete year/i})).toHaveCount(0);
       await back.click();
-      await expect(batch.getByText('2 / 2 READY')).toBeVisible();
+      await expect(batch.locator('.email-batch-status')).toHaveText([/^ready$/i,/^ready$/i]);
       await expect(batch.locator('.batch-warning')).toHaveCount(0);
       await expect(send).toBeEnabled();
       await shot('corrected');
@@ -905,7 +926,7 @@ async function exerciseMultiple(context,theme,engine) {
       await expect(spec).toHaveAttribute('aria-pressed','true');
       await spec.click();
       await back.click();
-      await expect(batch.getByText('1 / 2 READY')).toBeVisible();
+      await expect(first.locator('.email-batch-status')).toHaveText(/review/i);
       await expect(first).toContainText(/180 spotted/i);
       await expect(send).toBeDisabled();
     } else {
@@ -951,10 +972,10 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
           await expect(input).toHaveValue(raw);
           await expect(input).toBeVisible();
           if(theme==='dark') await input.fill('');
-          else await (width<760 ? await menuFor(work) : work).getByRole('button',{name:'CLEAR',exact:true}).click();
+          else await work.getByRole('button',{name:'CLEAR',exact:true}).click();
           await expect(work.getByLabel('Vessel',{exact:true})).toHaveValue('');
           await editor.screenshot({path:resolve(out,`${engine}-${width}-${theme}-empty-incoming.png`),animations:'disabled'});
-          await (width<760 ? await menuFor(work) : work).getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
+          await work.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
           const cancel=editor.getByRole('dialog',{name:'CANCEL ENQUIRY',exact:true});
           await cancel.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
           // The incoming form was already empty. Wait for the replacement before typing again.
@@ -1066,16 +1087,15 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(port).toBeEditable();await expect(port).toHaveValue(/singapore/i);
       await expect(dialog.getByRole('combobox',{name:'Port',exact:true})).toHaveCount(1);
       if (width >= 760) await expect(dialog.getByRole('button',{name:'Feedback for ecosystem',exact:true})).toHaveCSS('background-color','rgb(0, 111, 238)');
-      if (width < 760) await menuFor(dialog);
       const clear=dialog.getByRole('button',{name:'CLEAR',exact:true});
       const cancelDraft=dialog.getByRole('button',{name:'CANCEL ENQUIRY',exact:true});
       assert.ok(await clear.evaluate(node => node.nextElementSibling?.textContent === 'CANCEL ENQUIRY'));
       const [clearBox,cancelBox]=await Promise.all([clear.boundingBox(),cancelDraft.boundingBox()]);
-      assert.ok(clearBox && cancelBox && (width < 760 ? clearBox.y < cancelBox.y : Math.abs(clearBox.y-cancelBox.y)<1 && clearBox.x<cancelBox.x), 'CANCEL ENQUIRY sits next to CLEAR');
+      assert.ok(clearBox && cancelBox && Math.abs(clearBox.y-cancelBox.y)<1 && clearBox.x<cancelBox.x, 'CANCEL ENQUIRY sits next to CLEAR');
       if (width < 760) {
         await expect(cancelDraft.locator('svg')).toHaveCount(1);
-        await dialog.locator('.phone-header summary').press('Escape');
-        await expect(cancelDraft).toBeHidden();
+        await cancelDraft.scrollIntoViewIfNeeded();
+        await expect(cancelDraft).toBeInViewport({ratio:1});
       }
       await expect(dialog.locator('.enquiry-review')).toContainText('CBM');
       await expect(dialog.locator('.enquiry-review')).not.toContainText('Select an entity');
@@ -1278,7 +1298,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
         assert.ok(await actions.evaluateAll(buttons => buttons.every(button => {
           const box = button.getBoundingClientRect();
           return box.height >= 44 && box.width >= 44 && box.x >= 0 && box.right <= innerWidth;
-        })), 'All sent actions fit without opening the detail menu');
+        })), 'All sent actions fit in the list');
       }
       await activeCard.getByRole('button',{name:'AMEND',exact:true}).click();
       await dialog.getByLabel('ETA',{exact:true}).fill('27 OCT 2026');
@@ -1298,7 +1318,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await shot('postponed');
       await activeCard.getByRole('button',{name:'REOFFER',exact:true}).click();
       await dialog.getByRole('button',{name:'SEND REOFFER',exact:true}).click();
-      await expect((await menuFor(dialog,activeCard)).getByRole('button',{name:'LOST',exact:true})).toBeVisible();
+      await expect((await actionsFor(dialog,activeCard)).getByRole('button',{name:'LOST',exact:true})).toBeVisible();
 
       await backToList(dialog);
       await expect(postponed).toHaveCount(0);
@@ -1334,16 +1354,19 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       if (width >= 1440) assert.ok((await sentQueue.boundingBox()).width <= 511, 'Sent list is bounded on wide screens');
       await assertCardText(sentCard, width<760 ? 'SAMPLE ECHO' : 'SAMPLE ECHO (9319466) / SG 27 OCT / VLSFO 450 MT');
       assert.ok(await newQueue.evaluate(node => node.nextElementSibling?.getAttribute('aria-label') === 'Sent enquiries'));
-      const actionBoxes=await (await menuFor(dialog,sentCard)).locator('.center-lifecycle > button').evaluateAll(buttons=>buttons.map(button=>{
+      const actionBoxes=await (await actionsFor(dialog,sentCard)).locator('.center-lifecycle > button').evaluateAll(buttons=>buttons.map(button=>{
         const box=button.getBoundingClientRect(), range=document.createRange();
         range.selectNodeContents(button);const text=range.getBoundingClientRect();
         return {...box.toJSON(),fits:text.left>=box.left && text.right<=box.right};
       }));
       assert.equal(actionBoxes.length,5);
       if (width < 760) {
-        assert.ok(actionBoxes.every((box,i) => box.height >= 44 && box.x === actionBoxes[0].x &&
-          box.width === actionBoxes[0].width && (!i || box.top >= actionBoxes[i-1].bottom)));
-        await expect(dialog.locator('.phone-header .center-lifecycle > button > svg')).toHaveCount(5);
+        assert.ok(actionBoxes.every((box,i) => box.height >= 44 && box.width >= 44 &&
+          (!i || box.top >= actionBoxes[i-1].bottom || box.left >= actionBoxes[i-1].right)));
+        const lifecycle = dialog.locator('.center-editor-grid .center-lifecycle');
+        await expect(lifecycle.locator('button > svg')).toHaveCount(5);
+        await lifecycle.scrollIntoViewIfNeeded();
+        await expect(lifecycle).toBeInViewport({ratio:1});
         await shot('enquiry-actions');
       }
       const sentBounds=await (width<760?dialog:sentCard).boundingBox();
@@ -1363,7 +1386,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await expect(reviewCard.getByRole('button',{name:'RESEND',exact:true})).toHaveCount(0);
       assert.equal(state.writes.at(-1).action,'resend-unconfirmed');
       state.records.delete(reviewId);
-      await (await menuFor(dialog,savedDraft)).getByRole('button',{name:width<760?'CANCEL ENQUIRY':'CANCEL',exact:true}).click();
+      await (await actionsFor(dialog,savedDraft)).getByRole('button',{name:width<760?'CANCEL ENQUIRY':'CANCEL',exact:true}).click();
       const cancel=page.getByRole('dialog',{name:'CANCEL ENQUIRY',exact:true});
       await cancel.getByRole('button',{name:'CANCEL ENQUIRY',exact:true}).click();
       await expect(savedDraft).toHaveCount(0);
@@ -1475,7 +1498,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await dialog.getByRole('button',{name:'Close workspace',exact:true}).click();
       await page.locator('.home-display-controls').getByRole('button',{name:'Test data',exact:true}).click();
       dialog=await openEnquiry(page);
-      await (await menuFor(dialog,dialog.locator('[data-commercial-id="'+id+'"]'))).getByRole('button',{name:'LOST',exact:true}).click();
+      await (await actionsFor(dialog,dialog.locator('[data-commercial-id="'+id+'"]'))).getByRole('button',{name:'LOST',exact:true}).click();
       const loss=page.getByRole('dialog',{name:'LOST ENQUIRY',exact:true});
       await loss.getByRole('combobox',{name:'LOST REASON',exact:true}).selectOption('NOT TIMELY OFFERED');
       await loss.getByRole('button',{name:'SAVE',exact:true}).click();

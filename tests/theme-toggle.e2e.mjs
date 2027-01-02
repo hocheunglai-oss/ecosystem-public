@@ -294,6 +294,10 @@ for (const [engine, kind] of [['chromium', chromium], ['webkit', webkit]]) {
           unchangedGeometry(before, await geometry(page), `${name} footer`);
           await control.focus(); await control.press('Space'); theme = opposite(theme); await mode(page, theme); await expect(control).toBeFocused();
         }
+        if (mobile && name === 'Enquiries') {
+          await expect(workspace.locator('.center-tabs')).toHaveCount(0);
+          await workspace.getByRole('button', {name: /^New enquiry$/i}).click();
+        }
         await workspacePaint(workspace, name, theme);
         await page.screenshot({ path: `${out}/${engine}-${width}-${initialTheme}-${name.replaceAll(' ', '-')}-${theme}.png`, fullPage: true });
         await workspace.getByRole('button', { name: 'Close workspace', exact: true }).click(); await mode(page, theme);

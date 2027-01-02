@@ -531,9 +531,17 @@ async function exerciseBatch(page, shot, dual) {
   await expect(group.locator('.center-incoming-row')).toHaveCount(0);
   await expect(group.locator('.email-batch-bar')).toHaveCSS('border-top-style','solid');
   const headings=dialog.locator('.center-incoming-list h3');
-  await expect(headings).toHaveText([/new enquiries/i,/sent enquiries/i]);
-  const shades=await headings.evaluateAll(nodes=>nodes.map(heading=>getComputedStyle(heading).backgroundColor));
-  assert.equal(shades[0]!==shades[1],viewport.width<=760,'Only mobile distinguishes New and Sent with shaded headings');
+  if (viewport.width<=760) {
+    await expect(headings).toHaveText([/^new$/i,/^sent$/i]);
+    await expect(headings.first().locator('.lucide-inbox')).toBeVisible();
+    await expect(headings.last().locator('.lucide-send')).toBeVisible();
+    const colors=await headings.evaluateAll(nodes=>nodes.map(h=>getComputedStyle(h.querySelector('svg')).color));
+    assert.notEqual(colors[0],colors[1]);
+    for (const heading of await headings.all()) await expect(heading).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+  } else {
+    await expect(headings).toHaveText([/^new enquiries$/i,/^sent enquiries$/i]);
+    await expect(headings.locator('svg')).toHaveCount(0);
+  }
   await expect(group.locator('.email-batch-toggle')).toHaveText(/SAMPLE [-·] 3 ENQUIRIES/);
   if (viewport.width <= 760) await expect(group.locator('.email-batch-toggle')).toHaveText('SAMPLE · 3 ENQUIRIES');
   await group.scrollIntoViewIfNeeded();

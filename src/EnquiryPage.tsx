@@ -1296,10 +1296,14 @@ function Composer({
     finally { request.pending = false; if (run === reportEpoch.current) setReportBusy(false); }
   }
 
-  const draftActions = (
+  const clearButton = <button type="button" className="ui-button ui-button--secondary" disabled={!editable || !hasContent(draft)} onClick={clear}>
+    {mobile && <Eraser size={17}/>}CLEAR
+  </button>;
+  const canCancel = acceptsDraft && !finalWrite && (incoming || shared || saved || hasContent(draft));
+  const draftActions = (!mobile || canCancel) && (
     <div className="center-draft-actions">
-      <button type="button" className="ui-button ui-button--secondary" disabled={!editable || !hasContent(draft)} onClick={clear}>{mobile && <Eraser size={17}/>}CLEAR</button>
-      {acceptsDraft && !finalWrite && (incoming || shared || saved || hasContent(draft)) &&
+      {!mobile && clearButton}
+      {canCancel &&
         <button className="ui-button ui-button--secondary phone-cancel" type="button" disabled={sending} onClick={() => void cancelDraft()}>{mobile && <Ban size={17}/>}CANCEL ENQUIRY</button>}
     </div>
   );
@@ -1410,7 +1414,11 @@ function Composer({
               {multipleButton}
               {draftActions}
             </div>}
-            {mobile && <div className="center-format-heading"><label htmlFor="center-raw">Original enquiry</label>{multipleButton}</div>}
+            {mobile && <div className="center-format-heading">
+              <label htmlFor="center-raw">Original enquiry</label>
+              {multipleButton}
+              {acceptsDraft && clearButton}
+            </div>}
             {original}
             <div className="center-format-heading">
               <label htmlFor="center-standard">Standard format</label>

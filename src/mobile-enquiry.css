@@ -64,7 +64,11 @@
     }
     & .center-standard {font-size:var(--ui-text-body)!important}
     & .center-parser + .center-format-heading {margin-top:4px}
-    & .center-format-heading {margin:0 0 3px}
+    & .center-format-heading {
+      margin:0 0 3px;
+      & label[for=center-raw] {margin-right:auto}
+      & .ui-button {flex:none; padding-inline:8px; font-size:13px}
+    }
     & .center-detail-grid {grid-template-columns:minmax(0,1.05fr) minmax(0,1fr); gap:10px 8px}
     & .enquiry-imo-review {grid-column:1/-1}
     & .center-eta {position:relative;min-width:0}

@@ -21,13 +21,11 @@ export async function expandEnquiry(dialog, label) {
   if (!await control.evaluate(node => node.parentElement.open)) await control.click();
 }
 
-export async function menuFor(dialog, card) {
+export async function actionsFor(dialog, card) {
   if (dialog.page().viewportSize().width > 760) return card;
-  if (card) {
-    await backToList(dialog);
-    await card.getByRole('button',{name:/^Open /}).click();
-  }
-  const toggle = dialog.locator('summary[aria-label="Enquiry actions"]');
-  await toggle.click();
-  return dialog.locator('.phone-header');
+  await backToList(dialog);
+  await card.getByRole('button',{name:/^Open /}).click();
+  const editor = dialog.locator('.center-editor-grid');
+  await expect(editor.locator('.center-lifecycle, .center-draft-actions').first()).toBeVisible();
+  return editor;
 }

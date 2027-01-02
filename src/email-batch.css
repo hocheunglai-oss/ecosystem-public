@@ -55,12 +55,15 @@
   --window-padding: 8px; --ui-text-action: 13px; --ui-control-padding: 6px;
   padding-block: 0 env(safe-area-inset-bottom);
   & > .modal-head { --ui-text-title: 15px; align-items: center; margin-block: 0; gap: 4px; padding-block: 5px; }
-  & .eyebrow { margin: 0; font-size: 12px; letter-spacing: 0 }
   & .email-batch, & .email-batch-rows { flex: 1 1 auto }
   & .email-batch-foot { padding-block: 7px }
   & .email-batch-line input { min-height: 44px }
   & .email-batch-line { grid-template-columns: minmax(142px,1fr) minmax(0,1fr); gap: 4px; padding: 2px 0 8px }
   & .email-batch-line .icon-button { border: 0; background: none }
+  & :is(.email-batch-actions,.email-batch-imo) .icon-button {
+    width: 46px; height: 46px; padding: 0;
+    & > svg { width: 24px; height: 24px }
+  }
   & .email-batch-imo input { padding-inline: 6px; font-variant-numeric: tabular-nums; }
   & .email-batch-summary { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-column: 1 / -1; gap: 0 6px; }
   & .email-batch-summary input:not(:focus):not([aria-invalid=true]) { border-color: transparent; background: none }

@@ -20,13 +20,13 @@ import { useSpcDestination } from './SpcDestinationPicker';
 import { useCommercialEnquiries } from './useCommercialEnquiries';
 import { FixtureHandoff } from './FixtureDialogs';
 import { EnquiryDecisionDialog } from './EnquiryDecisionDialog';
-import type { BatchLookups } from './lib/emailBatch';
+import type { BatchSession } from './lib/emailBatch';
 import './email-batch.css';
 import type { SpcGroups, EmailBatchWrite, SentBatchWrite } from '../shared/commercialEnquiries';
 import type { CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquirySummary } from '../shared/commercialEnquiries';
 import { supplierPortForLocation } from '../shared/supplierPorts';
 import { lazy, Suspense, useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, MapPin, Plus } from "lucide-react";
+import { Copy, Flag, Check, Ban, Pencil, RotateCcw, Clock, Eraser, ArrowUpRight, ChevronRight, Plus } from "lucide-react";
 import { useDemo } from "./store";
 import { useInbox, type IncomingEnquiry } from "./inbox";
 import { parseSplitOrder } from './lib/parseSplitOrder';
@@ -218,7 +218,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   const [batch, setBatch] = useState<{ id: string; sent: boolean; initialAction?: SentBatchWrite['action']; editedId?: string } | null>(
     liveEnabled && canTrade(actor) && context?.emailBatchId && !selected?.enquiryId && selected?.batchId === context.emailBatchId
       ? { id: context.emailBatchId, sent: false } : null);
-  const batchLookups = useMemo<BatchLookups>(() => ({ results: new Map(), starts: [] }), [actor.id, liveEnabled]);
+  const batchSession = useMemo<BatchSession>(() => ({ results: new Map(), starts: [], edits: new Map() }), [actor.id, liveEnabled]);
   const [batchOpen, setBatchOpen] = useState<Record<string, boolean>>({});
   const incomingVessels = useMemo(() => new Map(items.map(item => [item.id, enquiryVesselName(
     item.providerMessageId.startsWith('eco:split:') ? splitOrderText(item.rawText) : item.rawText)])), [items]);
@@ -236,8 +236,9 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   const newBatchTarget = useRef<HTMLDivElement>(null);
   const sentBatchTarget = useRef<HTMLDivElement>(null);
   const pendingBatchScroll = useRef(false);
-  const [tab, setTab] = useState<Tab>("Enquiry");
-  const reviewing = mobile && tab === 'Enquiry' && review;
+  const [selectedTab, setTab] = useState<Tab>("Enquiry");
+  const reviewing = mobile && review;
+  const tab = mobile && !review ? 'Enquiry' : selectedTab;
   useLayoutEffect(() => {
     const dialog = container.current?.closest('dialog');
     if (mobile && dialog && tab === 'Enquiry') dialog.scrollTop = reviewing ? 0 : listScroll.current;
@@ -248,6 +249,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     try {
       if (flushDraft.current && !await flushDraft.current()) return;
       setReview(false);
+      setTab('Enquiry');
       clearSelection();
       if (selection.returnBatchId && drafts.current.get(key)?.shared?.status !== 'confirmed') {
         setSelection(blankSelection());
@@ -465,6 +467,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     const links: Record<string, string> = {};
     for (const item of write.items) {
       links[item.source.inboxId!] = item.id;
+      batchSession.edits.delete(item.source.inboxId!);
       drafts.current.delete('incoming:' + item.source.inboxId);
       discardDrafts(item.id);
     }
@@ -473,7 +476,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     setUnreadOnly(false);
     setBatchOpen(current => ({ ...current, [write.batchId]: true }));
     const sending = write.action === 'confirm-batch';
-    if (sending) batchLookups.results.delete(write.batchId);
+    if (sending) batchSession.results.delete(write.batchId);
     if (editId) void navigate({ kind: 'record', id: editId, returnBatchId: write.batchId });
     else if (selection.id in links || write.items.some(item => item.id === selection.id)) clearCancelledSelection();
     notify(sending ? 'Queued one WhatsApp message for SPC.' : 'Enquiry drafts saved.');
@@ -697,23 +700,10 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
   const localDrafts = unreadOnly ? [] : [...drafts.current.entries()].filter(([id, d]) => id.startsWith('new:') && d.raw.trim() && !d.savedId);
   const testDrafts = active.filter(item => item.status === 'draft');
   const selectedRow = commercial.rows.find(item => item.id === selectedId);
-  function header(draftActions?: React.ReactNode, hasPort = false) {
-    if (!reviewing) return null;
-    const actions = selectedRow && selectedRow.status !== 'draft' && draftActions !== false ? sharedRow(selectedRow, true)
-      : saved && saved.status !== 'draft' ? queueRecord(saved, true) : draftActions;
-    return <MobileHeader title={currentDraft?.fields.vessel || selectedRow?.vessel || incomingVessels.get(selection.id) || ''}
-      back={back} toBatch={!!selection.returnBatchId && currentDraft?.shared?.status !== 'confirmed'} close={onClose} key={key}>
-      {hasPort ? <>
-        <div className="center-draft-actions">
-          <button type="button" onClick={() => setTab('Intelligence')}><MapPin size={17}/>{tabLabels.Intelligence}</button>
-        </div>
-        {actions}
-      </> : actions}
-    </MobileHeader>;
-  }
+  const recordActions = reviewing && (selectedRow && selectedRow.status !== 'draft' ? sharedRow(selectedRow, true)
+    : saved && saved.status !== 'draft' && queueRecord(saved, true));
   const sidebar = (
-      <aside className="center-sidebar" hidden={tab === "Intelligence" || (mobile && (reviewing || tab !== "Enquiry"))}
-        {...mobile && { role: 'tabpanel', 'aria-labelledby': 'center-tab-Enquiry', id: 'center-panel-list' }}>
+      <aside className="center-sidebar" hidden={tab === "Intelligence" || reviewing}>
         {buyerCreditAvailable && buyer && <section className="center-credit-indicator" aria-label="Client credit">
           <strong className="center-client-name">{buyer.name.toUpperCase()}</strong>
           <CreditUsage enquiry limit={effectiveCreditLimit(buyer)} used={buyer.exposure} available={availableCredit(buyer)} />
@@ -754,7 +744,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
     <div ref={container} className={`enquiry-center${tab === "Intelligence" ? " enquiry-center-intelligence" : ""}`}>
       {batch && liveEnabled && <Suspense fallback={<p role="status">Loading batch...</p>}>
         <EmailBatchDialog key={batch.id} batchId={batch.id} onClose={() => setBatch(null)}
-          {...batch.sent ? {owner: actor.id, initialAction: batch.initialAction, onComplete: sentBatchComplete} : {lookups: batchLookups, spcGroups: commercial.spcGroups, editedId: batch.editedId, onComplete: batchComplete}} />
+          {...batch.sent ? {owner: actor.id, initialAction: batch.initialAction, onComplete: sentBatchComplete} : {session: batchSession, spcGroups: commercial.spcGroups, editedId: batch.editedId, onComplete: batchComplete}} />
       </Suspense>}
       {decision && <EnquiryDecisionDialog enquiry={decision.enquiry} action={decision.action}
         onClose={() => setDecision(undefined)} onSaved={finishDecision} />}
@@ -765,7 +755,9 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
         void commercial.reload();
       }} />}
       <div className="center-main">
-        <div className="center-tabs" hidden={reviewing} role="tablist" aria-label="Enquiries">
+        {reviewing && <MobileHeader key={key} title={currentDraft?.fields.vessel || selectedRow?.vessel || incomingVessels.get(selection.id) || ''}
+          back={back} toBatch={!!selection.returnBatchId && currentDraft?.shared?.status !== 'confirmed'} close={onClose} />}
+        {(!mobile || review && !detailLoading && !detailError) && <div className="center-tabs" role="tablist" aria-label="Enquiries">
           {(["Enquiry", "Intelligence", "Credit"] as Tab[]).map((item) => (
             <button
               key={item}
@@ -773,18 +765,17 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
               type="button"
               role="tab"
               aria-selected={tab === item}
-              aria-controls={mobile && item === 'Enquiry' && !review ? 'center-panel-list' : `center-panel-${item}`}
+              aria-controls={`center-panel-${item}`}
               onClick={() => setTab(item)}
             >
               {tabLabels[item]}
             </button>
           ))}
-        </div>
+        </div>}
         {mobile && sidebar}
-        {(detailLoading || detailError) && header()}
         {detailLoading ? <p role="status">Loading enquiry…</p> : detailError ? <div role="alert"><p>{detailError}</p><button className="button secondary" onClick={() => reloadRecord()}>Retry</button></div> : <Composer
           key={[key, epoch, selection.edit ?? 'view'].join(':')}
-          header={header}
+          recordActions={recordActions}
           mobile={mobile}
           showEditor={!mobile || review}
           initial={initial()}
@@ -819,7 +810,7 @@ function EnquiryWorkspace({ open, onOpen, context, onClose }: PageProps) {
 }
 
 function Composer({
-  mobile, showEditor, header,
+  mobile, showEditor, recordActions,
   spcGroups,
   liveRows,
   initial,
@@ -835,7 +826,7 @@ function Composer({
   onSaved,
   onReload,
 }: {
-  header: (actions?: React.ReactNode, hasPort?: boolean) => React.ReactNode;
+  recordActions: React.ReactNode;
   mobile: boolean; showEditor: boolean;
   spcGroups?: SpcGroups;
   liveRows: CommercialEnquirySummary[];
@@ -1412,7 +1403,6 @@ function Composer({
             save={async () => await saveDraft(!currentDraft.current.savedId) ? currentDraft.current.shared : undefined}
             close={() => setMultiple(request)} complete={id => { setMultiple(request); onSplit(id); }} />
         </Suspense>}
-        {header(operation ? false : acceptsDraft ? draftActions : undefined, !!port && !pending)}
         <div className="center-editor-grid">
           <div className="center-parser-column">
             {!mobile && <div className="center-parser-actions">
@@ -1652,6 +1642,7 @@ function Composer({
               {mobile && <MobileRemarks expanded={Boolean(start.fields.remarks)}>{remarkInput}</MobileRemarks>}
             </fieldset>
           </div>
+          {mobile && showEditor && !operation && (acceptsDraft ? draftActions : recordActions)}
         </div>
         {mobile && commands}
       </section>

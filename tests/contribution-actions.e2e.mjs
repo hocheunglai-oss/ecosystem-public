@@ -1,4 +1,4 @@
-import { menuFor, mobileNew } from './fixtures/mobile-enquiry.mjs';
+import { mobileNew } from './fixtures/mobile-enquiry.mjs';
 import { openDesktopControl, withDesktopControls } from './fixtures/desktop-controls.mjs';
 import { installSharedLocations, sharedLocations } from './fixtures/shared-locations.mjs';
 import { installSharedAttachments } from './fixtures/shared-attachments.mjs';
@@ -142,9 +142,7 @@ async function ordinaryScreens(page,shot) {
   const mobile = page.viewportSize().width <= 760;
   await neutral(button(workspace,mobile ? 'New enquiry' : 'NEW ENQUIRY'));
   await mobileNew(workspace);
-  if (mobile) await menuFor(workspace);
   await neutral(button(workspace,'CLEAR'));
-  if (mobile) await workspace.locator('.phone-header summary').click();
   await neutral(button(workspace,'Confirm'));
   await shot('ordinary-parser');
   await expect(button(workspace,'Singapore queue')).toHaveCount(0);await expect(button(workspace,'My enquiries')).toHaveCount(0);await button(workspace,'Close workspace').click();

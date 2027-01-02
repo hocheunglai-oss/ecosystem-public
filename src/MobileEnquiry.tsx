@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, CalendarDays, ChevronDown, ChevronRight, Ellipsis, TriangleAlert, X } from 'lucide-react';
+import { ArrowLeft, CalendarDays, ChevronDown, ChevronRight, TriangleAlert, X } from 'lucide-react';
 import { fixtureSchedule } from './lib/fixtureSchedule';
 import { formatHolidayDate } from './lib/publicHolidays';
 import './mobile-enquiry.css';
@@ -50,32 +50,16 @@ export function MobileSummary({ vessel, status, unread, retry, failed }: {
   </span>;
 }
 
-export function MobileHeader({ title, back, toBatch, close, children }: {
-  title: string; back: () => void; toBatch: boolean; close: () => void; children: ReactNode;
+export function MobileHeader({ title, back, toBatch, close }: {
+  title: string; back: () => void; toBatch: boolean; close: () => void;
 }) {
-  const menu = useRef<HTMLDetailsElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     backButton.current?.focus({ preventScroll: true });
-    function dismiss(event: PointerEvent) {
-      if (menu.current?.open && !menu.current.contains(event.target as Node)) menu.current.open = false;
-    }
-    document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
   }, []);
   return <header className="phone-header">
     <button ref={backButton} className="icon-button" aria-label={toBatch ? 'Back to bulk review' : 'Back to enquiries'} onClick={back}><ArrowLeft size={18}/></button>
     <strong>{title || 'New enquiry'}</strong>
-    {children && <details ref={menu} onKeyDown={event => {
-      if (event.key === 'Escape' && menu.current?.open) {
-        event.preventDefault();
-        menu.current.open = false;
-        menu.current.querySelector('summary')?.focus();
-      }
-    }}>
-      <summary className="icon-button" aria-label="Enquiry actions"><Ellipsis size={20}/></summary>
-      <div onClick={e => { if (menu.current && (e.target as Element).closest('button')) menu.current.open = false; }}>{children}</div>
-    </details>}
     <button className="icon-button" aria-label="Close workspace" onClick={close}><X size={20}/></button>
   </header>;
 }

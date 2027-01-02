@@ -4,7 +4,7 @@ import { ExternalLink, Pencil, Send, Sparkles, SquarePen, X } from 'lucide-react
 import { useSpcDestination } from './SpcDestinationPicker';
 import { type CommercialEnquiryMutation, type EmailBatchWrite, type SpcGroups } from '../shared/commercialEnquiries';
 import { combineMessageParts, formatReviewedMessage } from '../shared/singaporeMessage';
-import { directoryImos, batchDraft, batchFields, batchReview, batchQuantity, suggestImo, vesselKey, type BatchDraft, type BatchLookups } from './lib/emailBatch';
+import { directoryImos, batchDraft, batchFields, batchReview, batchQuantity, suggestImo, vesselKey, type BatchDraft, type BatchSession } from './lib/emailBatch';
 import { enquiryRemarkParts } from './lib/parser';
 import { EnquiryEtaInput } from './EnquiryEtaInput';
 import { vesselAndImo } from './lib/vesselSnippet';
@@ -20,11 +20,11 @@ export default function EmailBatchDialog(props: React.ComponentProps<typeof Sent
   return 'owner' in props ? <SentBatchDialog {...props} /> : <DraftBatchDialog {...props} />;
 }
 
-function DraftBatchDialog({ batchId, lookups, spcGroups, editedId, onClose, onComplete }: {
+function DraftBatchDialog({ batchId, session, spcGroups, editedId, onClose, onComplete }: {
   spcGroups?: SpcGroups;
   batchId: string;
   editedId?: string;
-  lookups: BatchLookups;
+  session: BatchSession;
   onClose: () => void;
   onComplete: (write: Omit<EmailBatchWrite, 'requestId'>, editId?: string) => void;
 }) {
@@ -49,15 +49,19 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, editedId, onClose, onCo
     controller.current = run;
     void commercialEnquiryApi.batch(actor.id, batchId, run.signal).then(items => {
       if (run.signal.aborted) return;
-      const cached = lookups.results.get(batchId);
+      const cached = session.results.get(batchId);
       setMultiple(Boolean(items[0]?.multiple));
       setRows(items.map(item => {
-        const row = batchDraft(item, ports.current);
+        let row = batchDraft(item, ports.current);
+        const edit = session.edits.get(item.inboxId);
+        if (edit && edit.revision === row.expectedRevision && (!item.record || item.record.id === edit.id)) {
+          row = batchFields(row, { vessel: edit.vessel, imo: edit.imo });
+        } else session.edits.delete(item.inboxId);
         return row.reviewed.imo.trim() ? row : { ...row, ...cached?.get(vesselKey(row.reviewed.vessel)) };
       }));
     }).catch(failure => { if (!run.signal.aborted) setError(failure.message); });
     return () => run.abort();
-  }, [actor.id, batchId, lookups]);
+  }, [actor.id, batchId, session]);
 
   const messages = rows.map(({reviewed}) => formatReviewedMessage({
     ...reviewed, specialTerms: enquiryRemarkParts(reviewed.remarks.toUpperCase()),
@@ -83,7 +87,7 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, editedId, onClose, onCo
     setError('');
     const signal = controller.current!.signal;
     let completed = 0;
-    const { starts, results } = lookups;
+    const { starts, results } = session;
     const cached = results.get(batchId) ?? new Map();
     results.set(batchId, cached);
     setProgress('0 / ' + targets.length);
@@ -128,6 +132,17 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, editedId, onClose, onCo
     setDirty(true);
     setRows(current => current.map(row => row.id === id ? batchFields(row, changes) : row));
   }
+  function close() {
+    if (busy) return;
+    if (dirty && !mobile) return setDiscard(true);
+    // X is not Save Drafts. Keep only the editable phone fields for this workspace.
+    if (dirty) for (const { id, source, expectedRevision, reviewed } of rows) {
+      if (source.inboxId) session.edits.set(source.inboxId, {
+        id, revision: expectedRevision, vessel: reviewed.vessel, imo: reviewed.imo,
+      });
+    }
+    onClose();
+  }
   function paste(event: React.ClipboardEvent<HTMLInputElement>, id: string) {
     const pair = vesselAndImo(event.clipboardData.getData('text/plain'));
     if (pair) { event.preventDefault(); edit(id, pair); return; }
@@ -150,8 +165,7 @@ function DraftBatchDialog({ batchId, lookups, spcGroups, editedId, onClose, onCo
     onClick={() => void lookup(names)} disabled={!names.length || !!progress || busy}>
     {!mobile && <Sparkles size={15} />}{progress || 'BULK IMO LOOKUP'}</button>;
   return <Modal title={mobile ? 'BULK REVIEW' : multiple ? 'REVIEW MULTIPLE ENQUIRIES' : 'REVIEW EMAIL BATCH'}
-    wide={mobile} kicker={mobile && rows.length ? ready : undefined} headerActions={mobile && lookupButton}
-    onClose={() => { if (!busy) dirty ? setDiscard(true) : onClose(); }}>
+    wide={mobile} headerActions={mobile && lookupButton} onClose={close}>
     <div className="email-batch">
       {!rows.length && !error && <p role="status">Loading enquiries...</p>}
       {rows.length > 0 && <>

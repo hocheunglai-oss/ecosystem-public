@@ -18,9 +18,10 @@ export type BatchDraft = Omit<CommercialEnquiryMutation, 'action' | 'dataMode'> 
   lookupError?: string;
   pasted?: { vessel: string; imo: string };
 };
-// Owned by the live enquiry workspace. Never persist vessel lookups across accounts.
-export type BatchLookups = {
+// Owned by the live enquiry workspace, never shared across accounts or sessions.
+export type BatchSession = {
   results: Map<string, Map<string, Pick<BatchDraft, 'suggestion' | 'lookupError'>>>;
+  edits: Map<string, { id: string; revision: number; vessel: string; imo: string }>;
   starts: number[];
 };
 

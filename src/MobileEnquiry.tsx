@@ -46,7 +46,7 @@ export function MobileSummary({ vessel, status, unread, retry, failed }: {
   return <span className="phone-summary">
     <strong>{unread && <i className="live-dot" aria-label="Unread" />}{vessel}</strong>
     {status && <span className="center-queue-status">{failed && <TriangleAlert size={13} />}{status}</span>}
-    {!retry && <ChevronRight size={16} />}
+    {!retry && <ChevronRight size={18} />}
   </span>;
 }
 

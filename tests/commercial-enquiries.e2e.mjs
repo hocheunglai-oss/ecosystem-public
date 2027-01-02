@@ -529,7 +529,6 @@ async function exerciseBatch(page, shot, dual) {
   await page.reload({waitUntil:'domcontentloaded'});
   const dialog=await openEnquiry(page),group=dialog.locator('.email-batch-group');
   await expect(group.locator('.center-incoming-row')).toHaveCount(0);
-  await expect(group.locator('.email-batch-bar')).toHaveCSS('border-top-style','solid');
   const headings=dialog.locator('.center-incoming-list h3');
   if (viewport.width<=760) {
     await expect(headings).toHaveText([/^new$/i,/^sent$/i]);
@@ -538,12 +537,23 @@ async function exerciseBatch(page, shot, dual) {
     const colors=await headings.evaluateAll(nodes=>nodes.map(h=>getComputedStyle(h.querySelector('svg')).color));
     assert.notEqual(colors[0],colors[1]);
     for (const heading of await headings.all()) await expect(heading).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+    const add=dialog.getByRole('button',{name:'New enquiry',exact:true});
+    await expect(add).toHaveText('');
+    await expect(add.locator('.lucide-plus')).toBeVisible();
+    await expect(group.locator('.email-batch-toggle')).toHaveAccessibleName('SAMPLE · 3 ENQUIRIES');
+    await expect(group.locator('.email-batch-toggle')).toHaveText('SAMPLE');
+    const badge=group.getByRole('button',{name:'BULK REVIEW'});
+    await expect(badge).toHaveText('3');
+    for (const target of [add,badge]) {
+      const box=await target.boundingBox();
+      assert.ok(box.width>=44 && box.height>=44);
+    }
   } else {
     await expect(headings).toHaveText([/^new enquiries$/i,/^sent enquiries$/i]);
     await expect(headings.locator('svg')).toHaveCount(0);
+    await expect(group.locator('.email-batch-bar')).toHaveCSS('border-top-style','solid');
+    await expect(group.locator('.email-batch-toggle')).toHaveText('SAMPLE - 3 ENQUIRIES');
   }
-  await expect(group.locator('.email-batch-toggle')).toHaveText(/SAMPLE [-·] 3 ENQUIRIES/);
-  if (viewport.width <= 760) await expect(group.locator('.email-batch-toggle')).toHaveText('SAMPLE · 3 ENQUIRIES');
   await group.scrollIntoViewIfNeeded();
   await expect(group.locator('.email-batch-bar').getByRole('button',{name:'CANCEL',exact:true})).toHaveCount(0);
   await shot('batch-card');
@@ -717,6 +727,11 @@ async function exerciseBatch(page, shot, dual) {
   assert.ok(await bar.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await shot('group-resend');
   const cancelGroup=bar.getByRole('button',{name:'CANCEL',exact:true});
+  if(viewport.width<=760){
+    await expect(bar.locator('.phone-batch-alert')).toBeVisible();
+    await expect(cancelGroup).toHaveCount(0);
+    await bar.locator('.email-batch-toggle').click();
+  }
   const review=page.locator('.sent-batch');
   await cancelGroup.click();
   await expect(review.getByRole('button',{name:'CONFIRM CANCEL (3)'})).toBeEnabled();
@@ -743,7 +758,7 @@ async function exerciseBatch(page, shot, dual) {
   await review.getByRole('button',{name:'CONFIRM RESEND (2)'}).click();
   await expect(review).toHaveCount(0);
   await expect(resend).toHaveCount(0);
-  await bar.locator('.email-batch-toggle').click();
+  if(viewport.width>760)await bar.locator('.email-batch-toggle').click();
   await expect(individual).toHaveAttribute('data-delivery','sent');
   await expect(list.getByRole('button',{name:'RESEND',exact:true})).toHaveCount(0);
   await bulk.click();
@@ -1250,7 +1265,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       await shot('owner-queue');
       assert.equal(await dialog.locator('.center-incoming-list').evaluate(el=>getComputedStyle(el).overflowY), 'visible');
       const ownCard = dialog.locator(`[data-commercial-id="${id}"]`);
-      if (width < 760) await expect(ownCard).toHaveCSS('margin-bottom','8px');
+      if (width < 760) await expect(ownCard).toHaveCSS('margin-bottom','0px');
       state.records.get(id).queue.delivery = 'manual_review';
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
       await expect(ownCard).toContainText('Delivery unconfirmed');
@@ -1306,21 +1321,39 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
 
       const activeCard=dialog.locator('[data-commercial-id="'+id+'"]');
       await backToList(dialog);
+      if(width<760)await expect(activeCard.locator('.center-lifecycle')).toHaveCount(0);
+      const activeActions=await actionsFor(dialog,activeCard);
       if (width < 760) {
         await expect(dialog.locator('.center-incoming-list h3 [aria-expanded]')).toHaveCount(0);
-        const actions = activeCard.locator('.center-lifecycle > button');
+        const actions = activeActions.locator('.center-lifecycle > button');
         await expect(actions).toHaveText(['AMEND','STEM','LOST','POSTPONE','CANCEL']);
         assert.ok(await actions.evaluateAll(buttons => buttons.every(button => {
           const box = button.getBoundingClientRect();
           return box.height >= 44 && box.width >= 44 && box.x >= 0 && box.right <= innerWidth;
-        })), 'All sent actions fit in the list');
+        })), 'All sent actions fit in the vessel detail');
       }
-      await activeCard.getByRole('button',{name:'AMEND',exact:true}).click();
-      await dialog.getByLabel('ETA',{exact:true}).fill('27 OCT 2026');
-      await dialog.getByRole('button',{name:'SEND AMENDMENT',exact:true}).click();
+      const amend=activeActions.getByRole('button',{name:'AMEND',exact:true});
+      const sendAmendment=dialog.getByRole('button',{name:'SEND AMENDMENT',exact:true});
+      const etaField=dialog.getByLabel('ETA',{exact:true});
+      const before=state.records.get(id).revision;
+      await amend.click();
+      await etaField.fill('27 OCT 2026');
+      await sendAmendment.click();
       await expect.poll(()=>state.records.get(id).eta).toBe('27 OCT 2026');
-      await backToList(dialog);
-      await activeCard.getByRole('button',{name:'POSTPONE',exact:true}).click();
+      // The next amendment must work without selecting another vessel or reloading.
+      await expect(etaField).toBeDisabled();
+      await amend.click();
+      await expect(etaField).toBeEditable();
+      await expect(etaField).toHaveValue('27 OCT 2026');
+      await dialog.getByLabel('VLSFO',{exact:true}).fill('475');
+      await sendAmendment.click();
+      await expect.poll(()=>state.records.get(id).products[0].quantityText).toBe('475');
+      await expect(etaField).toBeDisabled();
+      const amendments=state.writes.filter(write=>write.action==='amend' && write.id===id);
+      assert.deepEqual(amendments.map(w=>w.expectedRevision),[before,before+1]);
+      assert.notEqual(amendments[0].requestId,amendments[1].requestId);
+      assert.equal(amendments[1].reviewed.eta,'27 OCT 2026');
+      await activeActions.getByRole('button',{name:'POSTPONE',exact:true}).click();
       const postpone=page.getByRole('dialog',{name:'POSTPONE ENQUIRY',exact:true});
       await postpone.getByRole('button',{name:'POSTPONE ENQUIRY',exact:true}).click();
       if(width<760) await expect(dialog.locator(".center-queue-new")).toBeVisible();
@@ -1331,7 +1364,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       assert.ok(await postponed.evaluate(node => node.previousElementSibling?.getAttribute('aria-label') === 'Sent enquiries'));
       await activeCard.scrollIntoViewIfNeeded();
       await shot('postponed');
-      await activeCard.getByRole('button',{name:'REOFFER',exact:true}).click();
+      await (await actionsFor(dialog,activeCard)).getByRole('button',{name:'REOFFER',exact:true}).click();
       await dialog.getByRole('button',{name:'SEND REOFFER',exact:true}).click();
       await expect((await actionsFor(dialog,activeCard)).getByRole('button',{name:'LOST',exact:true})).toBeVisible();
 
@@ -1367,7 +1400,7 @@ for(const [engine,kind] of [['chromium',chromium],['webkit',webkit]]){
       else await expect(sentCard.locator('.center-queue-status')).toHaveText('(SENT TO SPC)');
       await expect(sentCard).not.toContainText('Singapore');
       if (width >= 1440) assert.ok((await sentQueue.boundingBox()).width <= 511, 'Sent list is bounded on wide screens');
-      await assertCardText(sentCard, width<760 ? 'SAMPLE ECHO' : 'SAMPLE ECHO (9319466) / SG 27 OCT / VLSFO 450 MT');
+      await assertCardText(sentCard, width<760 ? 'SAMPLE ECHO' : 'SAMPLE ECHO (9319466) / SG 27 OCT / VLSFO 475 MT');
       assert.ok(await newQueue.evaluate(node => node.nextElementSibling?.getAttribute('aria-label') === 'Sent enquiries'));
       const actionBoxes=await (await actionsFor(dialog,sentCard)).locator('.center-lifecycle > button').evaluateAll(buttons=>buttons.map(button=>{
         const box=button.getBoundingClientRect(), range=document.createRange();

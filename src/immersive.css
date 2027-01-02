@@ -776,74 +776,9 @@ body {
   background: #c6ec73;
   transition: width 0.25s ease;
 }
-.center-incoming h3 {
-  margin: 0;
-  font-weight: 750;
-}
-.center-incoming-row {
-  border-top: 1px solid #cdd8cd;
-  padding: 2px 0 9px;
-}
-.center-incoming-row.is-selected {
-  background: #e2edcd;
-  box-shadow: inset 3px 0 #8bb348;
-}
-.center-incoming-open {
-  display: grid;
-  gap: 6px;
-  text-align: left;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  color: #264851;
-  cursor: pointer;
-}
 .center-incoming-open strong {
   font-size: 11px;
   letter-spacing: 0.02em;
-}
-.center-incoming-open > span {
-  font-size: 9px;
-  line-height: 1.4;
-  color: #657b70;
-  overflow-wrap: anywhere;
-}
-.center-incoming-open > small {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 7px;
-  font-size: 9px;
-  color: #759085;
-}
-.center-incoming-open .badge {
-  font-size: 8px;
-  padding: 2px 4px;
-}
-.center-incoming-open i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #6ba735;
-}
-.center-lifecycle {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  padding: 5px 9px 0;
-}
-.center-lifecycle button {
-  border: 1px solid #c5d2bd;
-  border-radius: 2px;
-  background: #ffffff75;
-  color: #466551;
-  font-size: 9px;
-  padding: 4px 5px;
-  cursor: pointer;
-}
-.center-lifecycle button:hover {
-  background: #c5ed75;
-  border-color: #8eae52;
 }
 .center-tabs { margin-bottom: 19px; }
 .center-main > [hidden] {
@@ -1011,12 +946,6 @@ body {
   .center-credit-numbers strong {
     font-size: 18px;
   }
-  .center-incoming-row {
-    border-bottom: 1px solid #cad8c1;
-  }
-  .center-incoming {
-    margin-top: 13px;
-  }
 }
 
 /* September 29: compact queue on the right, comparison and context on the left. */
@@ -1052,15 +981,6 @@ body {
 .center-credit-track {
   height: 2px;
   margin: 10px 0 0;
-}
-.center-incoming {
-  margin-top: 16px;
-}
-.center-incoming h3 {
-  font-size: 11px;
-}
-.center-incoming-open {
-  padding: 10px 8px 4px;
 }
 .center-parser {
   height: 325px;

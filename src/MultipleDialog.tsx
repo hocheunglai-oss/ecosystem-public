@@ -1,32 +1,83 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PARSER_VERSION } from '../shared/parserService';
 import { obviousBreaks, sourceLines, splitParts } from '../shared/enquirySplit';
 import { Modal } from './ui';
 import { liveEnquiryRequest } from './lib/liveEnquiryRequest';
-import type { CommercialEnquiry } from '../shared/commercialEnquiries';
+import type { CommercialEnquiry, DraftBatchCancellation } from '../shared/commercialEnquiries';
+import { useFixtureData, useFixtureWrite } from './FixtureDialogs';
+import { commercialEnquiryApi } from './lib/commercialEnquiryApi';
+import { useMobileInterface } from './mobile';
 
-interface Props {
+interface SplitProps {
   raw: string;
   expected?: number;
   request?: string;
-  edited: boolean;
   save: () => Promise<CommercialEnquiry | undefined>;
   close: () => void;
   complete: (batch?: string) => void;
 }
 
-export default function MultipleDialog({ raw, expected, request, edited, save, close, complete }: Props) {
+interface CancelProps {
+  owner: string;
+  batchId: string;
+  close: () => void;
+  onCancelled: (write: Omit<DraftBatchCancellation, 'requestId'>) => void;
+}
+
+export default function MultipleDialog(props: SplitProps | CancelProps) {
+  return 'batchId' in props ? <CancelDrafts {...props} /> : <SplitDraft {...props} />;
+}
+
+function CancelDrafts({owner, batchId, close, onCancelled}: CancelProps) {
+  const mobile = useMobileInterface();
+  const {data: rows = [], error: readError} = useFixtureData(useCallback(async signal => {
+    const items = await commercialEnquiryApi.batch(owner, batchId, signal);
+    return items.map(({inboxId, record, rawText}) => ({
+      text: record?.reviewed.formattedText || rawText,
+      target: {inboxId, id: record?.id ?? crypto.randomUUID(), expectedRevision: record?.revision ?? 0},
+    }));
+  }, [owner, batchId]));
+  const {save, busy, error} = useFixtureWrite();
+  const [excluded, setExcluded] = useState<string[]>([]);
+  const items = rows.filter(row => !excluded.includes(row.target.inboxId)).map(row => row.target);
+  function submit() {
+    if (!items.length || busy || readError) return;
+    const body: Omit<DraftBatchCancellation, 'requestId'> = { action: 'cancel-drafts', dataMode: 'live', batchId, items };
+    return save(body, commercialEnquiryApi.writeBatch, () => onCancelled(body));
+  }
+  return <Modal title="BULK CANCEL" wide={mobile} onClose={busy ? undefined : close}>
+    <div className="email-batch sent-batch">
+      {!rows.length && !readError && <p role="status">Loading enquiries...</p>}
+      <div className="email-batch-rows">
+        {rows.map(({text, target: {inboxId}}) => <label className="sent-batch-row" key={inboxId}>
+          <input type="checkbox" checked={!excluded.includes(inboxId)} disabled={busy}
+            onChange={event => setExcluded(event.target.checked ? excluded.filter(id => id !== inboxId) : [...excluded, inboxId])} />
+          <span>{text}</span>
+        </label>)}
+      </div>
+      {(readError || error) && <strong role="alert" className="batch-warning">{readError || error}</strong>}
+      <div className="email-batch-foot">
+        <button type="button" className="button secondary" disabled={busy} onClick={close}>BACK</button>
+        <button type="button" className="button danger" disabled={busy || !items.length} onClick={() => void submit()}>
+          CONFIRM CANCEL ({items.length})
+        </button>
+      </div>
+    </div>
+  </Modal>;
+}
+
+function SplitDraft({ raw, expected, request, save, close, complete }: SplitProps) {
   const [initial] = useState(() => obviousBreaks(raw));
   const [breaks, setBreaks] = useState(initial);
   const [checking, setChecking] = useState(() => !initial.length && sourceLines(raw).length > 1);
   const [error, setError] = useState('');
-  const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [aiId] = useState(() => crypto.randomUUID());
   const write = useRef<{ key: string; id: string } | null>(null);
   const [choosing, setChoosing] = useState<number>();
   const parts = splitParts(raw, breaks);
   const mismatch = !!expected && expected !== parts.length;
+  const canSplit = !checking && !mismatch && parts.length >= 2;
 
   useEffect(() => {
     if (!checking) return;
@@ -56,7 +107,7 @@ export default function MultipleDialog({ raw, expected, request, edited, save, c
     setChoosing(undefined);
   }
   async function submit(keep: boolean) {
-    if (busy || (!keep && (checking || mismatch || parts.length < 2 || edited && !accepted))) return;
+    if (busy || (!keep && !canSplit)) return;
     setBusy(true);
     setChecking(false);
     setError('');
@@ -109,12 +160,10 @@ export default function MultipleDialog({ raw, expected, request, edited, save, c
           </div>;
         })}
       </div>
-      {edited && <label className="check-label"><input type="checkbox" checked={accepted} disabled={busy}
-        onChange={event => setAccepted(event.target.checked)} />REPLACE EDITED FIELDS WITH NEW DRAFTS</label>}
       {error && <strong role="alert" className="batch-warning">{error}</strong>}
       <div className="email-batch-foot">
         {request && <button className="button secondary" disabled={busy} onClick={() => void submit(true)}>KEEP SINGLE</button>}
-        <button className="button primary" disabled={busy || checking || mismatch || parts.length < 2 || edited && !accepted}
+        <button className="button primary" disabled={busy || !canSplit}
           onClick={() => void submit(false)}>CONFIRM SPLIT</button>
       </div>
     </div>

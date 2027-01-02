@@ -1,6 +1,6 @@
 import { isBuyerReason, isLostRecordSummary, deliveryStates } from '../../shared/commercialEnquiries';
 import type {
-  EmailBatchRow, EmailBatchWrite, SentBatchRow, SentBatchWrite,
+  DraftBatchCancellation, EmailBatchRow, EmailBatchWrite, SentBatchRow, SentBatchWrite,
   DispatchAlert, CommercialDeliveryRetry, CommercialEnquiry, CommercialEnquiryDecision, CommercialEnquiryMutation, CommercialEnquiryMutationResult,
   CommercialEnquiryPage, CommercialEnquiryScope, CommercialEnquirySummary, VesselHistoryRow, EnquiryVesselQuery,
 } from '../../shared/commercialEnquiries';
@@ -66,7 +66,7 @@ export function commercialPage(value: unknown, owner: string, scope: CommercialE
     return summary(item, item.ownerId);
   }), nextCursor: value.nextCursor };
 }
-async function request(query: URLSearchParams, input?: DispatchAlert | EnquiryVesselQuery | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | EmailBatchWrite | SentBatchWrite | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
+async function request(query: URLSearchParams, input?: DispatchAlert | EnquiryVesselQuery | CommercialEnquiryMutation | CommercialEnquiryDecision | CommercialDeliveryRetry | EmailBatchWrite | DraftBatchCancellation | SentBatchWrite | FixtureMutation | FixtureRegisterMutation | FixtureCancellationMutation, signal?: AbortSignal, resource: 'records' | 'fixtures' | 'fixture-history' = 'records'): Promise<unknown> {
   const path = resource === 'fixture-history' ? '/api/access/fixture-history' : `/api/enquiries/${resource}`;
   const response = await liveEnquiryRequest(path + (query.size ? `?${query}` : ''), input, signal, 25000);
   if (!response.headers.get('content-type')?.includes('application/json')) throw unavailable();
@@ -118,7 +118,7 @@ export const commercialEnquiryApi = {
       return { ...item, canResend: row.canResend || row.canResendUnconfirmed === true };
     });
   },
-  writeBatch: async (input: EmailBatchWrite | SentBatchWrite, signal?: AbortSignal) => {
+  writeBatch: async (input: EmailBatchWrite | DraftBatchCancellation | SentBatchWrite, signal?: AbortSignal) => {
     const sent = input.action === 'retry-batch' || input.action === 'cancel-batch';
     const data = await request(new URLSearchParams({ [sent ? 'sentBatch' : 'batch']: input.batchId }), input, signal);
     if (!record(data) || data.requestId !== input.requestId || !Array.isArray(data.ids)
